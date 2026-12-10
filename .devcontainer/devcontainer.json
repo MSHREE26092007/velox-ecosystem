@@ -1,0 +1,9 @@
+{
+  "name": "velox-ecosystem",
+  "image": "mcr.microsoft.com/devcontainers/typescript-node:22",
+  "postCreateCommand": "npm install && npm --prefix velox-gravity install",
+  "forwardPorts": [
+    3000,
+    4040
+  ]
+}

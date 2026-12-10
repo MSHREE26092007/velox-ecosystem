@@ -1,0 +1,22 @@
+# Dependencies & build artifacts
+node_modules/
+.next/
+dist/
+build/
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Secrets & local env
+.env
+.env.local
+.env.*.local
+!*.example
+!*.template
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+*.tsbuildinfo

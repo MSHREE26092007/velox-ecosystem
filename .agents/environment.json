@@ -1,0 +1,9 @@
+{
+  "install": "npm install && npm --prefix velox-gravity install",
+  "terminals": [
+    {
+      "name": "next-dev",
+      "command": "npm run dev"
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "name": "velox-gravity",
+  "version": "1.0.0",
+  "description": "Velox Gravity autonomous CLI agent and local session proxy for SHREE GROUPS / Velox Connect",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "proxy": "node proxy.js",
+    "cli": "node velox.js",
+    "start": "node velox.js"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
