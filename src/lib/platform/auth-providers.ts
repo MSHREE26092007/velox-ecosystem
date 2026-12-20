@@ -18,10 +18,14 @@ export async function enabledSignInProviders(): Promise<SignInProviders> {
       next: { revalidate: 300 },
       signal: AbortSignal.timeout(3000),
     });
-    if (!response.ok) return { google: false };
+    if (!response.ok) {
+      console.warn(`[velox] could not read Supabase sign-in settings: HTTP ${response.status}`);
+      return { google: false };
+    }
     const settings = (await response.json()) as { external?: Record<string, unknown> };
     return { google: settings.external?.google === true };
-  } catch {
+  } catch (error) {
+    console.warn('[velox] could not read Supabase sign-in settings:', error);
     return { google: false };
   }
 }
