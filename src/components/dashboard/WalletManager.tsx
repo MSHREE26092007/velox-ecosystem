@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
+import { formatTime } from '@/lib/format';
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -511,10 +512,7 @@ export function WalletManager({ initialWallets, initialTransactions }: WalletMan
                         {isCredit ? '+' : '-'}₹{Number(tx.amount).toFixed(2)}
                       </p>
                       <p className="text-[10px] text-zinc-500">
-                        {new Date(tx.created_at).toLocaleTimeString('en-IN', {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
+                        {formatTime(tx.created_at)}
                       </p>
                     </div>
                   </div>

@@ -3,9 +3,11 @@ import { notFound } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { ArrowLeft, ExternalLink } from 'lucide-react';
 import { StateBadge } from '@/components/owner/StateBadge';
+import { SupportLogList } from '@/components/owner/SupportLogList';
 import { SupportSearch } from '@/components/owner/SupportSearch';
 import { TenantActions } from '@/components/owner/TenantActions';
 import { PlatformSetupNotice } from '@/components/ui/AuthShell';
+import { formatDateTime } from '@/lib/format';
 import { getTenantById } from '@/lib/platform/control-plane';
 import { getControlPlaneEnv, missingPlatformSettings } from '@/lib/platform/env';
 import { MAX_AUTOMATIC_ATTEMPTS } from '@/lib/platform/provisioning';
@@ -18,7 +20,7 @@ export const metadata = { title: 'Member | Velox owner console' };
 
 function formatDate(iso: string | null) {
   if (!iso) return '—';
-  return `${new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' }).format(new Date(iso))} IST`;
+  return `${formatDateTime(iso)} IST`;
 }
 
 function plural(count: number | null, noun: string): string {
@@ -144,18 +146,7 @@ export default async function OwnerTenantPage({ params }: { params: Promise<{ id
 
         <section className="rounded-3xl border border-zinc-800/90 bg-zinc-900/70 p-5 sm:p-6">
           <h2 className="text-base font-bold text-white">Support access to this member</h2>
-          {accessLog.length === 0 ? (
-            <p className="mt-2 text-xs text-zinc-500">None recorded.</p>
-          ) : (
-            <ul className="mt-3 space-y-1.5 text-xs text-zinc-400">
-              {accessLog.map((entry) => (
-                <li key={entry.id} className="break-words">
-                  <span className="font-mono text-zinc-500">{formatDate(entry.created_at)}</span> · {entry.action.replace(/_/g, ' ')}
-                  {entry.query ? ` “${entry.query}”` : ''}
-                </li>
-              ))}
-            </ul>
-          )}
+          <SupportLogList entries={accessLog} emptyText="None recorded." showMember={false} />
         </section>
       </div>
     </div>

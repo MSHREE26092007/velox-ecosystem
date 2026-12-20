@@ -5,14 +5,7 @@ import Link from 'next/link';
 import { CreditCard, Inbox, Loader2, Package, Search, UserRound, Wallet } from 'lucide-react';
 import { searchWorkspaceAction, type WorkspaceSearchResult } from '@/app/dashboard/actions';
 import { Notice } from '@/components/ui/form';
-
-function formatDate(iso: string) {
-  try {
-    return new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium' }).format(new Date(iso));
-  } catch {
-    return iso;
-  }
-}
+import { formatDate } from '@/lib/format';
 
 function Group({ title, icon: Icon, count, children }: { title: string; icon: typeof Inbox; count: number; children: ReactNode }) {
   if (count === 0) return null;

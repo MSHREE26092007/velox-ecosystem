@@ -14,6 +14,16 @@ export interface SupportSearchResult {
   transactions: WalletTransaction[];
 }
 
+export type SupportAction =
+  | 'deep_search'
+  | 'tenant_search'
+  | 'suspend'
+  | 'reactivate'
+  | 'setup_continue'
+  | 'setup_recheck'
+  | 'setup_new_project'
+  | 'schema_update';
+
 export interface SupportAccessEntry {
   id: number;
   admin_user_id: string;
@@ -21,12 +31,14 @@ export interface SupportAccessEntry {
   action: string;
   query: string | null;
   created_at: string;
+  /** The member's name from the registry; null when the entry has no member or the member was removed. */
+  member_name: string | null;
 }
 
 export async function logSupportAccess(entry: {
   adminUserId: string;
   tenantId: string | null;
-  action: string;
+  action: SupportAction;
   query?: string;
 }): Promise<void> {
   const { error } = await getControlPlaneAdmin()
@@ -42,7 +54,8 @@ export async function logSupportAccess(entry: {
 }
 
 export async function recentSupportAccess(limit = 15, tenantId?: string): Promise<SupportAccessEntry[]> {
-  let query = getControlPlaneAdmin()
+  const admin = getControlPlaneAdmin();
+  let query = admin
     .from('support_access_log')
     .select('id, admin_user_id, tenant_id, action, query, created_at')
     .order('created_at', { ascending: false })
@@ -50,7 +63,16 @@ export async function recentSupportAccess(limit = 15, tenantId?: string): Promis
   if (tenantId) query = query.eq('tenant_id', tenantId);
   const { data, error } = await query;
   if (error) throw new Error(`Could not load the support log: ${error.message}`);
-  return (data ?? []) as SupportAccessEntry[];
+  const rows = (data ?? []) as Array<Omit<SupportAccessEntry, 'member_name'>>;
+
+  const memberIds = [...new Set(rows.map((row) => row.tenant_id).filter((id): id is string => Boolean(id)))];
+  const names = new Map<string, string>();
+  if (memberIds.length > 0) {
+    const { data: members, error: membersError } = await admin.from('tenants').select('id, full_name').in('id', memberIds);
+    if (membersError) throw new Error(`Could not load the support log: ${membersError.message}`);
+    for (const member of (members ?? []) as Array<{ id: string; full_name: string }>) names.set(member.id, member.full_name);
+  }
+  return rows.map((row) => ({ ...row, member_name: row.tenant_id ? (names.get(row.tenant_id) ?? null) : null }));
 }
 
 export async function searchOneTenant(tenant: TenantWithSecret, query: string, timeoutMs = 8000): Promise<SupportSearchResult> {

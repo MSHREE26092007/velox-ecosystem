@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { Search } from 'lucide-react';
 import { ownerDeepSearchAction, ownerTenantSearchAction } from '@/app/owner/actions';
 import { Notice, PrimaryButton } from '@/components/ui/form';
+import { formatDateTime } from '@/lib/format';
 import type { DeepSearchHit, SupportSearchResult } from '@/lib/platform/support';
 
 function ResultList({ result }: { result: SupportSearchResult }) {
@@ -33,7 +34,7 @@ function ResultList({ result }: { result: SupportSearchResult }) {
     ...result.transactions.map((tx) => ({
       key: `tx-${tx.id}`,
       label: `Payment · ${tx.type} ₹${Number(tx.amount).toFixed(2)}`,
-      detail: [tx.wallets?.holder_name, tx.wallets?.card_uid, tx.note, new Date(tx.created_at).toLocaleString('en-IN')]
+      detail: [tx.wallets?.holder_name, tx.wallets?.card_uid, tx.note, `${formatDateTime(tx.created_at)} IST`]
         .filter(Boolean)
         .join(' · '),
     })),
@@ -94,7 +95,7 @@ export function SupportSearch({ tenantId }: { tenantId?: string }) {
           {tenantId ? 'Search this database' : 'Search all databases'}
         </PrimaryButton>
       </form>
-      <p className="mt-2 text-[11px] text-zinc-500">Searches inside customer databases are recorded in the support access log.</p>
+      <p className="mt-2 text-[11px] text-zinc-500">Searches inside member databases are recorded in the support access log.</p>
 
       {error ? (
         <div className="mt-3">

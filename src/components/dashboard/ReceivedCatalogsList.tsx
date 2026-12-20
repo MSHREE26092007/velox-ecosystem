@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { formatDateTime } from '@/lib/format';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Building2,
@@ -124,17 +125,6 @@ export function ReceivedCatalogsList({
     }
   };
 
-  const formatTimestamp = (iso: string) => {
-    try {
-      return new Intl.DateTimeFormat('en-IN', {
-        dateStyle: 'medium',
-        timeStyle: 'short',
-      }).format(new Date(iso));
-    } catch {
-      return iso;
-    }
-  };
-
   return (
     <section className="rounded-3xl border border-zinc-800/90 bg-zinc-900/70 p-6 shadow-xl">
       <div className="flex flex-col gap-4 border-b border-zinc-800 pb-5 sm:flex-row sm:items-center sm:justify-between">
@@ -242,7 +232,7 @@ export function ReceivedCatalogsList({
                         )}
                         <span className="inline-flex items-center gap-1">
                           <Clock className="h-3.5 w-3.5 text-zinc-500" />
-                          {formatTimestamp(lead.created_at)}
+                          {formatDateTime(lead.created_at)}
                         </span>
                       </div>
 

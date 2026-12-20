@@ -1,8 +1,10 @@
 import Link from 'next/link';
 import { ArrowLeft, Search } from 'lucide-react';
 import { StateBadge } from '@/components/owner/StateBadge';
+import { SupportLogList } from '@/components/owner/SupportLogList';
 import { SupportSearch } from '@/components/owner/SupportSearch';
 import { PlatformSetupNotice } from '@/components/ui/AuthShell';
+import { formatDateTime } from '@/lib/format';
 import { countTenantsByState, searchTenants } from '@/lib/platform/control-plane';
 import { getControlPlaneEnv, missingPlatformSettings } from '@/lib/platform/env';
 import { requirePlatformAdmin } from '@/lib/platform/session';
@@ -20,7 +22,7 @@ const SUMMARY: Array<{ label: string; states: ProvisioningState[] }> = [
 ];
 
 function formatDate(iso: string) {
-  return `${new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' }).format(new Date(iso))} IST`;
+  return `${formatDateTime(iso)} IST`;
 }
 
 export default async function OwnerConsolePage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
@@ -135,26 +137,7 @@ export default async function OwnerConsolePage({ searchParams }: { searchParams:
 
         <section className="rounded-3xl border border-zinc-800/90 bg-zinc-900/70 p-5 sm:p-6">
           <h2 className="text-base font-bold text-white">Support access log</h2>
-          {accessLog.length === 0 ? (
-            <p className="mt-2 text-xs text-zinc-500">No support access recorded yet.</p>
-          ) : (
-            <ul className="mt-3 space-y-1.5 text-xs text-zinc-400">
-              {accessLog.map((entry) => (
-                <li key={entry.id} className="break-words">
-                  <span className="font-mono text-zinc-500">{formatDate(entry.created_at)}</span> · {entry.action.replace(/_/g, ' ')}
-                  {entry.query ? ` “${entry.query}”` : ''}
-                  {entry.tenant_id ? (
-                    <>
-                      {' '}·{' '}
-                      <Link href={`/owner/t/${entry.tenant_id}`} className="text-emerald-400 hover:text-emerald-300">
-                        member
-                      </Link>
-                    </>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          )}
+          <SupportLogList entries={accessLog} emptyText="No support access recorded yet." />
         </section>
       </div>
     </div>

@@ -26,8 +26,9 @@ async function loadTenant(id: string) {
 
 export async function ownerContinueSetupAction(tenantId: string): Promise<ActionResult<string>> {
   return runAction('ownerContinueSetup', async () => {
-    await actionPlatformAdmin();
+    const admin = await actionPlatformAdmin();
     const tenant = await loadTenant(tenantId);
+    await logSupportAccess({ adminUserId: admin.id, tenantId: tenant.id, action: 'setup_continue' });
     const result = await advanceProvisioning(tenant.id, { force: true, budgetMs: 15_000 });
     revalidatePath(`/owner/t/${tenant.id}`);
     return result.provisioning_state;
@@ -36,9 +37,15 @@ export async function ownerContinueSetupAction(tenantId: string): Promise<Action
 
 export async function ownerRetryFailedAction(tenantId: string, mode: 'recheck' | 'new_project'): Promise<ActionResult<string>> {
   return runAction('ownerRetryFailed', async () => {
-    await actionPlatformAdmin();
+    const admin = await actionPlatformAdmin();
     const tenant = await loadTenant(tenantId);
-    const result = await retryFailedProvisioning(tenant.id, z.enum(['recheck', 'new_project']).parse(mode));
+    const retryMode = z.enum(['recheck', 'new_project']).parse(mode);
+    await logSupportAccess({
+      adminUserId: admin.id,
+      tenantId: tenant.id,
+      action: retryMode === 'new_project' ? 'setup_new_project' : 'setup_recheck',
+    });
+    const result = await retryFailedProvisioning(tenant.id, retryMode);
     revalidatePath(`/owner/t/${tenant.id}`);
     return result.provisioning_state;
   });
@@ -46,8 +53,9 @@ export async function ownerRetryFailedAction(tenantId: string, mode: 'recheck' |
 
 export async function ownerApplySchemaAction(tenantId: string): Promise<ActionResult<string | null>> {
   return runAction('ownerApplySchema', async () => {
-    await actionPlatformAdmin();
+    const admin = await actionPlatformAdmin();
     const tenant = await loadTenant(tenantId);
+    await logSupportAccess({ adminUserId: admin.id, tenantId: tenant.id, action: 'schema_update' });
     const result = await applySchemaUpdates(tenant.id);
     revalidatePath(`/owner/t/${tenant.id}`);
     return result.schema_version;
@@ -60,8 +68,8 @@ export async function ownerSetSuspendedAction(tenantId: string, suspended: boole
     const tenant = await loadTenant(tenantId);
     if (suspended && tenant.provisioning_state !== 'active') throw new ActionError('Only active workspaces can be suspended.');
     if (!suspended && tenant.provisioning_state !== 'suspended') throw new ActionError('This workspace is not suspended.');
-    const updated = await updateTenantRecord(tenant.id, { provisioning_state: suspended ? 'suspended' : 'active' });
     await logSupportAccess({ adminUserId: admin.id, tenantId: tenant.id, action: suspended ? 'suspend' : 'reactivate' });
+    const updated = await updateTenantRecord(tenant.id, { provisioning_state: suspended ? 'suspended' : 'active' });
     revalidatePath(`/owner/t/${tenant.id}`);
     return updated.provisioning_state;
   });

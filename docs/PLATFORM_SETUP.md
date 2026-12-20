@@ -107,8 +107,9 @@ The owner console lets you:
 - continue or retry a member's setup, start over with a new project, apply schema updates;
 - suspend and reactivate a member's card.
 
-Every search inside a member's database, and every suspend or reactivate, is recorded in `support_access_log`
-(who, when, and what was searched) and shown in the console.
+Every owner action on a member is written to `support_access_log` before it runs: searches inside member
+databases, setup retries, starting over, schema updates, suspend and reactivate. The log keeps who did it, when,
+and what was searched; the console lists it with each member's name.
 
 ## 5. What happens when a member signs up
 
@@ -137,5 +138,7 @@ Member databases are created from `supabase/tenant-migrations/`. To change them:
   POS screen. No money moves through a bank or payment gateway; the UPI button on a card only opens the
   visitor's UPI app with the member's UPI ID.
 - **Applying schema updates** is per member from the owner console; there is no "update everyone" button yet.
+- **Dates** are shown in India Standard Time everywhere (`APP_TIME_ZONE` in `src/lib/format.ts`), so pages
+  render the same on the server and on members' phones.
 - **Spam protection** on public card forms is a hidden trap field plus a per-server limit of 30 submissions per
   10 minutes per card and IP address. For heavy traffic, add rate limiting at your hosting edge as well.
