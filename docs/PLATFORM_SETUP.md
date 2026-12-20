@@ -39,8 +39,26 @@ If you expect hundreds of members, ask Supabase about any limit on projects per 
 1. Create a Supabase organization on the Pro plan (needed for more than two projects). All member projects are
    created in this organization.
 2. Create one project for Velox itself, for example `velox-control-plane`, in **South Asia (Mumbai)**.
-3. Open **SQL Editor** and run `supabase/migrations/20261220000000_control_plane.sql`
-   (or run `supabase db push` with the Supabase CLI linked to this project). It is safe to run again.
+3. Open **SQL Editor**, paste all of `supabase/migrations/20261220000000_control_plane.sql` and press **Run**
+   (or run `supabase db push` with the Supabase CLI linked to this project). If the editor warns about destructive
+   operations, that is the `drop policy if exists` and `drop trigger if exists` lines, which only replace this
+   script's own policies and triggers; confirm. It is safe to run again.
+   Then run this check in a new query. Every column should say `true`:
+
+   ```sql
+   -- Velox central project check: every column should say true.
+   select
+     (select count(*) = 4 from pg_tables
+        where schemaname = 'public'
+          and tablename in ('tenants', 'platform_admins', 'directory_listings', 'support_access_log')) as tables_created,
+     coalesce((select bool_and(rowsecurity) from pg_tables
+        where schemaname = 'public'
+          and tablename in ('tenants', 'platform_admins', 'directory_listings', 'support_access_log')), false) as row_security_on,
+     coalesce(not has_table_privilege('anon', to_regclass('public.tenants'), 'select'), false) as member_list_private,
+     coalesce(not has_table_privilege('anon', to_regclass('public.directory_listings'), 'select'), false) as directory_table_private,
+     coalesce(not has_function_privilege('anon', to_regprocedure('public.search_tenants(text, integer)'), 'execute'), false) as member_search_private,
+     coalesce(has_function_privilege('anon', to_regprocedure('public.search_directory(text, integer)'), 'execute'), false) as directory_search_public;
+   ```
 4. **Authentication → URL Configuration:**
    - Site URL: your site, for example `https://veloxconnect.app`
    - Redirect URLs: add `https://veloxconnect.app/auth/callback` (and `http://localhost:3000/auth/callback` for
@@ -61,11 +79,17 @@ Copy `.env.local.example` to `.env.local` (or add the same names in your hosting
 | `NEXT_PUBLIC_SUPABASE_URL` | Control-plane project → **Project Settings → Data API** → Project URL |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | **Project Settings → API Keys** → publishable key (or the legacy `anon` key) |
 | `SUPABASE_SERVICE_ROLE_KEY` | **Project Settings → API Keys** → secret key (or the legacy `service_role` key) |
-| `SUPABASE_ACCESS_TOKEN` | [Account → Access Tokens](https://supabase.com/dashboard/account/tokens) → generate a token |
+| `SUPABASE_ACCESS_TOKEN` | [Account → Access Tokens](https://supabase.com/dashboard/account/tokens) → generate a token (see the permissions below) |
 | `SUPABASE_ORG_SLUG` | The part after `/org/` in your organization's dashboard address |
 | `TENANT_SECRETS_KEY` | Generate it: `openssl rand -base64 32` |
 | `TENANT_DEFAULT_REGION` | Optional. Region for member databases, default `ap-south-1` (Mumbai) |
 | `NEXT_PUBLIC_SITE_URL` | Optional. Your public site address, used in email links |
+
+Supabase access tokens are scoped: their permissions are fixed when you create them. The token for
+`SUPABASE_ACCESS_TOKEN` creates and sets up member projects, so give it **Organizations** read, **Projects** read
+and write, **Database** read and write, **Migrations** read and write, **API keys** read and write, and **API key
+secrets** read (or full access). With fewer permissions, member setup stops with a "Missing required permission(s)"
+error on the onboarding page and in the owner console.
 
 Keep these private: `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_ACCESS_TOKEN` and `TENANT_SECRETS_KEY` must never
 start with `NEXT_PUBLIC_` and must never be committed. The access token can create and change projects in your
