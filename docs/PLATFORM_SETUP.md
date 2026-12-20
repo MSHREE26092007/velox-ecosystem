@@ -43,6 +43,9 @@ If you expect hundreds of members, ask Supabase about any limit on projects per 
    (or run `supabase db push` with the Supabase CLI linked to this project). If the editor warns about destructive
    operations, that is the `drop policy if exists` and `drop trigger if exists` lines, which only replace this
    script's own policies and triggers; confirm. It is safe to run again.
+   The file opens with 21 lines of comments. If the editor answers "Success. No rows returned" but the check below
+   says `false`, only part of the file ran (often only the comments were copied) or it ran in another project; copy
+   it again with GitHub's **Copy raw file** button.
    Then run this check in a new query. Every column should say `true`:
 
    ```sql
@@ -79,7 +82,7 @@ Copy `.env.local.example` to `.env.local` (or add the same names in your hosting
 | `NEXT_PUBLIC_SUPABASE_URL` | Control-plane project → **Project Settings → Data API** → Project URL |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | **Project Settings → API Keys** → publishable key (or the legacy `anon` key) |
 | `SUPABASE_SERVICE_ROLE_KEY` | **Project Settings → API Keys** → secret key (or the legacy `service_role` key) |
-| `SUPABASE_ACCESS_TOKEN` | [Account → Access Tokens](https://supabase.com/dashboard/account/tokens) → generate a token with full access (see below) |
+| `SUPABASE_ACCESS_TOKEN` | [Account → Access Tokens](https://supabase.com/dashboard/account/tokens) → **Create legacy token** (see below) |
 | `SUPABASE_ORG_SLUG` | The part after `/org/` in your organization's dashboard address |
 | `TENANT_SECRETS_KEY` | Generate it: `openssl rand -base64 32` |
 | `TENANT_DEFAULT_REGION` | Optional. Region for member databases, default `ap-south-1` (Mumbai) |
@@ -87,10 +90,11 @@ Copy `.env.local.example` to `.env.local` (or add the same names in your hosting
 
 Tokens created in the Supabase Dashboard are scoped by default, and a token's permissions are fixed when you create
 it. The token for `SUPABASE_ACCESS_TOKEN` creates a new project for every member, so it must reach projects that do
-not exist yet. The dependable choice is a token with your account's **full access** (the Dashboard marks these with a
-**Legacy** badge); Supabase documents that it covers projects you create later. If you scope the token instead, scope
-it to your organization (not one project) and grant exactly these permissions, as named in
-[Supabase's permission scopes](https://supabase.com/docs/guides/platform/personal-access-tokens#permission-scopes):
+not exist yet. The dependable choice is **Create legacy token** on the access tokens page: it carries your account's
+full access, the token list marks it with a **Legacy** badge, and Supabase documents that it covers projects you
+create later. If you scope the token instead, don't accept the form's suggestion of a single project: choose all
+projects in your organization as the resources, then the **Full access** preset or exactly these permissions, as
+named in [Supabase's permission scopes](https://supabase.com/docs/guides/platform/personal-access-tokens#permission-scopes):
 
 | Permission | Access | Used for |
 | --- | --- | --- |
@@ -102,7 +106,9 @@ it to your organization (not one project) and grant exactly these permissions, a
 | API key secrets | Read only | Reveal the project's secret key so it can be stored encrypted |
 
 With a missing permission, member setup stops with "Supabase rejected the access token (403) ... Missing required
-permission(s): ..." on the onboarding page and in the owner console.
+permission(s): ..." on the onboarding page and in the owner console. Supabase doesn't say whether an
+organization-scoped token covers projects created after it; if a new member's setup stops with a plain "Forbidden"
+that names no permission, the token doesn't reach that project, so switch to a legacy token.
 
 Keep these private: `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_ACCESS_TOKEN` and `TENANT_SECRETS_KEY` must never
 start with `NEXT_PUBLIC_` and must never be committed. The access token can create and change projects in your
