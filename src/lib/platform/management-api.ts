@@ -111,15 +111,28 @@ export function createManagementClient(env: ProvisioningEnv) {
   const projectPath = (ref: string) => `/v1/projects/${encodeURIComponent(ref)}`;
 
   return {
-    createProject(input: { name: string; dbPass: string; region: string }) {
-      return request<ManagementProject>('POST', '/v1/projects', {
-        body: {
-          name: input.name,
-          organization_slug: env.orgSlug,
-          db_pass: input.dbPass,
-          region_selection: { type: 'specific', code: input.region },
-        },
-      });
+    async createProject(input: { name: string; dbPass: string; region: string }) {
+      try {
+        return await request<ManagementProject>('POST', '/v1/projects', {
+          body: {
+            name: input.name,
+            organization_slug: env.orgSlug,
+            db_pass: input.dbPass,
+            region_selection: { type: 'specific', code: input.region },
+          },
+        });
+      } catch (error) {
+        // Supabase answers a full plan with a bare 400 "Failed to insert project".
+        if (error instanceof ManagementApiError && error.status === 400 && /failed to insert project|limit/i.test(error.message)) {
+          throw new ManagementApiError(
+            400,
+            'Supabase would not create another project, usually because the plan limit is reached (the free plan ' +
+              'allows 2 active projects). Upgrade the Supabase organization to Pro or remove an unused project, ' +
+              'then press Try again.'
+          );
+        }
+        throw error;
+      }
     },
 
     getProject(ref: string) {

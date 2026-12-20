@@ -16,6 +16,22 @@ function safeNextPath(next: unknown, fallback: string): string {
   return next;
 }
 
+/** Turns Supabase Auth's sign-up errors into messages a new member can act on. */
+function signUpErrorMessage(message: string): string {
+  if (/rate limit/i.test(message)) return 'Too many sign-ups right now. Please try again shortly.';
+  // Supabase's built-in email sender only mails the organization's team until a custom sender is set up.
+  if (/not authori[sz]ed|error sending/i.test(message)) {
+    return 'We could not send a confirmation email to this address yet. Please contact the Velox team to set up your account.';
+  }
+  if (/already (been )?registered|already exists/i.test(message)) {
+    return 'An account with this email already exists. Sign in instead.';
+  }
+  if (/email/i.test(message) && /invalid/i.test(message)) {
+    return 'Enter an email address you can receive mail at.';
+  }
+  return message;
+}
+
 async function siteOrigin(): Promise<string> {
   const configured = process.env.NEXT_PUBLIC_SITE_URL?.trim();
   if (configured) return configured.replace(/\/+$/, '');
@@ -72,9 +88,7 @@ export async function signUpAction(input: {
         data: { full_name: fullName },
       },
     });
-    if (error) {
-      throw new ActionError(/rate limit/i.test(error.message) ? 'Too many sign-ups right now. Please try again shortly.' : error.message);
-    }
+    if (error) throw new ActionError(signUpErrorMessage(error.message));
     return { needsConfirmation: !data.session };
   });
   if (result.ok && !result.data.needsConfirmation) redirect('/onboarding');
