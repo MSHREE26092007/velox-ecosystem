@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   ArrowDownLeft,
@@ -16,22 +16,27 @@ import {
   Unlock,
   Wallet as WalletIcon,
 } from 'lucide-react';
-import { createClient } from '@/lib/supabase/client';
+import {
+  loadWalletsAction,
+  registerWalletAction,
+  setWalletStatusAction,
+  topupWalletAction,
+} from '@/app/dashboard/actions';
 import { isWebNfcSupported, normalizeCardUid, scanNfcTagOnce } from '@/lib/nfc/web-nfc';
 import { walletCreateSchema, walletTopupSchema } from '@/lib/validators/velox';
 import type { Wallet, WalletTransaction } from '@/types/velox';
 
 interface WalletManagerProps {
-  merchantId: string;
+  initialWallets?: Wallet[];
+  initialTransactions?: WalletTransaction[];
 }
 
-export function WalletManager({ merchantId }: WalletManagerProps) {
-  const supabase = useMemo(() => createClient(), []);
+export function WalletManager({ initialWallets, initialTransactions }: WalletManagerProps) {
   const [nfcSupported, setNfcSupported] = useState(false);
 
-  const [wallets, setWallets] = useState<Wallet[]>([]);
-  const [transactions, setTransactions] = useState<WalletTransaction[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [wallets, setWallets] = useState<Wallet[]>(initialWallets ?? []);
+  const [transactions, setTransactions] = useState<WalletTransaction[]>(initialTransactions ?? []);
+  const [loading, setLoading] = useState(!initialWallets);
   const [banner, setBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Register new wallet state
@@ -51,42 +56,23 @@ export function WalletManager({ merchantId }: WalletManagerProps) {
 
   const loadData = async () => {
     setLoading(true);
-    const [walletRes, txRes] = await Promise.all([
-      supabase
-        .from('wallets')
-        .select('id, card_uid, holder_name, holder_phone, pin_hash, balance, status, created_at')
-        .order('created_at', { ascending: false }),
-      supabase
-        .from('wallet_transactions')
-        .select('id, wallet_id, merchant_id, type, amount, note, created_at, wallets(holder_name, card_uid)')
-        .order('created_at', { ascending: false })
-        .limit(40),
-    ]);
-
-    if (walletRes.error) {
-      setBanner({ type: 'error', text: `Failed to fetch wallets: ${walletRes.error.message}` });
-    } else if (walletRes.data) {
-      setWallets(
-        walletRes.data.map((w) => ({ ...w, balance: Number(w.balance) })) as Wallet[]
-      );
+    try {
+      const result = await loadWalletsAction();
+      if (!result.ok) {
+        setBanner({ type: 'error', text: `Failed to fetch wallets: ${result.error}` });
+      } else {
+        setWallets(result.data.wallets);
+        setTransactions(result.data.transactions);
+      }
+    } catch {
+      setBanner({ type: 'error', text: 'Failed to fetch wallets. Check your connection.' });
     }
-
-    if (txRes.data) {
-      setTransactions(
-        txRes.data.map((tx) => ({
-          ...tx,
-          amount: Number(tx.amount),
-          wallets: Array.isArray(tx.wallets) ? tx.wallets[0] ?? null : tx.wallets,
-        })) as WalletTransaction[]
-      );
-    }
-
     setLoading(false);
   };
 
   useEffect(() => {
     setNfcSupported(isWebNfcSupported());
-    loadData();
+    if (!initialWallets) loadData();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -127,36 +113,24 @@ export function WalletManager({ merchantId }: WalletManagerProps) {
     }
 
     setCreatingWallet(true);
-    const { data: createdWallet, error: insertError } = await supabase
-      .from('wallets')
-      .insert({
-        card_uid: normalizeCardUid(parsed.data.card_uid),
+    let created: Awaited<ReturnType<typeof registerWalletAction>>;
+    try {
+      created = await registerWalletAction({
+        card_uid: parsed.data.card_uid,
         holder_name: parsed.data.holder_name,
-        holder_phone: parsed.data.holder_phone || null,
-        balance: parsed.data.initial_balance,
-        status: 'active',
-      })
-      .select('id, card_uid, holder_name, holder_phone, pin_hash, balance, status, created_at')
-      .single();
-
-    if (insertError || !createdWallet) {
-      setCreatingWallet(false);
-      setBanner({
-        type: 'error',
-        text: insertError?.message || 'Failed to register NFC wallet.',
+        holder_phone: parsed.data.holder_phone || '',
+        initial_balance: parsed.data.initial_balance,
       });
+    } catch {
+      created = { ok: false, error: 'Could not reach the server.' };
+    }
+
+    if (!created.ok) {
+      setCreatingWallet(false);
+      setBanner({ type: 'error', text: created.error || 'Failed to register NFC wallet.' });
       return;
     }
-
-    if (parsed.data.initial_balance > 0) {
-      await supabase.from('wallet_transactions').insert({
-        wallet_id: createdWallet.id,
-        merchant_id: merchantId,
-        type: 'TOPUP',
-        amount: parsed.data.initial_balance,
-        note: 'Opening wallet balance',
-      });
-    }
+    const createdWallet = created.data;
 
     setCreatingWallet(false);
     setCardUid('');
@@ -186,48 +160,25 @@ export function WalletManager({ merchantId }: WalletManagerProps) {
     }
 
     setProcessingTopup(true);
-    const nextBalance = Number((Number(wallet.balance) + parsed.data.amount).toFixed(2));
+    let result: Awaited<ReturnType<typeof topupWalletAction>>;
+    try {
+      result = await topupWalletAction({ walletId: wallet.id, amount: parsed.data.amount, note: parsed.data.note || '' });
+    } catch {
+      result = { ok: false, error: 'Could not reach the server.' };
+    }
+    setProcessingTopup(false);
 
-    // Optimistic UI update
-    const prevWallets = wallets;
-    setWallets((list) =>
-      list.map((w) => (w.id === wallet.id ? { ...w, balance: nextBalance } : w))
-    );
-
-    const { error: updateErr } = await supabase
-      .from('wallets')
-      .update({ balance: nextBalance })
-      .eq('id', wallet.id);
-
-    if (updateErr) {
-      setWallets(prevWallets);
-      setProcessingTopup(false);
-      setBanner({ type: 'error', text: `Top-up failed: ${updateErr.message}` });
+    if (!result.ok) {
+      setBanner({ type: 'error', text: `Top-up failed: ${result.error}` });
       return;
     }
 
-    const { error: txErr } = await supabase.from('wallet_transactions').insert({
-      wallet_id: wallet.id,
-      merchant_id: merchantId,
-      type: 'TOPUP',
-      amount: parsed.data.amount,
-      note: parsed.data.note || 'Admin wallet top-up',
+    setTopupWalletId(null);
+    setBanner({
+      type: 'success',
+      text: `Added ₹${parsed.data.amount.toFixed(2)} to ${result.data.holderName}. New balance: ₹${result.data.newBalance.toFixed(2)}.`,
     });
-
-    setProcessingTopup(false);
-    if (txErr) {
-      setBanner({
-        type: 'error',
-        text: `Balance updated, but ledger log failed: ${txErr.message}`,
-      });
-    } else {
-      setTopupWalletId(null);
-      setBanner({
-        type: 'success',
-        text: `Added ₹${parsed.data.amount.toFixed(2)} to ${wallet.holder_name}. New balance: ₹${nextBalance.toFixed(2)}.`,
-      });
-      await loadData();
-    }
+    await loadData();
   };
 
   const handleToggleStatus = async (wallet: Wallet) => {
@@ -239,16 +190,19 @@ export function WalletManager({ merchantId }: WalletManagerProps) {
       list.map((w) => (w.id === wallet.id ? { ...w, status: nextStatus } : w))
     );
 
-    const { error } = await supabase
-      .from('wallets')
-      .update({ status: nextStatus })
-      .eq('id', wallet.id);
+    let errorText: string | null = null;
+    try {
+      const result = await setWalletStatusAction({ walletId: wallet.id, status: nextStatus });
+      if (!result.ok) errorText = result.error;
+    } catch {
+      errorText = 'Could not reach the server.';
+    }
 
     setTogglingWalletId(null);
 
-    if (error) {
+    if (errorText) {
       setWallets(prevWallets);
-      setBanner({ type: 'error', text: `Failed to update wallet status: ${error.message}` });
+      setBanner({ type: 'error', text: `Failed to update wallet status: ${errorText}` });
       return;
     }
 

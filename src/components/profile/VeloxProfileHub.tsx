@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowUpRight,
@@ -12,19 +13,29 @@ import {
   Globe,
   Instagram,
   Linkedin,
+  Mail,
   MapPin,
   MessageCircle,
   Minus,
   Package,
+  Phone,
   Plus,
   QrCode,
   Send,
   ShoppingBag,
   Upload,
+  UserCheck,
   UserPlus,
   X,
 } from 'lucide-react';
-import { createClient } from '@/lib/supabase/client';
+import {
+  createLeadUploadAction,
+  getViewerContextAction,
+  saveCardToContactsAction,
+  submitLeadAction,
+  type ViewerContext,
+} from '@/app/c/[slug]/actions';
+import { uploadToSignedTarget } from '@/lib/uploads/signed-upload';
 import {
   ALLOWED_CATALOG_MIME_TYPES,
   buildUpiUri,
@@ -41,7 +52,10 @@ interface VeloxProfileHubProps {
 }
 
 export function VeloxProfileHub({ profile }: VeloxProfileHubProps) {
-  const supabase = useMemo(() => createClient(), []);
+  // Signed-in Velox members get a prefilled form and "Save to my contacts".
+  const [viewer, setViewer] = useState<ViewerContext | null>(null);
+  const [savingContact, setSavingContact] = useState(false);
+  const [saveContactError, setSaveContactError] = useState<string | null>(null);
 
   // Quote Cart state
   const [cart, setCart] = useState<Record<string, number>>({});
@@ -60,6 +74,41 @@ export function VeloxProfileHub({ profile }: VeloxProfileHubProps) {
   const [submittingLead, setSubmittingLead] = useState(false);
   const [leadError, setLeadError] = useState<string | null>(null);
   const [leadSubmitted, setLeadSubmitted] = useState(false);
+  const [honeypot, setHoneypot] = useState('');
+
+  useEffect(() => {
+    let cancelled = false;
+    getViewerContextAction(profile.slug)
+      .then((result) => {
+        if (cancelled || !result.ok) return;
+        setViewer(result.data);
+        const prefill = result.data.prefill;
+        if (prefill && !result.data.isOwner) {
+          setCustomerName((current) => current || prefill.name);
+          setCustomerPhone((current) => current || prefill.phone);
+          setCustomerEmail((current) => current || prefill.email);
+          setCompanyName((current) => current || prefill.company);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [profile.slug]);
+
+  const handleSaveToContacts = async () => {
+    setSavingContact(true);
+    setSaveContactError(null);
+    try {
+      const result = await saveCardToContactsAction(profile.slug);
+      if (result.ok) setViewer((current) => (current ? { ...current, saved: true } : current));
+      else setSaveContactError(result.error);
+    } catch {
+      setSaveContactError('Could not save this contact. Please try again.');
+    } finally {
+      setSavingContact(false);
+    }
+  };
 
   const products = profile.products || [];
   const whatsappDigits = normalizePhoneForWhatsApp(profile.whatsapp_number || profile.phone || '');
@@ -198,36 +247,21 @@ export function VeloxProfileHub({ profile }: VeloxProfileHubProps) {
 
     try {
       if (catalogFile) {
-        const sanitizedName = catalogFile.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-        const objectPath = `${profile.id}/${Date.now()}-${sanitizedName}`;
-
-        const { error: uploadError } = await supabase.storage
-          .from('received-catalogs')
-          .upload(objectPath, catalogFile, {
-            contentType: catalogFile.type,
-            upsert: false,
-          });
-
-        if (uploadError) {
-          throw new Error(`Catalog upload failed: ${uploadError.message}`);
-        }
-        uploadedStoragePath = objectPath;
+        const slot = await createLeadUploadAction(profile.slug, {
+          name: catalogFile.name,
+          type: catalogFile.type,
+          size: catalogFile.size,
+        });
+        if (!slot.ok) throw new Error(slot.error);
+        uploadedStoragePath = await uploadToSignedTarget(slot.data, catalogFile);
       }
 
-      const { error: insertError } = await supabase.from('connections').insert({
-        vendor_id: profile.id,
-        customer_name: parsed.data.customer_name,
-        customer_phone: parsed.data.customer_phone,
-        customer_email: parsed.data.customer_email || null,
-        company_name: parsed.data.company_name || null,
-        catalog_url: parsed.data.catalog_url || null,
+      const result = await submitLeadAction(profile.slug, {
+        ...parsed.data,
         catalog_storage_path: uploadedStoragePath,
-        notes: parsed.data.notes || null,
+        website: honeypot,
       });
-
-      if (insertError) {
-        throw new Error(`Failed to save connection: ${insertError.message}`);
-      }
+      if (!result.ok) throw new Error(result.error);
 
       setLeadSubmitted(true);
     } catch (err) {
@@ -299,6 +333,35 @@ export function VeloxProfileHub({ profile }: VeloxProfileHubProps) {
             <p className="mt-4 text-sm leading-relaxed text-zinc-300">{profile.bio}</p>
           )}
 
+          {viewer?.isOwner ? (
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-200">
+              <span>This is your card. Visitors see this page when they tap it.</span>
+              <Link href="/dashboard" className="font-bold text-emerald-300 underline-offset-2 hover:underline">
+                Edit card
+              </Link>
+            </div>
+          ) : viewer?.hasWorkspace ? (
+            <div className="mt-4 rounded-2xl border border-zinc-800 bg-zinc-950/70 px-4 py-3">
+              {viewer.saved ? (
+                <p className="inline-flex items-center gap-2 text-xs font-semibold text-emerald-300">
+                  <UserCheck className="h-4 w-4" />
+                  Saved to your Velox contacts
+                </p>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleSaveToContacts}
+                  disabled={savingContact}
+                  className="inline-flex items-center gap-2 text-xs font-bold text-emerald-300 hover:text-emerald-200 disabled:opacity-60"
+                >
+                  <UserPlus className="h-4 w-4" />
+                  {savingContact ? 'Saving…' : 'Save to my Velox contacts'}
+                </button>
+              )}
+              {saveContactError ? <p className="mt-1 text-[11px] text-red-300">{saveContactError}</p> : null}
+            </div>
+          ) : null}
+
           {/* Primary Actions */}
           <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
             <button
@@ -325,7 +388,25 @@ export function VeloxProfileHub({ profile }: VeloxProfileHubProps) {
           </div>
 
           {/* Native Deep Links & UPI */}
-          <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+          <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+            {profile.phone && (
+              <a
+                href={`tel:${profile.phone.replace(/[^+\d]/g, '')}`}
+                className="flex items-center justify-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-xs font-semibold text-zinc-200 transition hover:border-emerald-500/40 hover:text-emerald-300"
+              >
+                <Phone className="h-4 w-4 text-emerald-400" />
+                Call
+              </a>
+            )}
+            {profile.email && (
+              <a
+                href={`mailto:${profile.email}`}
+                className="flex items-center justify-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-xs font-semibold text-zinc-200 transition hover:border-amber-500/40 hover:text-amber-200"
+              >
+                <Mail className="h-4 w-4 text-amber-300" />
+                Email
+              </a>
+            )}
             {whatsappDigits && (
               <a
                 href={`https://wa.me/${whatsappDigits}`}
@@ -375,25 +456,28 @@ export function VeloxProfileHub({ profile }: VeloxProfileHubProps) {
           {/* One-Tap UPI Pay + Dynamic QR Modal Trigger */}
           {upiPayUri && (
             <div className="mt-4 flex flex-wrap items-center gap-2 rounded-2xl border border-zinc-800 bg-zinc-950/75 p-3">
-              <div className="min-w-0 flex-1">
+              <div className="min-w-[9rem] flex-1">
                 <p className="text-[11px] uppercase tracking-wider text-zinc-500">Instant UPI Pay</p>
-                <p className="truncate font-mono text-xs text-zinc-200">{profile.upi_id}</p>
+                <p className="break-words font-mono text-xs text-zinc-200">{profile.upi_id}</p>
               </div>
-              <a
-                href={upiPayUri}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-500 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-indigo-400"
-              >
-                Pay via UPI
-                <ArrowUpRight className="h-3.5 w-3.5" />
-              </a>
-              <button
-                type="button"
-                onClick={() => setShowUpiModal(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-800 px-3 py-2 text-xs font-semibold text-zinc-200 transition hover:bg-zinc-700"
-              >
-                <QrCode className="h-3.5 w-3.5" />
-                UPI QR
-              </button>
+              {/* The two buttons wrap together under the UPI ID on narrow phones. */}
+              <div className="flex shrink-0 gap-2">
+                <a
+                  href={upiPayUri}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-500 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-indigo-400"
+                >
+                  Pay via UPI
+                  <ArrowUpRight className="h-3.5 w-3.5 shrink-0" />
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setShowUpiModal(true)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-800 px-3 py-2 text-xs font-semibold text-zinc-200 transition hover:bg-zinc-700"
+                >
+                  <QrCode className="h-3.5 w-3.5 shrink-0" />
+                  UPI QR
+                </button>
+              </div>
             </div>
           )}
         </motion.section>
@@ -435,11 +519,20 @@ export function VeloxProfileHub({ profile }: VeloxProfileHubProps) {
                 return (
                   <div
                     key={item.id}
-                    className="flex items-center justify-between gap-4 rounded-2xl border border-zinc-800 bg-zinc-950/70 p-4"
+                    className="flex items-center justify-between gap-3 rounded-2xl border border-zinc-800 bg-zinc-950/70 p-3 sm:gap-4 sm:p-4"
                   >
+                    {item.image_url ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={item.image_url}
+                        alt={item.name}
+                        loading="lazy"
+                        className="h-16 w-16 shrink-0 rounded-xl border border-zinc-800 object-cover sm:h-20 sm:w-20"
+                      />
+                    ) : null}
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <h3 className="truncate text-sm font-bold text-white">{item.name}</h3>
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <h3 className="break-words text-sm font-bold text-white">{item.name}</h3>
                         {item.sku && (
                           <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
                             {item.sku}
@@ -455,7 +548,7 @@ export function VeloxProfileHub({ profile }: VeloxProfileHubProps) {
                       </p>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex shrink-0 items-center gap-2">
                       {qty > 0 ? (
                         <div className="flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-1">
                           <button
@@ -656,6 +749,18 @@ export function VeloxProfileHub({ profile }: VeloxProfileHubProps) {
                 </div>
               ) : (
                 <form onSubmit={handleSubmitConnection} className="mt-4 space-y-4">
+                  <div aria-hidden="true" className="absolute -left-[9999px] h-0 w-0 overflow-hidden">
+                    <label>
+                      Website
+                      <input
+                        type="text"
+                        tabIndex={-1}
+                        autoComplete="off"
+                        value={honeypot}
+                        onChange={(e) => setHoneypot(e.target.value)}
+                      />
+                    </label>
+                  </div>
                   <div className="grid gap-3 sm:grid-cols-2">
                     <div>
                       <label className="block text-xs font-semibold text-zinc-300">Your Name *</label>

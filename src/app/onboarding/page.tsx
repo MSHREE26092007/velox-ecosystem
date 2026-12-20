@@ -1,0 +1,58 @@
+import { redirect } from 'next/navigation';
+import { signOutAction } from '@/app/auth/actions';
+import { AuthShell, PlatformSetupNotice } from '@/components/ui/AuthShell';
+import { OnboardingForm } from '@/components/onboarding/OnboardingForm';
+import { WorkspaceSetup } from '@/components/onboarding/WorkspaceSetup';
+import { getControlPlaneEnv, missingPlatformSettings } from '@/lib/platform/env';
+import { toProvisioningStatus } from '@/lib/platform/provisioning';
+import { getMyTenant, requireUser } from '@/lib/platform/session';
+
+export const dynamic = 'force-dynamic';
+export const metadata = { title: 'Set up your workspace | Velox Connect' };
+
+export default async function OnboardingPage() {
+  if (!getControlPlaneEnv()) return <PlatformSetupNotice missing={missingPlatformSettings()} />;
+  const user = await requireUser('/onboarding');
+  const tenant = await getMyTenant();
+  if (tenant?.provisioning_state === 'active') redirect('/dashboard');
+
+  if (!tenant) {
+    const metadataName = typeof user.user_metadata?.full_name === 'string' ? user.user_metadata.full_name : '';
+    return (
+      <AuthShell
+        title="Set up your Velox workspace"
+        subtitle="We create a private database just for you. Your contacts, catalog, leads and wallet stay separate from every other member."
+      >
+        <OnboardingForm defaultName={metadataName} />
+      </AuthShell>
+    );
+  }
+
+  if (tenant.provisioning_state === 'suspended') {
+    return (
+      <AuthShell
+        title="Your Velox card is paused"
+        subtitle="The Velox team has paused this workspace, so your card page is not showing right now. Your contacts, leads, catalog and wallets are kept safe in your private database."
+      >
+        <p className="text-sm text-zinc-300">Contact the Velox team to reactivate your card.</p>
+        <form action={signOutAction} className="mt-5">
+          <button
+            type="submit"
+            className="w-full rounded-xl border border-zinc-700 px-4 py-2.5 text-sm font-semibold text-zinc-200 hover:border-zinc-500 hover:text-white"
+          >
+            Sign out
+          </button>
+        </form>
+      </AuthShell>
+    );
+  }
+
+  return (
+    <AuthShell
+      title="Creating your private workspace"
+      subtitle="Your own Supabase database is being created and secured. This usually takes one to three minutes."
+    >
+      <WorkspaceSetup initial={toProvisioningStatus(tenant)} />
+    </AuthShell>
+  );
+}

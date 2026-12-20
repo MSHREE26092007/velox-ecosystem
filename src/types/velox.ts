@@ -13,6 +13,7 @@ export interface CatalogProduct {
   image_url: string | null;
   sku: string | null;
   is_active: boolean;
+  sort_order?: number;
 }
 
 export interface VendorProfile {
@@ -30,6 +31,7 @@ export interface VendorProfile {
   linkedin_handle: string | null;
   instagram_handle: string | null;
   location: string | null;
+  industry?: string | null;
   card_uid: string | null;
   tap_mode: TapMode;
   direct_redirect_url: string | null;
@@ -48,6 +50,7 @@ export interface ConnectionLead {
   catalog_url: string | null;
   catalog_storage_path: string | null;
   notes: string | null;
+  visitor_slug?: string | null;
   created_at: string;
 }
 

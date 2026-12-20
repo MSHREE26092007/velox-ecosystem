@@ -1,0 +1,324 @@
+import {
+  claimProvisioningLease,
+  getTenantById,
+  updateTenantRecord,
+  type TenantPatch,
+  type TenantWithSecret,
+} from '@/lib/platform/control-plane';
+import { encryptSecret, generateDatabasePassword } from '@/lib/platform/crypto';
+import { getProvisioningEnv, tenantProjectUrl, type ProvisioningEnv } from '@/lib/platform/env';
+import {
+  createManagementClient,
+  ManagementApiError,
+  type ManagementApiKey,
+  type ManagementClient,
+} from '@/lib/platform/management-api';
+import { getTenantDb } from '@/lib/platform/tenant-db';
+import { loadTenantMigrations } from '@/lib/platform/tenant-schema';
+import type { ProvisioningState, ProvisioningStatus } from '@/types/platform';
+
+// Creates each customer's own Supabase project, step by step:
+//   pending -> creating_project -> waiting_for_project -> applying_schema
+//           -> storing_keys -> seeding -> active
+// Every call does as much as it can within a short time budget and then
+// returns; the onboarding page and the owner console call it again until the
+// workspace is active. A lease in the control plane keeps two requests from
+// running the same customer at once, and every step is safe to repeat.
+
+export const MAX_AUTOMATIC_ATTEMPTS = 6;
+const LEASE_SECONDS = 60;
+const DEFAULT_BUDGET_MS = 8_000;
+
+const SETUP_ORDER: ProvisioningState[] = [
+  'pending',
+  'creating_project',
+  'waiting_for_project',
+  'applying_schema',
+  'storing_keys',
+  'seeding',
+  'active',
+];
+const TERMINAL_PROJECT_STATUSES = new Set(['INIT_FAILED', 'REMOVED', 'RESTORE_FAILED', 'PAUSE_FAILED']);
+
+export function setupProgress(state: ProvisioningState): number {
+  const index = SETUP_ORDER.indexOf(state);
+  return index < 0 ? 0 : index / (SETUP_ORDER.length - 1);
+}
+
+export function projectNameFor(tenant: Pick<TenantWithSecret, 'slug' | 'id'>, attempt = 0): string {
+  const base = `velox-${tenant.slug}-${tenant.id.slice(0, 8)}`;
+  return attempt > 0 ? `${base}-${attempt + 1}` : base;
+}
+
+export function toProvisioningStatus(tenant: TenantWithSecret): ProvisioningStatus {
+  return {
+    state: tenant.provisioning_state,
+    error: tenant.provisioning_error,
+    stalled: tenant.provisioning_attempts >= MAX_AUTOMATIC_ATTEMPTS,
+    slug: tenant.slug,
+  };
+}
+
+function isSettled(tenant: TenantWithSecret): boolean {
+  return tenant.provisioning_state === 'active' || tenant.provisioning_state === 'failed' || tenant.provisioning_state === 'suspended';
+}
+
+function messageOf(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.slice(0, 500);
+}
+
+function requireRef(tenant: TenantWithSecret): string {
+  if (!tenant.project_ref) throw new Error('The customer project has not been created yet.');
+  return tenant.project_ref;
+}
+
+function usableKey(key: ManagementApiKey | undefined): key is ManagementApiKey & { api_key: string } {
+  return Boolean(key?.api_key && /^[A-Za-z0-9._-]{20,}$/.test(key.api_key));
+}
+
+type StepResult = { waiting: boolean; patch: TenantPatch };
+
+async function applyMissingMigrations(api: ManagementClient, ref: string): Promise<string> {
+  const migrations = await loadTenantMigrations();
+  const applied = new Set((await api.listMigrations(ref)).map((migration) => migration.name).filter(Boolean));
+  for (const migration of migrations) {
+    if (applied.has(migration.name)) continue;
+    try {
+      await api.applyMigration(ref, migration);
+    } catch (error) {
+      // Older API deployments without the migrations endpoint: run the SQL directly.
+      // Every migration is written to be safe to run twice.
+      if (error instanceof ManagementApiError && error.status === 404) {
+        await api.runSql(ref, migration.query);
+      } else {
+        throw error;
+      }
+    }
+  }
+  return migrations[migrations.length - 1].name;
+}
+
+async function runStep(tenant: TenantWithSecret, api: ManagementClient, env: ProvisioningEnv): Promise<StepResult> {
+  switch (tenant.provisioning_state) {
+    case 'pending':
+      return {
+        waiting: false,
+        patch: { provisioning_state: 'creating_project', project_name: tenant.project_name ?? projectNameFor(tenant) },
+      };
+
+    case 'creating_project': {
+      const name = tenant.project_name ?? projectNameFor(tenant);
+      // Looking the name up first makes a retry after a timeout reuse the project instead of creating a second one.
+      const project =
+        (await api.findProjectByName(name)) ??
+        (await api.createProject({
+          name,
+          dbPass: generateDatabasePassword(),
+          region: tenant.project_region || env.region,
+        }));
+      return {
+        waiting: false,
+        patch: {
+          project_name: name,
+          project_ref: project.ref,
+          project_url: tenantProjectUrl(project.ref),
+          project_status: project.status,
+          provisioning_state: 'waiting_for_project',
+        },
+      };
+    }
+
+    case 'waiting_for_project': {
+      const project = await api.getProject(requireRef(tenant));
+      if (project.status === 'ACTIVE_HEALTHY') {
+        return { waiting: false, patch: { project_status: project.status, provisioning_state: 'applying_schema' } };
+      }
+      if (TERMINAL_PROJECT_STATUSES.has(project.status)) {
+        return {
+          waiting: true,
+          patch: {
+            project_status: project.status,
+            provisioning_state: 'failed',
+            provisioning_error: `Supabase reported the customer project as ${project.status}.`,
+          },
+        };
+      }
+      if (project.status === 'INACTIVE') {
+        return {
+          waiting: true,
+          patch: {
+            project_status: project.status,
+            provisioning_state: 'failed',
+            provisioning_error: 'The customer project is paused. Restore it in the Supabase dashboard, then retry.',
+          },
+        };
+      }
+      return { waiting: true, patch: { project_status: project.status } };
+    }
+
+    case 'applying_schema': {
+      const version = await applyMissingMigrations(api, requireRef(tenant));
+      return { waiting: false, patch: { schema_version: version, provisioning_state: 'storing_keys' } };
+    }
+
+    case 'storing_keys': {
+      const ref = requireRef(tenant);
+      const keys = await api.listApiKeys(ref);
+      let secret =
+        keys.find((key) => key.type === 'secret' && usableKey(key)) ??
+        keys.find((key) => key.type === 'legacy' && key.name === 'service_role' && usableKey(key));
+      if (!secret) {
+        secret = await api.createApiKey(ref, {
+          type: 'secret',
+          name: 'velox_server',
+          description: 'Velox Connect server access',
+        });
+      }
+      let publishable =
+        keys.find((key) => key.type === 'publishable' && usableKey(key)) ??
+        keys.find((key) => key.type === 'legacy' && key.name === 'anon' && usableKey(key));
+      if (!publishable) {
+        publishable = await api.createApiKey(ref, {
+          type: 'publishable',
+          name: 'velox_browser',
+          description: 'Velox Connect signed uploads',
+        });
+      }
+      if (!usableKey(secret) || !usableKey(publishable)) {
+        throw new Error('Supabase did not return usable API keys for the customer project.');
+      }
+      return {
+        waiting: false,
+        patch: {
+          secret_key_ciphertext: encryptSecret(secret.api_key, tenant.id),
+          publishable_key: publishable.api_key,
+          provisioning_state: 'seeding',
+        },
+      };
+    }
+
+    case 'seeding': {
+      const db = getTenantDb(tenant);
+      const { error } = await db.from('profiles').upsert(
+        {
+          id: tenant.owner_user_id,
+          slug: tenant.slug,
+          full_name: tenant.full_name,
+          business_name: tenant.business_name,
+          job_title: tenant.job_title,
+          phone: tenant.phone,
+          whatsapp_number: tenant.phone,
+          email: tenant.owner_email,
+          card_uid: tenant.card_uid,
+        },
+        { onConflict: 'id', ignoreDuplicates: true }
+      );
+      if (error) throw new Error(`Could not prepare the card profile: ${error.message}`);
+      return { waiting: false, patch: { provisioning_state: 'active', activated_at: new Date().toISOString() } };
+    }
+
+    default:
+      return { waiting: true, patch: {} };
+  }
+}
+
+/**
+ * Moves a customer's workspace setup forward. Returns the latest record.
+ * `force` retries even after repeated failures (a person pressed "Try again").
+ */
+export async function advanceProvisioning(
+  tenantId: string,
+  options: { force?: boolean; budgetMs?: number } = {}
+): Promise<TenantWithSecret> {
+  const current = await getTenantById(tenantId);
+  if (!current) throw new Error('Workspace not found.');
+  if (isSettled(current)) return current;
+  if (!options.force && current.provisioning_attempts >= MAX_AUTOMATIC_ATTEMPTS) return current;
+
+  const env = getProvisioningEnv();
+  if (!env) {
+    if (current.provisioning_error) return current;
+    return updateTenantRecord(current.id, {
+      provisioning_error: 'Waiting for the Velox team to finish platform setup (Supabase access token and organization).',
+    });
+  }
+
+  let tenant = await claimProvisioningLease(tenantId, LEASE_SECONDS);
+  if (!tenant) return current;
+
+  const api = createManagementClient(env);
+  const deadline = Date.now() + (options.budgetMs ?? DEFAULT_BUDGET_MS);
+  try {
+    while (!isSettled(tenant) && Date.now() < deadline) {
+      const step = await runStep(tenant, api, env);
+      tenant = await updateTenantRecord(tenant.id, {
+        provisioning_error: null,
+        provisioning_attempts: 0,
+        ...step.patch,
+      });
+      if (step.waiting) break;
+    }
+  } catch (error) {
+    console.error(`[velox] provisioning ${tenant.id} failed at ${tenant.provisioning_state}:`, messageOf(error));
+    tenant = await updateTenantRecord(tenant.id, {
+      provisioning_error: messageOf(error),
+      provisioning_attempts: tenant.provisioning_attempts + 1,
+    });
+  } finally {
+    try {
+      tenant = await updateTenantRecord(tenant.id, { provisioning_lock_until: null });
+    } catch (error) {
+      console.error(`[velox] could not release provisioning lease for ${tenant.id}:`, messageOf(error));
+    }
+  }
+  return tenant;
+}
+
+/** Owner console: re-check a failed project, or start over with a brand-new project. */
+export async function retryFailedProvisioning(tenantId: string, mode: 'recheck' | 'new_project'): Promise<TenantWithSecret> {
+  const tenant = await getTenantById(tenantId);
+  if (!tenant) throw new Error('Customer not found.');
+  if (tenant.provisioning_state === 'active') return tenant;
+
+  if (mode === 'new_project') {
+    const suffix = Math.floor(Date.now() / 1000) % 100000;
+    await updateTenantRecord(tenant.id, {
+      project_ref: null,
+      project_url: null,
+      project_status: null,
+      publishable_key: null,
+      secret_key_ciphertext: null,
+      schema_version: null,
+      project_name: projectNameFor(tenant, suffix),
+      provisioning_state: 'creating_project',
+      provisioning_error: null,
+      provisioning_attempts: 0,
+    });
+  } else if (tenant.provisioning_state === 'failed') {
+    await updateTenantRecord(tenant.id, {
+      provisioning_state: tenant.project_ref ? 'waiting_for_project' : 'creating_project',
+      provisioning_error: null,
+      provisioning_attempts: 0,
+    });
+  }
+  return advanceProvisioning(tenant.id, { force: true });
+}
+
+/** Applies any new files in supabase/tenant-migrations to an active customer database. */
+export async function applySchemaUpdates(tenantId: string): Promise<TenantWithSecret> {
+  const env = getProvisioningEnv();
+  if (!env) throw new Error('Set SUPABASE_ACCESS_TOKEN and SUPABASE_ORG_SLUG to manage customer databases.');
+  const tenant = await claimProvisioningLease(tenantId, LEASE_SECONDS);
+  if (!tenant) throw new Error('This customer is busy with another setup step. Try again in a minute.');
+  try {
+    if (tenant.provisioning_state !== 'active') {
+      throw new Error('Schema updates apply only to active workspaces. Finish setup first.');
+    }
+    const version = await applyMissingMigrations(createManagementClient(env), requireRef(tenant));
+    return await updateTenantRecord(tenant.id, { schema_version: version, provisioning_lock_until: null });
+  } catch (error) {
+    await updateTenantRecord(tenant.id, { provisioning_lock_until: null }).catch(() => undefined);
+    throw error;
+  }
+}

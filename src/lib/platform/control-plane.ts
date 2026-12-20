@@ -1,0 +1,267 @@
+import { cache } from 'react';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { getControlPlaneEnv } from '@/lib/platform/env';
+import type { DirectoryListing, ProvisioningState, TenantRecord } from '@/types/platform';
+
+// The central Supabase project: accounts, the tenant registry, admins and the
+// founder directory. Server code uses the service role; nothing here reaches a browser.
+
+export class PlatformNotConfiguredError extends Error {
+  constructor() {
+    super('The Velox control plane is not configured yet (Supabase URL, anon key and service role key).');
+    this.name = 'PlatformNotConfiguredError';
+  }
+}
+
+let adminClient: SupabaseClient | null = null;
+let anonClient: SupabaseClient | null = null;
+
+const SERVER_CLIENT_OPTIONS = {
+  auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+} as const;
+
+export function getControlPlaneAdmin(): SupabaseClient {
+  const env = getControlPlaneEnv();
+  if (!env) throw new PlatformNotConfiguredError();
+  adminClient ??= createClient(env.url, env.serviceRoleKey, SERVER_CLIENT_OPTIONS);
+  return adminClient;
+}
+
+/** Anonymous control-plane client for public reads (the founder directory). */
+export function getControlPlaneAnon(): SupabaseClient {
+  const env = getControlPlaneEnv();
+  if (!env) throw new PlatformNotConfiguredError();
+  anonClient ??= createClient(env.url, env.anonKey, SERVER_CLIENT_OPTIONS);
+  return anonClient;
+}
+
+export const TENANT_COLUMNS =
+  'id, owner_user_id, owner_email, slug, full_name, business_name, job_title, phone, card_uid, project_ref, project_name, project_region, project_status, project_url, publishable_key, schema_version, provisioning_state, provisioning_error, provisioning_attempts, created_at, updated_at, activated_at';
+
+/** Server-only view of a tenant that also carries the encrypted database key. */
+export interface TenantWithSecret extends TenantRecord {
+  secret_key_ciphertext: string | null;
+}
+
+const TENANT_WITH_SECRET_COLUMNS = `${TENANT_COLUMNS}, secret_key_ciphertext`;
+
+function fail(context: string, error: { message: string } | null): never {
+  throw new Error(`${context}: ${error?.message ?? 'unknown error'}`);
+}
+
+export async function getTenantForOwner(userId: string): Promise<TenantWithSecret | null> {
+  const { data, error } = await getControlPlaneAdmin()
+    .from('tenants')
+    .select(TENANT_WITH_SECRET_COLUMNS)
+    .eq('owner_user_id', userId)
+    .maybeSingle();
+  if (error) fail('Could not load your workspace', error);
+  return data as TenantWithSecret | null;
+}
+
+export async function getTenantById(id: string): Promise<TenantWithSecret | null> {
+  const { data, error } = await getControlPlaneAdmin()
+    .from('tenants')
+    .select(TENANT_WITH_SECRET_COLUMNS)
+    .eq('id', id)
+    .maybeSingle();
+  if (error) fail('Could not load the customer', error);
+  return data as TenantWithSecret | null;
+}
+
+/** Live card lookup for /c/[slug]; deduplicated within one request. */
+export const getActiveTenantBySlug = cache(async (slug: string): Promise<TenantWithSecret | null> => {
+  const { data, error } = await getControlPlaneAdmin()
+    .from('tenants')
+    .select(TENANT_WITH_SECRET_COLUMNS)
+    .eq('slug', slug.trim().toLowerCase())
+    .eq('provisioning_state', 'active')
+    .maybeSingle();
+  if (error) fail('Could not look up the card', error);
+  return data as TenantWithSecret | null;
+});
+
+/** The setup state behind a card address, if any; lets the card page explain a paused or unfinished card. */
+export async function getTenantStateBySlug(slug: string): Promise<ProvisioningState | null> {
+  const { data, error } = await getControlPlaneAdmin()
+    .from('tenants')
+    .select('provisioning_state')
+    .eq('slug', slug.trim().toLowerCase())
+    .maybeSingle();
+  if (error) fail('Could not look up the card', error);
+  return ((data as { provisioning_state: ProvisioningState } | null)?.provisioning_state ?? null);
+}
+
+export async function isSlugTaken(slug: string, exceptTenantId?: string): Promise<boolean> {
+  let query = getControlPlaneAdmin().from('tenants').select('id').eq('slug', slug.trim().toLowerCase());
+  if (exceptTenantId) query = query.neq('id', exceptTenantId);
+  const { data, error } = await query.limit(1);
+  if (error) fail('Could not check the card address', error);
+  return (data ?? []).length > 0;
+}
+
+export async function isCardUidTaken(cardUid: string, exceptTenantId?: string): Promise<boolean> {
+  let query = getControlPlaneAdmin().from('tenants').select('id').eq('card_uid', cardUid.trim().toUpperCase());
+  if (exceptTenantId) query = query.neq('id', exceptTenantId);
+  const { data, error } = await query.limit(1);
+  if (error) fail('Could not check the card', error);
+  return (data ?? []).length > 0;
+}
+
+export async function createTenantRecord(input: {
+  ownerUserId: string;
+  ownerEmail: string;
+  slug: string;
+  fullName: string;
+  businessName: string | null;
+  jobTitle: string | null;
+  phone: string | null;
+  region: string;
+}): Promise<TenantWithSecret> {
+  const { data, error } = await getControlPlaneAdmin()
+    .from('tenants')
+    .insert({
+      owner_user_id: input.ownerUserId,
+      owner_email: input.ownerEmail,
+      slug: input.slug,
+      full_name: input.fullName,
+      business_name: input.businessName,
+      job_title: input.jobTitle,
+      phone: input.phone,
+      project_region: input.region,
+    })
+    .select(TENANT_WITH_SECRET_COLUMNS)
+    .single();
+  if (error) {
+    if (error.code === '23505') {
+      throw new Error(
+        error.message.includes('slug')
+          ? 'That card address is already taken. Try another.'
+          : 'You already have a workspace.'
+      );
+    }
+    fail('Could not create your workspace', error);
+  }
+  return data as TenantWithSecret;
+}
+
+export type TenantPatch = Partial<
+  Pick<
+    TenantWithSecret,
+    | 'slug'
+    | 'full_name'
+    | 'business_name'
+    | 'job_title'
+    | 'phone'
+    | 'card_uid'
+    | 'project_ref'
+    | 'project_name'
+    | 'project_status'
+    | 'project_url'
+    | 'publishable_key'
+    | 'secret_key_ciphertext'
+    | 'schema_version'
+    | 'provisioning_state'
+    | 'provisioning_error'
+    | 'provisioning_attempts'
+    | 'activated_at'
+  >
+> & { provisioning_lock_until?: string | null };
+
+export async function updateTenantRecord(id: string, patch: TenantPatch): Promise<TenantWithSecret> {
+  const { data, error } = await getControlPlaneAdmin()
+    .from('tenants')
+    .update(patch)
+    .eq('id', id)
+    .select(TENANT_WITH_SECRET_COLUMNS)
+    .single();
+  if (error) {
+    if (error.code === '23505') {
+      throw new Error(error.message.includes('card_uid') ? 'That NFC card is already linked to another customer.' : 'That card address is already taken.');
+    }
+    fail('Could not update the customer', error);
+  }
+  return data as TenantWithSecret;
+}
+
+/** Takes the provisioning lease; returns null when another request holds it. */
+export async function claimProvisioningLease(tenantId: string, leaseSeconds: number): Promise<TenantWithSecret | null> {
+  const { data, error } = await getControlPlaneAdmin()
+    .rpc('claim_tenant_provisioning', { p_tenant_id: tenantId, p_lease_seconds: leaseSeconds })
+    .select(TENANT_WITH_SECRET_COLUMNS);
+  if (error) fail('Could not start workspace setup', error);
+  const rows = (data ?? []) as TenantWithSecret[];
+  return rows[0] ?? null;
+}
+
+export async function searchTenants(query: string, limit = 50): Promise<TenantRecord[]> {
+  const { data, error } = await getControlPlaneAdmin()
+    .rpc('search_tenants', { p_query: query, p_limit: limit })
+    .select(TENANT_COLUMNS);
+  if (error) fail('Could not search customers', error);
+  return (data ?? []) as TenantRecord[];
+}
+
+export async function listActiveTenants(): Promise<TenantWithSecret[]> {
+  const { data, error } = await getControlPlaneAdmin()
+    .from('tenants')
+    .select(TENANT_WITH_SECRET_COLUMNS)
+    .eq('provisioning_state', 'active')
+    .order('created_at', { ascending: false })
+    .limit(1000);
+  if (error) fail('Could not list customers', error);
+  return (data ?? []) as TenantWithSecret[];
+}
+
+export async function countTenantsByState(): Promise<Record<ProvisioningState, number>> {
+  const { data, error } = await getControlPlaneAdmin().from('tenants').select('provisioning_state').limit(10000);
+  if (error) fail('Could not count customers', error);
+  const counts = {} as Record<ProvisioningState, number>;
+  for (const row of (data ?? []) as Array<{ provisioning_state: ProvisioningState }>) {
+    counts[row.provisioning_state] = (counts[row.provisioning_state] ?? 0) + 1;
+  }
+  return counts;
+}
+
+export async function isPlatformAdmin(userId: string): Promise<boolean> {
+  const { data, error } = await getControlPlaneAdmin()
+    .from('platform_admins')
+    .select('user_id')
+    .eq('user_id', userId)
+    .maybeSingle();
+  if (error) fail('Could not check admin access', error);
+  return Boolean(data);
+}
+
+export const DIRECTORY_COLUMNS =
+  'tenant_id, slug, full_name, business_name, job_title, industry, city, bio, avatar_url, tags, is_listed, updated_at';
+
+export async function getDirectoryListing(tenantId: string): Promise<DirectoryListing | null> {
+  const { data, error } = await getControlPlaneAdmin()
+    .from('directory_listings')
+    .select(DIRECTORY_COLUMNS)
+    .eq('tenant_id', tenantId)
+    .maybeSingle();
+  if (error) fail('Could not load your directory listing', error);
+  return data as DirectoryListing | null;
+}
+
+export async function upsertDirectoryListing(
+  listing: Omit<DirectoryListing, 'updated_at'>
+): Promise<DirectoryListing> {
+  const { data, error } = await getControlPlaneAdmin()
+    .from('directory_listings')
+    .upsert(listing, { onConflict: 'tenant_id' })
+    .select(DIRECTORY_COLUMNS)
+    .single();
+  if (error) fail('Could not save your directory listing', error);
+  return data as DirectoryListing;
+}
+
+export async function searchDirectory(query: string, limit = 30): Promise<DirectoryListing[]> {
+  const { data, error } = await getControlPlaneAnon()
+    .rpc('search_directory', { p_query: query, p_limit: limit })
+    .select(DIRECTORY_COLUMNS);
+  if (error) fail('Could not search the directory', error);
+  return (data ?? []) as DirectoryListing[];
+}

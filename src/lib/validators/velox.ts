@@ -20,17 +20,35 @@ export function buildVeloxCardUrl(slug: string): string {
   return `${VELOX_CARD_BASE_URL}${slug.trim().toLowerCase()}`;
 }
 
+/** Longest slug whose card URL still fits on an NTAG213 chip (18 with the default domain). */
+export const MAX_SLUG_LENGTH = NTAG213_MAX_URL_BYTES - getUtf8ByteLength(VELOX_CARD_BASE_URL);
+
 export const ntag213SlugSchema = z
   .string()
   .trim()
-  .min(2, 'Slug must be at least 2 characters.')
-  .regex(/^[a-z0-9-]+$/, 'Slug may only contain lowercase letters, numbers, and hyphens.')
+  .toLowerCase()
+  .min(2, 'Card address must be at least 2 characters.')
+  .regex(
+    /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/,
+    'Use lowercase letters, numbers and hyphens, starting and ending with a letter or number.'
+  )
   .refine(
     (slug) => getUtf8ByteLength(buildVeloxCardUrl(slug)) <= NTAG213_MAX_URL_BYTES,
     (slug) => ({
-      message: `Encoded URL is ${getUtf8ByteLength(buildVeloxCardUrl(slug))} bytes; NTAG213 budget is strictly ${NTAG213_MAX_URL_BYTES} bytes (max 17-char slug).`,
+      message: `Encoded URL is ${getUtf8ByteLength(buildVeloxCardUrl(slug))} bytes; NTAG213 budget is strictly ${NTAG213_MAX_URL_BYTES} bytes (max ${MAX_SLUG_LENGTH}-character address).`,
     })
   );
+
+/** Turns a name into a card-address suggestion that fits the chip. */
+export function suggestSlug(source: string): string {
+  return source
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, MAX_SLUG_LENGTH)
+    .replace(/-+$/g, '');
+}
 
 export const tapModeSchema = z.enum(['hub', 'linkedin', 'whatsapp', 'instagram', 'upi']);
 
@@ -164,3 +182,97 @@ export const walletTopupSchema = z.object({
   amount: z.coerce.number().positive('Top-up amount must be greater than ₹0.').max(100000),
   note: z.string().trim().max(120).optional().or(z.literal('')),
 });
+
+const optionalText = (max: number) => z.string().trim().max(max).optional().or(z.literal(''));
+const optionalUrl = z
+  .string()
+  .trim()
+  .max(300)
+  .url('Enter a full link starting with https://')
+  .refine((value) => /^https?:\/\//i.test(value), 'Links must start with https:// or http://')
+  .optional()
+  .or(z.literal(''));
+const optionalEmail = z.string().trim().max(200).email('Enter a valid email address.').optional().or(z.literal(''));
+const optionalPhone = z
+  .string()
+  .trim()
+  .max(24)
+  .regex(/^[+\d\s()-]*$/, 'Phone number contains invalid characters.')
+  .optional()
+  .or(z.literal(''));
+
+export const emailSchema = z.string().trim().toLowerCase().email('Enter a valid email address.').max(200);
+export const passwordSchema = z
+  .string()
+  .min(8, 'Use at least 8 characters for your password.')
+  .max(72, 'Passwords can be at most 72 characters.');
+
+export const workspaceSchema = z.object({
+  full_name: z.string().trim().min(2, 'Enter your full name.').max(120),
+  business_name: optionalText(120),
+  job_title: optionalText(80),
+  phone: optionalPhone,
+  slug: ntag213SlugSchema,
+});
+
+export const profileUpdateSchema = z.object({
+  full_name: z.string().trim().min(2, 'Enter your full name.').max(120),
+  business_name: optionalText(120),
+  job_title: optionalText(80),
+  bio: optionalText(500),
+  phone: optionalPhone,
+  whatsapp_number: optionalPhone,
+  email: optionalEmail,
+  website_url: optionalUrl,
+  linkedin_handle: optionalText(200),
+  instagram_handle: optionalText(200),
+  location: optionalText(120),
+  industry: optionalText(80),
+  upi_id: z
+    .string()
+    .trim()
+    .max(80)
+    .regex(/^[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+$/, 'UPI IDs look like name@bank.')
+    .optional()
+    .or(z.literal('')),
+  catalog_pdf_url: optionalUrl,
+});
+
+export const productSchema = z.object({
+  name: z.string().trim().min(1, 'Give the product a name.').max(120),
+  description: optionalText(600),
+  price: z.coerce.number().min(0, 'Price cannot be negative.').max(10_000_000),
+  unit: optionalText(30),
+  sku: optionalText(40),
+  is_active: z.boolean().default(true),
+  sort_order: z.coerce.number().int().min(0).max(10_000).default(0),
+});
+
+export const directoryListingSchema = z.object({
+  is_listed: z.boolean(),
+  industry: optionalText(80),
+  city: optionalText(80),
+  bio: optionalText(300),
+  tags: z
+    .array(z.string().trim().toLowerCase().min(1).max(30))
+    .max(8, 'Use at most 8 tags.')
+    .default([]),
+});
+
+export const savedContactNoteSchema = z.object({
+  notes: optionalText(500),
+});
+
+export const MEDIA_MAX_BYTES = 10 * 1024 * 1024; // 10 MB
+export const ALLOWED_IMAGE_MIME_TYPES = ['image/png', 'image/jpeg', 'image/webp'] as const;
+
+/** Keeps only safe characters for a storage object name. */
+export function safeFileName(name: string): string {
+  const cleaned = name
+    .normalize('NFKD')
+    .replace(/[^A-Za-z0-9._-]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^[-.]+/, '')
+    .slice(-80);
+  return cleaned || 'file';
+}
