@@ -1,0 +1,141 @@
+# Velox Connect platform setup
+
+Velox Connect gives every member (customer) their own private Supabase database. This guide sets up the
+central project, connects the app to Supabase so it can create member databases, and makes you the owner
+who can support members.
+
+## How it fits together
+
+| Piece | Where it lives | What it holds |
+| --- | --- | --- |
+| NFC card (NTAG213/215) | The physical card | Only a short link: `https://veloxconnect.app/c/<card-address>` |
+| Control plane | One central Supabase project | Accounts (sign-in), the member registry, the founder directory, owner admins, the support access log |
+| Member database | One Supabase project **per member**, created automatically at sign-up | That member's card profile, products and photos, leads and received brochures, saved contacts, wallets and payments |
+
+- Member databases are locked down: browsers never receive a key that can read them. The Velox server talks to
+  each one with that project's secret key, which is stored **encrypted** (AES-256-GCM) in the control plane.
+- Files (photos, catalog PDFs, brochures people send) go straight from the browser into the member's own
+  storage using one-time upload links issued by the server.
+- Members can download everything in their database from **Dashboard → Card → Your data**.
+
+## What it costs
+
+Supabase bills per project, so the cost grows with the number of members:
+
+- **Free plan:** at most 2 active projects, and free projects pause after a week without activity. That is enough
+  to try the control plane plus one member, not to run the service.
+- **Pro plan:** $25 per month per organization, which includes $10 of compute credit. Each project runs on its own
+  compute; the smallest size (Micro) is about $10 per month. The control plane plus *N* member projects costs
+  roughly **$25 + $10 × N per month** before usage-based extras (for example, 100 members ≈ $1,025/month).
+
+Check the current numbers before you set prices for your members:
+[Supabase pricing](https://supabase.com/pricing),
+[billing on Supabase](https://supabase.com/docs/guides/platform/billing-on-supabase),
+[compute costs](https://supabase.com/docs/guides/platform/manage-your-usage/compute).
+If you expect hundreds of members, ask Supabase about any limit on projects per organization.
+
+## 1. Create the control-plane project
+
+1. Create a Supabase organization on the Pro plan (needed for more than two projects). All member projects are
+   created in this organization.
+2. Create one project for Velox itself, for example `velox-control-plane`, in **South Asia (Mumbai)**.
+3. Open **SQL Editor** and run `supabase/migrations/20261220000000_control_plane.sql`
+   (or run `supabase db push` with the Supabase CLI linked to this project). It is safe to run again.
+4. **Authentication → URL Configuration:**
+   - Site URL: your site, for example `https://veloxconnect.app`
+   - Redirect URLs: add `https://veloxconnect.app/auth/callback` (and `http://localhost:3000/auth/callback` for
+     local development)
+5. **Authentication → Providers → Email:** keep **Confirm email** on. New members confirm their email, come back
+   through `/auth/callback`, and continue to `/onboarding`.
+   If members often open the email on a different device, change the email templates so the link works in any
+   browser (the callback accepts both link styles):
+   - **Confirm signup:** `{{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&type=email&next=/onboarding`
+   - **Reset password:** `{{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&type=recovery&next=/reset-password`
+
+## 2. Collect the settings
+
+Copy `.env.local.example` to `.env.local` (or add the same names in your hosting provider) and fill in:
+
+| Setting | Where to find it |
+| --- | --- |
+| `NEXT_PUBLIC_SUPABASE_URL` | Control-plane project → **Project Settings → Data API** → Project URL |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | **Project Settings → API Keys** → publishable key (or the legacy `anon` key) |
+| `SUPABASE_SERVICE_ROLE_KEY` | **Project Settings → API Keys** → secret key (or the legacy `service_role` key) |
+| `SUPABASE_ACCESS_TOKEN` | [Account → Access Tokens](https://supabase.com/dashboard/account/tokens) → generate a token |
+| `SUPABASE_ORG_SLUG` | The part after `/org/` in your organization's dashboard address |
+| `TENANT_SECRETS_KEY` | Generate it: `openssl rand -base64 32` |
+| `TENANT_DEFAULT_REGION` | Optional. Region for member databases, default `ap-south-1` (Mumbai) |
+| `NEXT_PUBLIC_SITE_URL` | Optional. Your public site address, used in email links |
+
+Keep these private: `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_ACCESS_TOKEN` and `TENANT_SECRETS_KEY` must never
+start with `NEXT_PUBLIC_` and must never be committed. The access token can create and change projects in your
+Supabase account, so treat it like a password.
+
+**Back up `TENANT_SECRETS_KEY`.** Without it the app cannot open existing member databases. If it leaks, rotate
+the secret key of each member project in Supabase, set a new `TENANT_SECRETS_KEY`, then for each member set
+`provisioning_state = 'storing_keys'` in the `tenants` table and press **Continue setup** in the owner console;
+the app fetches and re-encrypts the keys.
+
+Until every setting is present, the site shows a "Platform setup needed" notice listing what is missing (names
+only, never values).
+
+## 3. Deploy
+
+Deploy the Next.js app as usual (for example on Vercel) with the settings above. The SQL files in
+`supabase/tenant-migrations/` are read at runtime when a member database is created, and the build includes them
+automatically (`next.config.ts`).
+
+## 4. Make yourself the owner
+
+1. Sign up on your site with your own email and finish onboarding.
+2. In the control-plane SQL editor, run (with your email):
+
+   ```sql
+   insert into public.platform_admins (user_id)
+   select id from auth.users where email = 'you@yourcompany.com';
+   ```
+
+3. Open `/owner` (or **Owner console** on your dashboard).
+
+The owner console lets you:
+
+- find any member by name, business, email, phone, card address, chip UID or project ref;
+- see each member's database: Supabase project link, status, schema version and how many leads, products,
+  wallets and contacts it holds;
+- search **inside every member database at once** (for example, "who received a lead from this phone number?"),
+  or inside one member's database;
+- continue or retry a member's setup, start over with a new project, apply schema updates;
+- suspend and reactivate a member's card.
+
+Every search inside a member's database, and every suspend or reactivate, is recorded in `support_access_log`
+(who, when, and what was searched) and shown in the console.
+
+## 5. What happens when a member signs up
+
+1. They create an account and choose their card address (up to 18 characters so the link fits on an NTAG213).
+2. The app creates their Supabase project through the Management API, waits for it to start (usually one to
+   three minutes), applies `supabase/tenant-migrations/*.sql`, stores the project's keys (secret key encrypted),
+   and creates their card profile.
+3. The onboarding page shows each step and moves to the dashboard when it is ready.
+
+Setup is safe to retry. If Supabase times out after creating the project, the next attempt finds the project by
+name instead of creating a second one. After six failed attempts in a row, automatic retries stop and the
+member sees **Try again**; the owner console shows the error and the same controls.
+
+## 6. Changing the member database later
+
+Member databases are created from `supabase/tenant-migrations/`. To change them:
+
+1. Add a new file such as `supabase/tenant-migrations/0002_add_meeting_notes.sql`. Write it so it can run twice
+   (`create table if not exists`, `add column if not exists`, `create or replace function`).
+2. Deploy. New members get every file automatically.
+3. Existing members show "latest: 0002_..." in the owner console; press **Apply schema updates** for each one.
+
+## Limits to know about
+
+- **Payments** are a closed-loop wallet: you issue prepaid NFC wallet cards, top them up and charge them at the
+  POS screen. No money moves through a bank or payment gateway; the UPI button on a card only opens the
+  visitor's UPI app with the member's UPI ID.
+- **Applying schema updates** is per member from the owner console; there is no "update everyone" button yet.
+- **Spam protection** on public card forms is a hidden trap field plus a per-server limit of 30 submissions per
+  10 minutes per card and IP address. For heavy traffic, add rate limiting at your hosting edge as well.
