@@ -21,10 +21,23 @@ export async function generateMetadata({ params }: ProfilePageProps): Promise<Me
   const title = profile.business_name
     ? `${profile.full_name} — ${profile.business_name} | Velox Connect`
     : `${profile.full_name} | Velox Connect`;
+  const bio = profile.bio?.trim();
+  const description = bio
+    ? bio.length > 200
+      ? `${bio.slice(0, 197).trimEnd()}…`
+      : bio
+    : `Connect with ${profile.full_name} on Velox Connect.`;
+  // Link previews (WhatsApp, LinkedIn, iMessage) show the member's photo, or the Velox card image.
+  const photo = profile.avatar_url?.startsWith('https://') ? profile.avatar_url : null;
+  const image = photo
+    ? { url: photo, alt: profile.full_name }
+    : { url: '/og.png', width: 1200, height: 630, alt: 'Velox Connect' };
 
   return {
     title,
-    description: profile.bio || `Connect with ${profile.full_name} on Velox Connect.`,
+    description,
+    openGraph: { type: 'profile', siteName: 'Velox Connect', url: `/c/${profile.slug}`, title, description, images: [image] },
+    twitter: { card: photo ? 'summary' : 'summary_large_image', title, description, images: [image.url] },
   };
 }
 

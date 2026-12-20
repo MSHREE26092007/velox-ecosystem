@@ -1,0 +1,36 @@
+'use client';
+
+import Link from 'next/link';
+import { useEffect } from 'react';
+import { AuthShell } from '@/components/ui/AuthShell';
+
+// Shown when a page fails to render. The reference lets the Velox team find the error in the logs.
+export default function ErrorPage({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
+  useEffect(() => {
+    console.error(error);
+  }, [error]);
+
+  return (
+    <AuthShell
+      title="Something went wrong"
+      subtitle="Please try again. If it keeps happening, contact the Velox team."
+      footer={error.digest ? <span className="font-mono">Reference: {error.digest}</span> : undefined}
+    >
+      <div className="flex flex-col gap-3 sm:flex-row">
+        <button
+          type="button"
+          onClick={reset}
+          className="inline-flex flex-1 items-center justify-center rounded-xl bg-emerald-500 px-4 py-3 text-sm font-bold text-zinc-950 hover:bg-emerald-400"
+        >
+          Try again
+        </button>
+        <Link
+          href="/"
+          className="inline-flex flex-1 items-center justify-center rounded-xl border border-zinc-700 px-4 py-3 text-sm font-semibold text-zinc-100 hover:border-zinc-500"
+        >
+          Go to home
+        </Link>
+      </div>
+    </AuthShell>
+  );
+}
