@@ -2,11 +2,17 @@ import { NextResponse, type NextRequest } from 'next/server';
 import type { EmailOtpType } from '@supabase/supabase-js';
 import { createOptionalClient } from '@/lib/supabase/server';
 
-// Landing point for links in Supabase Auth emails (sign-up confirmation, password reset).
+// Landing point for links in Supabase Auth emails (sign-up confirmation, password reset)
+// and for people coming back from "Continue with Google".
 export async function GET(request: NextRequest) {
   const url = request.nextUrl;
   const rawNext = url.searchParams.get('next') ?? '/dashboard';
   const next = rawNext.startsWith('/') && !rawNext.startsWith('//') && !rawNext.startsWith('/\\') ? rawNext : '/dashboard';
+  // Supabase sends people back with an error when they cancel Google sign-in or an email link has expired.
+  if (url.searchParams.get('error') && !url.searchParams.get('code')) {
+    const notice = url.searchParams.get('error_code') === 'otp_expired' ? 'link-expired' : 'signin-failed';
+    return NextResponse.redirect(new URL(`/login?notice=${notice}&next=${encodeURIComponent(next)}`, url.origin));
+  }
   const code = url.searchParams.get('code');
   const tokenHash = url.searchParams.get('token_hash');
   const type = url.searchParams.get('type') as EmailOtpType | null;

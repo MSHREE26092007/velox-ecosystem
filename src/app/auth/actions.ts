@@ -95,6 +95,24 @@ export async function signUpAction(input: {
   return result;
 }
 
+/** Starts "Continue with Google": Supabase sends the person to Google and back to /auth/callback. */
+export async function signInWithGoogleAction(input: { next?: string }): Promise<ActionResult<string>> {
+  const result = await runAction('signInWithGoogle', async () => {
+    const next = safeNextPath(input.next, '/dashboard');
+    const supabase = await authClient();
+    const { data, error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: { redirectTo: `${await siteOrigin()}/auth/callback?next=${encodeURIComponent(next)}` },
+    });
+    if (error || !data.url) {
+      throw new ActionError('Google sign-in is not available right now. Please use your email instead.');
+    }
+    return data.url;
+  });
+  if (result.ok) redirect(result.data);
+  return result;
+}
+
 export async function requestPasswordResetAction(input: { email: string }): Promise<ActionResult> {
   return runAction('requestPasswordReset', async () => {
     const email = emailSchema.parse(input.email);
