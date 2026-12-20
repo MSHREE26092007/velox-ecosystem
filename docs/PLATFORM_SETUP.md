@@ -79,17 +79,30 @@ Copy `.env.local.example` to `.env.local` (or add the same names in your hosting
 | `NEXT_PUBLIC_SUPABASE_URL` | Control-plane project → **Project Settings → Data API** → Project URL |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | **Project Settings → API Keys** → publishable key (or the legacy `anon` key) |
 | `SUPABASE_SERVICE_ROLE_KEY` | **Project Settings → API Keys** → secret key (or the legacy `service_role` key) |
-| `SUPABASE_ACCESS_TOKEN` | [Account → Access Tokens](https://supabase.com/dashboard/account/tokens) → generate a token (see the permissions below) |
+| `SUPABASE_ACCESS_TOKEN` | [Account → Access Tokens](https://supabase.com/dashboard/account/tokens) → generate a token with full access (see below) |
 | `SUPABASE_ORG_SLUG` | The part after `/org/` in your organization's dashboard address |
 | `TENANT_SECRETS_KEY` | Generate it: `openssl rand -base64 32` |
 | `TENANT_DEFAULT_REGION` | Optional. Region for member databases, default `ap-south-1` (Mumbai) |
 | `NEXT_PUBLIC_SITE_URL` | Optional. Your public site address, used in email links |
 
-Supabase access tokens are scoped: their permissions are fixed when you create them. The token for
-`SUPABASE_ACCESS_TOKEN` creates and sets up member projects, so give it **Organizations** read, **Projects** read
-and write, **Database** read and write, **Migrations** read and write, **API keys** read and write, and **API key
-secrets** read (or full access). With fewer permissions, member setup stops with a "Missing required permission(s)"
-error on the onboarding page and in the owner console.
+Tokens created in the Supabase Dashboard are scoped by default, and a token's permissions are fixed when you create
+it. The token for `SUPABASE_ACCESS_TOKEN` creates a new project for every member, so it must reach projects that do
+not exist yet. The dependable choice is a token with your account's **full access** (the Dashboard marks these with a
+**Legacy** badge); Supabase documents that it covers projects you create later. If you scope the token instead, scope
+it to your organization (not one project) and grant exactly these permissions, as named in
+[Supabase's permission scopes](https://supabase.com/docs/guides/platform/personal-access-tokens#permission-scopes):
+
+| Permission | Access | Used for |
+| --- | --- | --- |
+| Organization projects | Read and write | Create a member's project; find it again by name after a timeout |
+| Project settings | Read only | Wait for the new project to start |
+| Migrations | Read and write | Apply and list `supabase/tenant-migrations` |
+| Database | Read and write | Run SQL (fallback when the migrations endpoint is unavailable) |
+| API keys | Read and write | Read the project's keys, create them if missing |
+| API key secrets | Read only | Reveal the project's secret key so it can be stored encrypted |
+
+With a missing permission, member setup stops with "Supabase rejected the access token (403) ... Missing required
+permission(s): ..." on the onboarding page and in the owner console.
 
 Keep these private: `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_ACCESS_TOKEN` and `TENANT_SECRETS_KEY` must never
 start with `NEXT_PUBLIC_` and must never be committed. The access token can create and change projects in your
