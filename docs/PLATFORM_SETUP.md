@@ -66,8 +66,9 @@ If you expect hundreds of members, ask Supabase about any limit on projects per 
    - Site URL: your site, for example `https://veloxconnect.app`
    - Redirect URLs: add `https://veloxconnect.app/auth/callback` (and `http://localhost:3000/auth/callback` for
      local development)
-5. **Authentication → Providers → Email:** keep **Confirm email** on. New members confirm their email, come back
-   through `/auth/callback`, and continue to `/onboarding`.
+5. **Authentication → Providers → Email:** keep **Confirm email** on, and set the minimum password length to 8
+   (the app asks for 8). New members confirm their email, come back through `/auth/callback`, and continue to
+   `/onboarding`.
    If members often open the email on a different device, change the email templates so the link works in any
    browser (the callback accepts both link styles):
    - **Confirm signup:** `{{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&type=email&next=/onboarding`
@@ -77,6 +78,22 @@ If you expect hundreds of members, ask Supabase about any limit on projects per 
 6. **Authentication → Emails → SMTP Settings:** before members sign up, connect an email sending service (for
    example Resend, Amazon SES or Postmark). Supabase's built-in sender only delivers to members of your
    organization's team, about 2 emails an hour, so other people never receive their confirmation email.
+   These services send from a domain you own, so you need one for this step.
+7. **Authentication → Sign In / Providers → Google** (optional): lets members sign up with their Google account.
+   Google has already confirmed the address, so these members get no confirmation email, and you need neither an
+   email sending service nor a domain for them.
+   1. In the [Google Auth Platform console](https://console.cloud.google.com/auth/overview), create or pick a
+      project. Fill in **Branding** (app name "Velox Connect" and a support email), then under **Audience** choose
+      External and publish the app so anyone with a Google account can sign in.
+   2. Under **Data Access**, add the `openid` scope (`userinfo.email` and `userinfo.profile` are there by
+      default). Don't add other scopes: they can trigger a long Google review.
+   3. Under **Clients**, create an OAuth client ID of type **Web application**:
+      - Authorized JavaScript origins: your site, for example `https://velox-connect.vercel.app`
+      - Authorized redirect URIs: the **Callback URL** shown on Supabase's Google provider page
+        (`https://<control-plane-ref>.supabase.co/auth/v1/callback`)
+   4. Paste the client ID and client secret into Supabase's Google provider page, switch it on and save.
+
+   **Continue with Google** then appears on the sign-in and sign-up pages within 5 minutes, without a redeploy.
 
 ## 2. Collect the settings
 
@@ -134,12 +151,26 @@ Deploy the Next.js app as usual (for example on Vercel) with the settings above.
 automatically (`next.config.ts`).
 
 On Vercel, set the function region to **Mumbai (bom1)** under **Settings → Functions**, so the server sits next to
-the Supabase projects instead of in the default US region. Changes to settings apply to the next deployment.
+the Supabase projects instead of in the default US region. Changes to settings and environment variables apply
+to the next deployment: after adding one, open **Deployments**, choose **⋯** on the latest one and **Redeploy**.
+
+### Card links and your domain
+
+NFC cards are written with `https://veloxconnect.app/c/<card-address>` (`VELOX_CARD_BASE_URL` in
+`src/lib/validators/velox.ts`). Before you encode real cards, make sure that domain is yours and add it to the
+Vercel project under **Settings → Domains**, so taps reach this site. Then set `NEXT_PUBLIC_SITE_URL`, Supabase's
+Site URL and its Redirect URLs (section 1, step 4) to the same domain. Cards written while the domain isn't
+connected open nothing, and if someone else owns the domain, taps go to their site.
+
+To use another domain, change `VELOX_CARD_BASE_URL` before any cards are written. The link must fit the
+45-byte budget of an NTAG213 chip, so a shorter domain leaves room for longer card addresses: with
+`https://veloxconnect.app/c/` (27 bytes), card addresses can be up to 18 characters.
 
 ## 4. Make yourself the owner
 
 1. Sign up on your site with your own email and finish onboarding. Until an email sender is connected (step 6 of
-   section 1), use the email address of your Supabase account so the confirmation email arrives.
+   section 1), use the email address of your Supabase account so the confirmation email arrives, or use
+   **Continue with Google** if you switched it on (step 7).
 2. In the control-plane SQL editor, run (with your email):
 
    ```sql
@@ -194,3 +225,5 @@ Member databases are created from `supabase/tenant-migrations/`. To change them:
   render the same on the server and on members' phones.
 - **Spam protection** on public card forms is a hidden trap field plus a per-server limit of 30 submissions per
   10 minutes per card and IP address. For heavy traffic, add rate limiting at your hosting edge as well.
+- **Emails** from Supabase's built-in sender are limited to about 2 an hour for the whole project, and every
+  sign-up attempt counts, including tests. Connect your own sender (section 1, step 6) before launch.
