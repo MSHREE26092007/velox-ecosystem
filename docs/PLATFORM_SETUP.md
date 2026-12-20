@@ -73,6 +73,11 @@ If you expect hundreds of members, ask Supabase about any limit on projects per 
    - **Confirm signup:** `{{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&type=email&next=/onboarding`
    - **Reset password:** `{{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&type=recovery&next=/reset-password`
 
+   Supabase lets you edit these templates only on a paid plan or with your own email sender (step 6).
+6. **Authentication → Emails → SMTP Settings:** before members sign up, connect an email sending service (for
+   example Resend, Amazon SES or Postmark). Supabase's built-in sender only delivers to members of your
+   organization's team, about 2 emails an hour, so other people never receive their confirmation email.
+
 ## 2. Collect the settings
 
 Copy `.env.local.example` to `.env.local` (or add the same names in your hosting provider) and fill in:
@@ -128,9 +133,13 @@ Deploy the Next.js app as usual (for example on Vercel) with the settings above.
 `supabase/tenant-migrations/` are read at runtime when a member database is created, and the build includes them
 automatically (`next.config.ts`).
 
+On Vercel, set the function region to **Mumbai (bom1)** under **Settings → Functions**, so the server sits next to
+the Supabase projects instead of in the default US region. Changes to settings apply to the next deployment.
+
 ## 4. Make yourself the owner
 
-1. Sign up on your site with your own email and finish onboarding.
+1. Sign up on your site with your own email and finish onboarding. Until an email sender is connected (step 6 of
+   section 1), use the email address of your Supabase account so the confirmation email arrives.
 2. In the control-plane SQL editor, run (with your email):
 
    ```sql
