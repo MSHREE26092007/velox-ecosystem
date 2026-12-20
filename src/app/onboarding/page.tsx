@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { signOutAction } from '@/app/auth/actions';
 import { AuthShell, PlatformSetupNotice } from '@/components/ui/AuthShell';
@@ -5,7 +6,7 @@ import { OnboardingForm } from '@/components/onboarding/OnboardingForm';
 import { WorkspaceSetup } from '@/components/onboarding/WorkspaceSetup';
 import { getControlPlaneEnv, missingPlatformSettings } from '@/lib/platform/env';
 import { toProvisioningStatus } from '@/lib/platform/provisioning';
-import { getMyTenant, requireUser } from '@/lib/platform/session';
+import { getIsPlatformAdmin, getMyTenant, requireUser } from '@/lib/platform/session';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Set up your workspace | Velox Connect' };
@@ -18,10 +19,19 @@ export default async function OnboardingPage() {
 
   if (!tenant) {
     const metadataName = typeof user.user_metadata?.full_name === 'string' ? user.user_metadata.full_name : '';
+    // The owner can run the console without a card of their own (which would use a member database).
+    const isOwner = await getIsPlatformAdmin();
     return (
       <AuthShell
         title="Set up your Velox workspace"
         subtitle="We create a private database just for you. Your contacts, catalog, leads and wallet stay separate from every other member."
+        footer={
+          isOwner ? (
+            <Link href="/owner" className="font-semibold text-emerald-400 hover:text-emerald-300">
+              Go to the owner console
+            </Link>
+          ) : undefined
+        }
       >
         <OnboardingForm defaultName={metadataName} />
       </AuthShell>
