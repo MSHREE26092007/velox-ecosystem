@@ -168,9 +168,10 @@ To use another domain, change `VELOX_CARD_BASE_URL` before any cards are written
 
 ## 4. Make yourself the owner
 
-1. Sign up on your site with your own email and finish onboarding. Until an email sender is connected (step 6 of
-   section 1), use the email address of your Supabase account so the confirmation email arrives, or use
-   **Continue with Google** if you switched it on (step 7).
+1. Sign up on your site with your own email. Until an email sender is connected (step 6 of section 1), use the
+   email address of your Supabase account so the confirmation email arrives, or use **Continue with Google** if
+   you switched it on (step 7). You don't need a card of your own to run the console: on the free Supabase plan,
+   skip **Create my private workspace** so the one free member database stays for a customer.
 2. In the control-plane SQL editor, run (with your email):
 
    ```sql
@@ -178,7 +179,7 @@ To use another domain, change `VELOX_CARD_BASE_URL` before any cards are written
    select id from auth.users where email = 'you@yourcompany.com';
    ```
 
-3. Open `/owner` (or **Owner console** on your dashboard).
+3. Open `/owner` (or **Owner console** on your dashboard, or **Go to the owner console** on the setup page).
 
 The owner console lets you:
 
