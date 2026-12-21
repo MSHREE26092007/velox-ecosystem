@@ -212,7 +212,7 @@ export function CustomerDatabasePanel({
         <Notice tone="info">
           This database is missing {missingUpdates.length === 1 ? 'one update' : `${missingUpdates.length} updates`} (
           {missingUpdates.join(', ')}). Run the update SQL in the SQL Editor of the member’s project, then press Check now.
-          Install updates does it for you if your saved Supabase connection can open the project.
+          {live ? ' Install updates does it for you if your saved Supabase connection can open the project.' : null}
         </Notice>
       ) : null}
       <div className="flex flex-wrap gap-2">
@@ -235,7 +235,7 @@ export function CustomerDatabasePanel({
               <Download className="h-4 w-4 text-emerald-400" />
               Download update SQL
             </a>
-            {state === 'active' ? (
+            {live ? (
               <SecondaryButton
                 pending={running === 'install'}
                 onClick={() =>

@@ -204,21 +204,35 @@ export async function updateTenantRecord(id: string, patch: TenantPatch): Promis
   return data as TenantWithSecret;
 }
 
+/** Columns a conditional update can check. The encrypted key changes on every save, so with the
+ * project ref it tells which connection a request read. */
+export type TenantRevision = Partial<
+  Pick<TenantWithSecret, 'provisioning_state' | 'database_owner' | 'project_ref' | 'secret_key_ciphertext'>
+>;
+
 /**
- * Updates a customer only while their record still has the `expected` values, so a slow request
- * never overwrites a newer decision (a suspension, a move to the shared database). Returns null,
- * and changes nothing, when the record no longer matches.
+ * Updates a customer only while their record still has the `expected` values (null: still empty),
+ * so a slow request never overwrites a newer decision (a suspension, a move to the shared database,
+ * newer keys). Returns null, and changes nothing, when the record no longer matches.
  */
 export async function updateTenantRecordIf(
   id: string,
-  expected: Partial<Pick<TenantWithSecret, 'provisioning_state' | 'database_owner'>>,
+  expected: TenantRevision,
   patch: TenantPatch
 ): Promise<TenantWithSecret | null> {
   let query = getControlPlaneAdmin().from('tenants').update(patch).eq('id', id);
-  for (const [column, value] of Object.entries(expected)) query = query.eq(column, value);
+  for (const [column, value] of Object.entries(expected)) {
+    if (value === undefined) continue;
+    query = value === null ? query.is(column, null) : query.eq(column, value);
+  }
   const { data, error } = await query.select(TENANT_WITH_SECRET_COLUMNS);
   if (error) failTenantUpdate(error);
   return ((data ?? []) as TenantWithSecret[])[0] ?? null;
+}
+
+/** The connection a request read: which project, and which saved key. */
+export function connectionOf(tenant: TenantWithSecret): Pick<TenantRevision, 'project_ref' | 'secret_key_ciphertext'> {
+  return { project_ref: tenant.project_ref, secret_key_ciphertext: tenant.secret_key_ciphertext };
 }
 
 /** Takes the provisioning lease; returns null when another request holds it. */

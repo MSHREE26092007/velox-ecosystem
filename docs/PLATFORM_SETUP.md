@@ -331,7 +331,8 @@ has daily backups. Check the current numbers on [Supabase pricing](https://supab
 4. Open the member in the owner console and press **Download setup SQL**. Paste all of it into the project's
    **SQL Editor** and press **Run**; it answers "Success. No rows returned" and is safe to run twice. If the
    Supabase access token saved on `/setup` belongs to your account and the member invited you, Velox runs it for
-   you in step 5.
+   you in step 5. That automatic install also needs `SUPABASE_ORG_SLUG` (your own organization's slug) in the
+   hosting settings: `/setup` does not accept a token without it. The SQL by hand works without either.
 5. Copy the project URL from the project's **Connect** button, and the publishable key (`sb_publishable_…`)
    and a secret key (`sb_secret_…`) from **Project Settings → API Keys**, into the member's page and press
    **Connect and switch on**. The older `anon` and `service_role` keys work too, but Supabase plans to retire them.
@@ -352,7 +353,9 @@ setup files the member's database has.
 
 When a deploy adds a file to `supabase/tenant-migrations/`, members' own databases need it too. Their page then
 says which updates are missing: press **Install updates** (works when your saved access token can open their
-project), or **Download update SQL**, run it in their SQL Editor and press **Check now**.
+project), or **Download update SQL**, run it in their SQL Editor and press **Check now**. If a member restores
+their project from an older backup, **Check now** finds the usage report missing and offers every setup file
+again; each one is safe to run twice.
 
 ## Separate member databases (optional)
 

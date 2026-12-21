@@ -14,7 +14,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Not found.' }, { status: 404 });
   }
   const id = request.nextUrl.searchParams.get('member') ?? '';
-  const tenant = /^[0-9a-f-]{36}$/i.test(id) ? await getTenantById(id) : null;
+  const tenant = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) ? await getTenantById(id) : null;
   if (!tenant || !isCustomerOwned(tenant)) return NextResponse.json({ error: 'Not found.' }, { status: 404 });
   const { sql } = await customerDatabaseSql(tenant.schema_version);
   return new NextResponse(sql, {

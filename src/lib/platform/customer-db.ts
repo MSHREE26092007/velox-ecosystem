@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import {
+  connectionOf,
   getControlPlaneAdmin,
   getTenantById,
   PROJECT_ALREADY_CONNECTED,
@@ -12,7 +13,13 @@ import { encryptSecret } from '@/lib/platform/crypto';
 import { getControlPlaneEnv, tenantProjectUrl } from '@/lib/platform/env';
 import { createManagementClient } from '@/lib/platform/management-api';
 import { loadProvisioningEnv } from '@/lib/platform/platform-settings';
-import { advanceProvisioning, applyMissingMigrations, canManageProject, seedCardProfile } from '@/lib/platform/provisioning';
+import {
+  advanceProvisioning,
+  applyMissingMigrations,
+  canManageProject,
+  removeCardProfileCopy,
+  seedCardProfile,
+} from '@/lib/platform/provisioning';
 import { ActionError } from '@/lib/platform/session';
 import { getTenantDb, isCustomerOwned, isSharedTenant } from '@/lib/platform/tenant-db';
 import { loadTenantMigrations } from '@/lib/platform/tenant-schema';
@@ -71,7 +78,9 @@ function isCentralProject(ref: string, url: string): boolean {
 }
 
 const CHANGED_MEANWHILE =
-  'Nothing was saved: this member was changed in the meantime (for example suspended or moved to the shared database). Reload the page and try again.';
+  'Nothing was saved: this member was changed in the meantime (for example new keys were saved, or the member was suspended or moved to the shared database). Reload the page and try again.';
+const REPLACED_MEANWHILE =
+  'Another connection for this member was saved while this one was being set up, and that one is in use. Reload the page.';
 
 function jwtRole(key: string): string | null {
   if (!key.startsWith('eyJ')) return null;
@@ -211,8 +220,8 @@ export async function connectCustomerDatabase(
     );
   }
 
-  // The checks above take a few seconds: save only if nobody suspended, moved or connected the member
-  // meanwhile. New keys never change whether a live member's card is on or suspended.
+  // The checks above take a few seconds: save only if nobody suspended, moved or connected the member,
+  // or saved other keys, meanwhile. New keys never change whether a live member's card is on or suspended.
   const patch: TenantPatch = {
     project_ref: ref,
     project_url: url,
@@ -227,33 +236,59 @@ export async function connectCustomerDatabase(
   if (!live) patch.provisioning_state = 'seeding';
   let updated: TenantWithSecret | null;
   try {
-    updated = await updateTenantRecordIf(tenant.id, { provisioning_state: tenant.provisioning_state, database_owner: 'customer' }, patch);
+    updated = await updateTenantRecordIf(
+      tenant.id,
+      { provisioning_state: tenant.provisioning_state, database_owner: 'customer', ...connectionOf(tenant) },
+      patch
+    );
   } catch (error) {
     if (error instanceof Error && error.message === PROJECT_ALREADY_CONNECTED) throw new ActionError(PROJECT_ALREADY_CONNECTED);
     throw error;
   }
   if (!updated) throw new ActionError(CHANGED_MEANWHILE);
+  // Before setup finished, the member's card may already have been published in the project replaced here.
+  if (tenant.secret_key_ciphertext && tenant.project_ref && tenant.project_ref !== ref) await removeCardProfileCopy(tenant);
   if (updated.provisioning_state === 'seeding') {
-    await seedCardProfile(updated);
+    const seeded = updated;
+    await seedCardProfile(seeded);
     // The member's own page may have finished this step already (it takes the provisioning lease).
+    // Switch the card on only while the member still uses the project just published.
     updated =
-      (await updateTenantRecordIf(updated.id, { provisioning_state: 'seeding' }, { provisioning_state: 'active', activated_at: new Date().toISOString() })) ??
-      (await getTenantById(updated.id)) ??
-      updated;
+      (await updateTenantRecordIf(
+        seeded.id,
+        { provisioning_state: 'seeding', ...connectionOf(seeded) },
+        { provisioning_state: 'active', activated_at: new Date().toISOString() }
+      )) ??
+      (await getTenantById(seeded.id)) ??
+      seeded;
+    if (updated.project_ref !== seeded.project_ref || updated.secret_key_ciphertext !== seeded.secret_key_ciphertext) {
+      if (updated.project_ref !== seeded.project_ref) await removeCardProfileCopy(seeded);
+      throw new ActionError(REPLACED_MEANWHILE);
+    }
   }
   updated = await refreshTenantUsage(updated);
   return { tenant: updated, installedByVelox };
 }
 
-function describeCheckError(error: { message: string; code?: string } | null, status?: number): string {
+function usageReportMissing(error: { code?: string } | null, status?: number): boolean {
+  return status === 404 || error?.code === 'PGRST202' || error?.code === 'PGRST205';
+}
+
+function describeCheckError(error: { message: string; code?: string } | null, status: number | undefined, customerOwned: boolean): string {
   if (status === 401 || status === 403) return 'The saved key no longer works. Paste the project’s current keys under Change keys.';
-  if (status === 404 || error?.code === 'PGRST202' || error?.code === 'PGRST205') {
-    return 'The usage report is missing. Run the update SQL in the member’s SQL Editor, then check again.';
+  if (usageReportMissing(error, status)) {
+    return customerOwned
+      ? 'The usage report is missing. Run the update SQL in the member’s SQL Editor, then check again.'
+      : 'The usage report is missing. Press Apply schema updates, then check again.';
   }
   return 'Could not reach the member’s database. The project may be paused: restore it in their Supabase dashboard.';
 }
 
-/** Stores the latest database and file sizes for one member. Never throws for an unreachable database. */
+/**
+ * Stores the latest database and file sizes for one member. Never throws when the member's own
+ * database is unreachable: that is saved as `database_check_error`. (Shared members are measured in
+ * the central project, and an error there is thrown.)
+ */
 export async function refreshTenantUsage(tenant: TenantWithSecret): Promise<TenantWithSecret> {
   const now = new Date().toISOString();
   if (isSharedTenant(tenant)) {
@@ -270,19 +305,23 @@ export async function refreshTenantUsage(tenant: TenantWithSecret): Promise<Tena
   }
   if (!tenant.secret_key_ciphertext || !tenant.project_ref) return tenant;
 
+  const customerOwned = isCustomerOwned(tenant);
   const patch: TenantPatch = { usage_checked_at: now };
   try {
     const db = getTenantDb(tenant);
     const { data, error, status } = await db.rpc('velox_usage');
     if (error) {
-      patch.database_check_error = describeCheckError(error, status);
+      patch.database_check_error = describeCheckError(error, status, customerOwned);
+      // The member can restore their project to before the report existed: forget the recorded
+      // version, so the console offers every setup file again (each one can run twice).
+      if (customerOwned && usageReportMissing(error, status)) patch.schema_version = null;
     } else {
       const usage = (data ?? {}) as { database_bytes?: number; file_bytes?: number; file_count?: number };
       patch.usage_database_bytes = Number(usage.database_bytes ?? 0);
       patch.usage_file_bytes = Number(usage.file_bytes ?? 0);
       patch.usage_file_count = Number(usage.file_count ?? 0);
       patch.database_check_error = null;
-      if (isCustomerOwned(tenant) && tenant.project_url) {
+      if (customerOwned && tenant.project_url) {
         // The owner may have run update SQL by hand: pick up the version it recorded.
         const versions = await db.from('velox_schema_versions').select('name');
         if (!versions.error) {
@@ -298,9 +337,10 @@ export async function refreshTenantUsage(tenant: TenantWithSecret): Promise<Tena
     }
   } catch (error) {
     console.warn(`[velox] usage check for ${tenant.id} failed:`, error instanceof Error ? error.message : error);
-    patch.database_check_error = describeCheckError(null);
+    patch.database_check_error = describeCheckError(null, undefined, customerOwned);
   }
-  return updateTenantRecord(tenant.id, patch);
+  // Keep the result only if the member still uses the connection that was checked.
+  return (await updateTenantRecordIf(tenant.id, connectionOf(tenant), patch)) ?? (await getTenantById(tenant.id)) ?? tenant;
 }
 
 /** The SQL a member's own database still needs: every setup file after `fromVersion` (all files if none). */
@@ -327,7 +367,7 @@ export async function moveWaitingMemberToShared(tenantId: string): Promise<Tenan
   }
   const moved = await updateTenantRecordIf(
     tenant.id,
-    { provisioning_state: tenant.provisioning_state, database_owner: 'customer' },
+    { provisioning_state: tenant.provisioning_state, database_owner: 'customer', secret_key_ciphertext: null },
     {
       database_mode: 'shared',
       database_owner: 'velox',

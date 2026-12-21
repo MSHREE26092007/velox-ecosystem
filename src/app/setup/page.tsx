@@ -68,7 +68,7 @@ export default async function SetupPage() {
         connected
           ? whatItDoes
           : customerMode
-            ? 'Optional. Members keep their data in their own Supabase projects. With your access token saved here, Velox installs the tables and later updates in a member’s project by itself once they invite you to their organization. Without it, you run the setup SQL by hand.'
+            ? 'Optional. Members keep their data in their own Supabase projects. With your access token saved here, Velox installs the tables and later updates in a member’s project by itself once they invite you to their organization. Saving the token also needs SUPABASE_ORG_SLUG (your own Supabase organization) in the hosting settings. Without them, you run the setup SQL by hand.'
             : 'Velox Connect needs one access token from your Supabase account to create a private database for each new member. You only do this once.'
       }
       footer={footer}

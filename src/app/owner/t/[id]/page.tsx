@@ -46,7 +46,7 @@ export default async function OwnerTenantPage({ params }: { params: Promise<{ id
   if (!getControlPlaneEnv()) return <PlatformSetupNotice missing={missingPlatformSettings()} />;
   await requirePlatformAdmin('/owner');
   const { id } = await params;
-  if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) notFound();
   const tenant = await getTenantById(id);
   if (!tenant) notFound();
 
@@ -61,8 +61,10 @@ export default async function OwnerTenantPage({ params }: { params: Promise<{ id
   const latestSchema = migrations.at(-1)?.name ?? null;
   const schemaOutdated = !shared && Boolean(latestSchema && tenant.schema_version && tenant.schema_version !== latestSchema);
   const installed = migrations.findIndex((migration) => migration.name === tenant.schema_version);
-  const missingUpdates = schemaOutdated ? migrations.slice(installed + 1).map((migration) => migration.name) : [];
   const connected = customerOwned && Boolean(tenant.project_ref && tenant.secret_key_ciphertext);
+  // A connected member's own database with no known version gets every file: each one can run twice.
+  const missingUpdates =
+    schemaOutdated || (connected && installed === -1) ? migrations.slice(installed + 1).map((migration) => migration.name) : [];
   const databaseTitle = shared ? 'Member data' : customerOwned ? 'Member’s own database' : 'Private database';
   const lastChecked = tenant.usage_checked_at ? formatDate(tenant.usage_checked_at) : 'never';
   const fileCount = tenant.usage_file_count === null ? null : `${tenant.usage_file_count} file${tenant.usage_file_count === 1 ? '' : 's'}`;

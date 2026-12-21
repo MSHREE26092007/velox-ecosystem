@@ -1,5 +1,6 @@
 import {
   claimProvisioningLease,
+  connectionOf,
   getTenantById,
   updateTenantRecord,
   updateTenantRecordIf,
@@ -118,6 +119,16 @@ export async function seedCardProfile(tenant: TenantWithSecret): Promise<void> {
     { onConflict: 'id', ignoreDuplicates: true }
   );
   if (error) throw new Error(`Could not prepare the card profile: ${error.message}`);
+}
+
+/** Best effort: deletes the card profile published in a project this member no longer uses. */
+export async function removeCardProfileCopy(tenant: TenantWithSecret): Promise<void> {
+  try {
+    const { error } = await getTenantDb(tenant).from('profiles').delete().eq('id', tenant.owner_user_id);
+    if (error) throw new Error(error.message);
+  } catch (error) {
+    console.warn(`[velox] could not remove ${tenant.id}'s card profile from project ${tenant.project_ref}:`, messageOf(error));
+  }
 }
 
 /** Shared members: create the card profile and go live, no Supabase project needed. */
@@ -284,30 +295,48 @@ async function runStep(tenant: TenantWithSecret, api: ManagementClient, env: Pro
  */
 async function advanceCustomerOwnedProvisioning(current: TenantWithSecret): Promise<TenantWithSecret> {
   if (current.provisioning_state === 'pending') {
-    return updateTenantRecord(current.id, { provisioning_state: 'waiting_for_owner', provisioning_error: null });
+    // Only while still pending: a slow request must not undo the owner connecting the member,
+    // or a move to the shared database.
+    return (
+      (await updateTenantRecordIf(
+        current.id,
+        { provisioning_state: 'pending', database_owner: 'customer' },
+        { provisioning_state: 'waiting_for_owner', provisioning_error: null }
+      )) ??
+      (await getTenantById(current.id)) ??
+      current
+    );
   }
   if (current.provisioning_state !== 'seeding') return current;
   let tenant = await claimProvisioningLease(current.id, LEASE_SECONDS);
   if (!tenant) return current;
+  const tried = tenant;
   try {
-    // The owner console may have suspended, moved or switched on the member before the lease was taken.
-    if (tenant.provisioning_state === 'seeding') {
-      await seedCardProfile(tenant);
+    // The owner console may have switched on the member, or saved another project, before the lease was taken.
+    if (tried.provisioning_state === 'seeding') {
+      await seedCardProfile(tried);
+      // Switch the card on only while the member still uses the project just published.
       tenant =
         (await updateTenantRecordIf(
-          tenant.id,
-          { provisioning_state: 'seeding' },
+          tried.id,
+          { provisioning_state: 'seeding', ...connectionOf(tried) },
           { provisioning_state: 'active', provisioning_error: null, provisioning_attempts: 0, activated_at: new Date().toISOString() }
         )) ??
-        (await getTenantById(tenant.id)) ??
-        tenant;
+        (await getTenantById(tried.id)) ??
+        tried;
+      if (tenant.project_ref !== tried.project_ref) await removeCardProfileCopy(tried);
     }
   } catch (error) {
-    console.error(`[velox] publishing the card in ${tenant.id}'s own database failed:`, messageOf(error));
-    tenant = await updateTenantRecord(tenant.id, {
-      provisioning_error: messageOf(error),
-      provisioning_attempts: tenant.provisioning_attempts + 1,
-    });
+    console.error(`[velox] publishing the card in ${tried.id}'s own database failed:`, messageOf(error));
+    // Count the failure only against the connection that was tried.
+    tenant =
+      (await updateTenantRecordIf(
+        tried.id,
+        { provisioning_state: 'seeding', ...connectionOf(tried) },
+        { provisioning_error: messageOf(error), provisioning_attempts: tried.provisioning_attempts + 1 }
+      )) ??
+      (await getTenantById(tried.id)) ??
+      tried;
   } finally {
     try {
       tenant = await updateTenantRecord(tenant.id, { provisioning_lock_until: null });
@@ -380,12 +409,13 @@ export async function retryFailedProvisioning(tenantId: string, mode: 'recheck' 
 
   if (isCustomerOwned(tenant)) {
     // Their database is connected by the owner: go back to waiting for it, or finish publishing.
+    // Only while still failed with the same connection, so two quick presses cannot undo a newer step.
     if (tenant.provisioning_state === 'failed') {
-      await updateTenantRecord(tenant.id, {
-        provisioning_state: tenant.secret_key_ciphertext ? 'seeding' : 'waiting_for_owner',
-        provisioning_error: null,
-        provisioning_attempts: 0,
-      });
+      await updateTenantRecordIf(
+        tenant.id,
+        { provisioning_state: 'failed', database_owner: 'customer', ...connectionOf(tenant) },
+        { provisioning_state: tenant.secret_key_ciphertext ? 'seeding' : 'waiting_for_owner', provisioning_error: null, provisioning_attempts: 0 }
+      );
     }
     return advanceProvisioning(tenant.id, { force: true });
   }
@@ -393,7 +423,11 @@ export async function retryFailedProvisioning(tenantId: string, mode: 'recheck' 
   if (isSharedTenant(tenant)) {
     // No project to re-check or replace: just run the one setup step again.
     if (tenant.provisioning_state === 'failed') {
-      await updateTenantRecord(tenant.id, { provisioning_state: 'pending', provisioning_error: null, provisioning_attempts: 0 });
+      await updateTenantRecordIf(
+        tenant.id,
+        { provisioning_state: 'failed' },
+        { provisioning_state: 'pending', provisioning_error: null, provisioning_attempts: 0 }
+      );
     }
     return advanceProvisioning(tenant.id, { force: true });
   }
@@ -442,8 +476,9 @@ export async function applySchemaUpdates(tenantId: string): Promise<TenantWithSe
   const tenant = await claimProvisioningLease(tenantId, LEASE_SECONDS);
   if (!tenant) throw new ActionError('This member is busy with another setup step. Try again in a minute.');
   try {
-    if (tenant.provisioning_state !== 'active') {
-      throw new ActionError('Updates install only on active members. Finish setup first.');
+    // A suspended member's database stays as it was, so it can be updated too.
+    if (tenant.provisioning_state !== 'active' && tenant.provisioning_state !== 'suspended') {
+      throw new ActionError('Updates install only once the member’s setup has finished.');
     }
     const version = await applyMissingMigrations(createManagementClient(env), requireRef(tenant));
     return await updateTenantRecord(tenant.id, { schema_version: version, provisioning_lock_until: null });
