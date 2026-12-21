@@ -2,6 +2,7 @@ import {
   claimProvisioningLease,
   getTenantById,
   updateTenantRecord,
+  updateTenantRecordIf,
   type TenantPatch,
   type TenantWithSecret,
 } from '@/lib/platform/control-plane';
@@ -289,13 +290,18 @@ async function advanceCustomerOwnedProvisioning(current: TenantWithSecret): Prom
   let tenant = await claimProvisioningLease(current.id, LEASE_SECONDS);
   if (!tenant) return current;
   try {
-    await seedCardProfile(tenant);
-    tenant = await updateTenantRecord(tenant.id, {
-      provisioning_state: 'active',
-      provisioning_error: null,
-      provisioning_attempts: 0,
-      activated_at: new Date().toISOString(),
-    });
+    // The owner console may have suspended, moved or switched on the member before the lease was taken.
+    if (tenant.provisioning_state === 'seeding') {
+      await seedCardProfile(tenant);
+      tenant =
+        (await updateTenantRecordIf(
+          tenant.id,
+          { provisioning_state: 'seeding' },
+          { provisioning_state: 'active', provisioning_error: null, provisioning_attempts: 0, activated_at: new Date().toISOString() }
+        )) ??
+        (await getTenantById(tenant.id)) ??
+        tenant;
+    }
   } catch (error) {
     console.error(`[velox] publishing the card in ${tenant.id}'s own database failed:`, messageOf(error));
     tenant = await updateTenantRecord(tenant.id, {

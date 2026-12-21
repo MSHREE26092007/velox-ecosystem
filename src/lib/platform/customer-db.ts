@@ -2,7 +2,9 @@ import { createClient } from '@supabase/supabase-js';
 import {
   getControlPlaneAdmin,
   getTenantById,
+  PROJECT_ALREADY_CONNECTED,
   updateTenantRecord,
+  updateTenantRecordIf,
   type TenantPatch,
   type TenantWithSecret,
 } from '@/lib/platform/control-plane';
@@ -54,6 +56,22 @@ export function parseProjectAddress(raw: string): { ref: string; url: string } {
   if (match) return { ref: match[1], url: tenantProjectUrl(match[1]) };
   throw new ActionError('Paste the project URL from Supabase, like https://abcdefghijklmnopqrst.supabase.co');
 }
+
+/** True when an address points at the central Velox project, compared by project ref as well as by URL. */
+function isCentralProject(ref: string, url: string): boolean {
+  const central = getControlPlaneEnv();
+  if (!central) return false;
+  const normalize = (value: string) => value.trim().toLowerCase().replace(/\/+$/, '');
+  if (normalize(central.url) === normalize(url)) return true;
+  try {
+    return new URL(central.url).hostname.toLowerCase().split('.')[0] === ref;
+  } catch {
+    return false;
+  }
+}
+
+const CHANGED_MEANWHILE =
+  'Nothing was saved: this member was changed in the meantime (for example suspended or moved to the shared database). Reload the page and try again.';
 
 function jwtRole(key: string): string | null {
   if (!key.startsWith('eyJ')) return null;
@@ -153,8 +171,7 @@ export async function connectCustomerDatabase(
   const publishableKey = input.publishableKey.trim();
   checkKeyShapes(secretKey, publishableKey);
 
-  const central = getControlPlaneEnv();
-  if (central && central.url.replace(/\/+$/, '') === url) {
+  if (isCentralProject(ref, url)) {
     throw new ActionError('That is the main Velox database. Use the project made for this member.');
   }
   const live = tenant.provisioning_state === 'active' || tenant.provisioning_state === 'suspended';
@@ -170,7 +187,7 @@ export async function connectCustomerDatabase(
     .neq('id', tenant.id)
     .limit(1);
   if (othersError) throw new Error(`Could not check the project: ${othersError.message}`);
-  if ((others ?? []).length > 0) throw new ActionError('This project is already connected to another member.');
+  if ((others ?? []).length > 0) throw new ActionError(PROJECT_ALREADY_CONNECTED);
 
   // With access to the project through the saved Supabase token, install or update the tables first.
   // Best effort: without that access (or if it fails) the owner runs the setup SQL by hand.
@@ -194,7 +211,9 @@ export async function connectCustomerDatabase(
     );
   }
 
-  let updated = await updateTenantRecord(tenant.id, {
+  // The checks above take a few seconds: save only if nobody suspended, moved or connected the member
+  // meanwhile. New keys never change whether a live member's card is on or suspended.
+  const patch: TenantPatch = {
     project_ref: ref,
     project_url: url,
     project_status: 'CONNECTED',
@@ -204,11 +223,23 @@ export async function connectCustomerDatabase(
     database_check_error: null,
     provisioning_error: null,
     provisioning_attempts: 0,
-    provisioning_state: live ? tenant.provisioning_state : 'seeding',
-  });
+  };
+  if (!live) patch.provisioning_state = 'seeding';
+  let updated: TenantWithSecret | null;
+  try {
+    updated = await updateTenantRecordIf(tenant.id, { provisioning_state: tenant.provisioning_state, database_owner: 'customer' }, patch);
+  } catch (error) {
+    if (error instanceof Error && error.message === PROJECT_ALREADY_CONNECTED) throw new ActionError(PROJECT_ALREADY_CONNECTED);
+    throw error;
+  }
+  if (!updated) throw new ActionError(CHANGED_MEANWHILE);
   if (updated.provisioning_state === 'seeding') {
     await seedCardProfile(updated);
-    updated = await updateTenantRecord(updated.id, { provisioning_state: 'active', activated_at: new Date().toISOString() });
+    // The member's own page may have finished this step already (it takes the provisioning lease).
+    updated =
+      (await updateTenantRecordIf(updated.id, { provisioning_state: 'seeding' }, { provisioning_state: 'active', activated_at: new Date().toISOString() })) ??
+      (await getTenantById(updated.id)) ??
+      updated;
   }
   updated = await refreshTenantUsage(updated);
   return { tenant: updated, installedByVelox };
@@ -294,18 +325,26 @@ export async function moveWaitingMemberToShared(tenantId: string): Promise<Tenan
   if (!isCustomerOwned(tenant) || tenant.secret_key_ciphertext || tenant.provisioning_state === 'active') {
     throw new ActionError('Only a member still waiting for a database can be moved to the shared database.');
   }
-  await updateTenantRecord(tenant.id, {
-    database_mode: 'shared',
-    database_owner: 'velox',
-    project_ref: null,
-    project_url: null,
-    project_status: null,
-    publishable_key: null,
-    schema_version: null,
-    provisioning_state: 'pending',
-    provisioning_error: null,
-    provisioning_attempts: 0,
-  });
+  const moved = await updateTenantRecordIf(
+    tenant.id,
+    { provisioning_state: tenant.provisioning_state, database_owner: 'customer' },
+    {
+      database_mode: 'shared',
+      database_owner: 'velox',
+      project_ref: null,
+      project_url: null,
+      project_status: null,
+      publishable_key: null,
+      secret_key_ciphertext: null,
+      schema_version: null,
+      provisioning_state: 'pending',
+      provisioning_error: null,
+      provisioning_attempts: 0,
+    }
+  );
+  if (!moved) {
+    throw new ActionError('Nothing was changed: this member was connected or changed in the meantime. Reload the page.');
+  }
   return advanceProvisioning(tenant.id, { force: true });
 }
 

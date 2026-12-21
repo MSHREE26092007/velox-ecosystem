@@ -182,6 +182,17 @@ export type TenantPatch = Partial<
   >
 > & { provisioning_lock_until?: string | null };
 
+export const PROJECT_ALREADY_CONNECTED = 'This project is already connected to another member.';
+
+function failTenantUpdate(error: { message: string; code?: string }): never {
+  if (error.code === '23505') {
+    if (error.message.includes('card_uid')) throw new Error('That NFC card is already linked to another customer.');
+    if (error.message.includes('project_ref')) throw new Error(PROJECT_ALREADY_CONNECTED);
+    throw new Error('That card address is already taken.');
+  }
+  fail('Could not update the customer', error);
+}
+
 export async function updateTenantRecord(id: string, patch: TenantPatch): Promise<TenantWithSecret> {
   const { data, error } = await getControlPlaneAdmin()
     .from('tenants')
@@ -189,13 +200,25 @@ export async function updateTenantRecord(id: string, patch: TenantPatch): Promis
     .eq('id', id)
     .select(TENANT_WITH_SECRET_COLUMNS)
     .single();
-  if (error) {
-    if (error.code === '23505') {
-      throw new Error(error.message.includes('card_uid') ? 'That NFC card is already linked to another customer.' : 'That card address is already taken.');
-    }
-    fail('Could not update the customer', error);
-  }
+  if (error) failTenantUpdate(error);
   return data as TenantWithSecret;
+}
+
+/**
+ * Updates a customer only while their record still has the `expected` values, so a slow request
+ * never overwrites a newer decision (a suspension, a move to the shared database). Returns null,
+ * and changes nothing, when the record no longer matches.
+ */
+export async function updateTenantRecordIf(
+  id: string,
+  expected: Partial<Pick<TenantWithSecret, 'provisioning_state' | 'database_owner'>>,
+  patch: TenantPatch
+): Promise<TenantWithSecret | null> {
+  let query = getControlPlaneAdmin().from('tenants').update(patch).eq('id', id);
+  for (const [column, value] of Object.entries(expected)) query = query.eq(column, value);
+  const { data, error } = await query.select(TENANT_WITH_SECRET_COLUMNS);
+  if (error) failTenantUpdate(error);
+  return ((data ?? []) as TenantWithSecret[])[0] ?? null;
 }
 
 /** Takes the provisioning lease; returns null when another request holds it. */
