@@ -36,7 +36,7 @@ export function getControlPlaneAnon(): SupabaseClient {
 }
 
 export const TENANT_COLUMNS =
-  'id, owner_user_id, owner_email, slug, full_name, business_name, job_title, phone, card_uid, database_mode, project_ref, project_name, project_region, project_status, project_url, publishable_key, schema_version, provisioning_state, provisioning_error, provisioning_attempts, created_at, updated_at, activated_at';
+  'id, owner_user_id, owner_email, slug, full_name, business_name, job_title, phone, card_uid, database_mode, database_owner, project_ref, project_name, project_region, project_status, project_url, publishable_key, schema_version, provisioning_state, provisioning_error, provisioning_attempts, created_at, updated_at, activated_at, card_model, card_given_on, owner_note, usage_database_bytes, usage_file_bytes, usage_file_count, usage_checked_at, database_check_error';
 
 /** Server-only view of a tenant that also carries the encrypted database key. */
 export interface TenantWithSecret extends TenantRecord {
@@ -117,7 +117,8 @@ export async function createTenantRecord(input: {
   jobTitle: string | null;
   phone: string | null;
   region: string;
-  databaseMode: 'shared' | 'dedicated';
+  /** customer: the member's data goes into their own database, which the owner connects later. */
+  databaseMode: 'shared' | 'dedicated' | 'customer';
 }): Promise<TenantWithSecret> {
   const { data, error } = await getControlPlaneAdmin()
     .from('tenants')
@@ -130,7 +131,8 @@ export async function createTenantRecord(input: {
       job_title: input.jobTitle,
       phone: input.phone,
       project_region: input.region,
-      database_mode: input.databaseMode,
+      database_mode: input.databaseMode === 'shared' ? 'shared' : 'dedicated',
+      database_owner: input.databaseMode === 'customer' ? 'customer' : 'velox',
     })
     .select(TENANT_WITH_SECRET_COLUMNS)
     .single();
@@ -167,6 +169,16 @@ export type TenantPatch = Partial<
     | 'provisioning_error'
     | 'provisioning_attempts'
     | 'activated_at'
+    | 'database_mode'
+    | 'database_owner'
+    | 'card_model'
+    | 'card_given_on'
+    | 'owner_note'
+    | 'usage_database_bytes'
+    | 'usage_file_bytes'
+    | 'usage_file_count'
+    | 'usage_checked_at'
+    | 'database_check_error'
   >
 > & { provisioning_lock_until?: string | null };
 

@@ -14,12 +14,16 @@ import {
   type ManagementApiKey,
   type ManagementClient,
 } from '@/lib/platform/management-api';
-import { getTenantDb, isSharedTenant } from '@/lib/platform/tenant-db';
+import { ActionError } from '@/lib/platform/session';
+import { getTenantDb, isCustomerOwned, isSharedTenant } from '@/lib/platform/tenant-db';
 import { loadTenantMigrations } from '@/lib/platform/tenant-schema';
 import type { ProvisioningState, ProvisioningStatus } from '@/types/platform';
 
 // Shared members (the default) need no project: their card profile is created in
 // the central project and they are active right away.
+//
+// Members with a database of their own account wait in 'waiting_for_owner' until the
+// owner connects it from the owner console (src/lib/platform/customer-db.ts).
 //
 // Dedicated members get their own Supabase project, step by step:
 //   pending -> creating_project -> waiting_for_project -> applying_schema
@@ -61,6 +65,7 @@ export function toProvisioningStatus(tenant: TenantWithSecret): ProvisioningStat
     stalled: tenant.provisioning_attempts >= MAX_AUTOMATIC_ATTEMPTS,
     slug: tenant.slug,
     shared: isSharedTenant(tenant),
+    ownDatabase: isCustomerOwned(tenant),
   };
 }
 
@@ -78,6 +83,17 @@ function requireRef(tenant: TenantWithSecret): string {
   return tenant.project_ref;
 }
 
+/** Whether the saved Supabase access token can manage this project (its owner gave it access). */
+export async function canManageProject(env: ProvisioningEnv, ref: string): Promise<boolean> {
+  try {
+    await createManagementClient(env).getProject(ref);
+    return true;
+  } catch (error) {
+    if (error instanceof ManagementApiError && [401, 403, 404].includes(error.status)) return false;
+    throw error;
+  }
+}
+
 function usableKey(key: ManagementApiKey | undefined): key is ManagementApiKey & { api_key: string } {
   return Boolean(key?.api_key && /^[A-Za-z0-9._-]{20,}$/.test(key.api_key));
 }
@@ -85,7 +101,7 @@ function usableKey(key: ManagementApiKey | undefined): key is ManagementApiKey &
 type StepResult = { waiting: boolean; patch: TenantPatch };
 
 /** Creates the member's card profile from what they typed at sign-up (safe to repeat). */
-async function seedCardProfile(tenant: TenantWithSecret): Promise<void> {
+export async function seedCardProfile(tenant: TenantWithSecret): Promise<void> {
   const { error } = await getTenantDb(tenant).from('profiles').upsert(
     {
       id: tenant.owner_user_id,
@@ -132,7 +148,7 @@ async function advanceSharedProvisioning(current: TenantWithSecret): Promise<Ten
   return tenant;
 }
 
-async function applyMissingMigrations(api: ManagementClient, ref: string): Promise<string> {
+export async function applyMissingMigrations(api: ManagementClient, ref: string): Promise<string> {
   const migrations = await loadTenantMigrations();
   const applied = new Set((await api.listMigrations(ref)).map((migration) => migration.name).filter(Boolean));
   for (const migration of migrations) {
@@ -262,6 +278,41 @@ async function runStep(tenant: TenantWithSecret, api: ManagementClient, env: Pro
 }
 
 /**
+ * Members with a database of their own: nothing happens until the owner connects it. A connection
+ * that stopped while publishing the card is finished here.
+ */
+async function advanceCustomerOwnedProvisioning(current: TenantWithSecret): Promise<TenantWithSecret> {
+  if (current.provisioning_state === 'pending') {
+    return updateTenantRecord(current.id, { provisioning_state: 'waiting_for_owner', provisioning_error: null });
+  }
+  if (current.provisioning_state !== 'seeding') return current;
+  let tenant = await claimProvisioningLease(current.id, LEASE_SECONDS);
+  if (!tenant) return current;
+  try {
+    await seedCardProfile(tenant);
+    tenant = await updateTenantRecord(tenant.id, {
+      provisioning_state: 'active',
+      provisioning_error: null,
+      provisioning_attempts: 0,
+      activated_at: new Date().toISOString(),
+    });
+  } catch (error) {
+    console.error(`[velox] publishing the card in ${tenant.id}'s own database failed:`, messageOf(error));
+    tenant = await updateTenantRecord(tenant.id, {
+      provisioning_error: messageOf(error),
+      provisioning_attempts: tenant.provisioning_attempts + 1,
+    });
+  } finally {
+    try {
+      tenant = await updateTenantRecord(tenant.id, { provisioning_lock_until: null });
+    } catch (error) {
+      console.error(`[velox] could not release provisioning lease for ${tenant.id}:`, messageOf(error));
+    }
+  }
+  return tenant;
+}
+
+/**
  * Moves a customer's workspace setup forward. Returns the latest record.
  * `force` retries even after repeated failures (a person pressed "Try again").
  */
@@ -274,6 +325,7 @@ export async function advanceProvisioning(
   if (isSettled(current)) return current;
   if (!options.force && current.provisioning_attempts >= MAX_AUTOMATIC_ATTEMPTS) return current;
   if (isSharedTenant(current)) return advanceSharedProvisioning(current);
+  if (isCustomerOwned(current)) return advanceCustomerOwnedProvisioning(current);
 
   const env = await loadProvisioningEnv();
   if (!env) {
@@ -320,6 +372,18 @@ export async function retryFailedProvisioning(tenantId: string, mode: 'recheck' 
   if (!tenant) throw new Error('Customer not found.');
   if (tenant.provisioning_state === 'active') return tenant;
 
+  if (isCustomerOwned(tenant)) {
+    // Their database is connected by the owner: go back to waiting for it, or finish publishing.
+    if (tenant.provisioning_state === 'failed') {
+      await updateTenantRecord(tenant.id, {
+        provisioning_state: tenant.secret_key_ciphertext ? 'seeding' : 'waiting_for_owner',
+        provisioning_error: null,
+        provisioning_attempts: 0,
+      });
+    }
+    return advanceProvisioning(tenant.id, { force: true });
+  }
+
   if (isSharedTenant(tenant)) {
     // No project to re-check or replace: just run the one setup step again.
     if (tenant.provisioning_state === 'failed') {
@@ -359,19 +423,28 @@ export async function applySchemaUpdates(tenantId: string): Promise<TenantWithSe
   // Shared members' tables are updated with the central project's migrations.
   if (isSharedTenant(current)) return current;
   const env = await loadProvisioningEnv();
+  const customerOwned = isCustomerOwned(current);
+  const byHand = new ActionError(
+    'Velox cannot install updates in this database by itself. Download the update SQL, run it in the SQL Editor of the member’s Supabase project, then press Check now.'
+  );
+  if (customerOwned && (!env || !current.project_ref || !(await canManageProject(env, current.project_ref).catch(() => false)))) {
+    throw byHand;
+  }
   if (!env) {
-    throw new Error('Connect Supabase on the /setup page (or set SUPABASE_ACCESS_TOKEN) and set SUPABASE_ORG_SLUG to manage customer databases.');
+    throw new ActionError('Connect Supabase on the /setup page (or set SUPABASE_ACCESS_TOKEN) and set SUPABASE_ORG_SLUG to manage customer databases.');
   }
   const tenant = await claimProvisioningLease(tenantId, LEASE_SECONDS);
-  if (!tenant) throw new Error('This customer is busy with another setup step. Try again in a minute.');
+  if (!tenant) throw new ActionError('This member is busy with another setup step. Try again in a minute.');
   try {
     if (tenant.provisioning_state !== 'active') {
-      throw new Error('Schema updates apply only to active workspaces. Finish setup first.');
+      throw new ActionError('Updates install only on active members. Finish setup first.');
     }
     const version = await applyMissingMigrations(createManagementClient(env), requireRef(tenant));
     return await updateTenantRecord(tenant.id, { schema_version: version, provisioning_lock_until: null });
   } catch (error) {
     await updateTenantRecord(tenant.id, { provisioning_lock_until: null }).catch(() => undefined);
+    // A member's own project may let the owner read it but not change it through the API.
+    if (customerOwned && error instanceof ManagementApiError && [401, 403, 404].includes(error.status)) throw byHand;
     throw error;
   }
 }

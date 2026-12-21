@@ -25,7 +25,11 @@ export type SupportAction =
   | 'schema_update'
   | 'card_off'
   | 'card_on'
-  | 'card_unlink';
+  | 'card_unlink'
+  | 'database_connect'
+  | 'database_shared'
+  | 'usage_check'
+  | 'card_details';
 
 export interface SupportAccessEntry {
   id: number;

@@ -7,6 +7,7 @@ import { WorkspaceSetup } from '@/components/onboarding/WorkspaceSetup';
 import { getControlPlaneEnv, missingPlatformSettings } from '@/lib/platform/env';
 import { toProvisioningStatus } from '@/lib/platform/provisioning';
 import { getIsPlatformAdmin, getMyTenant, requireUser } from '@/lib/platform/session';
+import { isCustomerOwned, isSharedTenant } from '@/lib/platform/tenant-db';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Set up your workspace | Velox Connect' };
@@ -57,11 +58,14 @@ export default async function OnboardingPage() {
     );
   }
 
+  const subtitle = isSharedTenant(tenant)
+    ? 'Your private workspace is being prepared. This takes a few seconds.'
+    : isCustomerOwned(tenant)
+      ? 'Your card data will live in a database in your own Supabase account. The Velox team sets it up and switches your card on.'
+      : 'Your own Supabase database is being created and secured. This usually takes one to three minutes.';
+
   return (
-    <AuthShell
-      title="Creating your private workspace"
-      subtitle="Your own Supabase database is being created and secured. This usually takes one to three minutes."
-    >
+    <AuthShell title="Creating your private workspace" subtitle={subtitle}>
       <WorkspaceSetup initial={toProvisioningStatus(tenant)} />
     </AuthShell>
   );
