@@ -74,7 +74,9 @@ export async function signUpAction(input: {
   email: string;
   password: string;
   fullName: string;
+  next?: string;
 }): Promise<ActionResult<{ needsConfirmation: boolean }>> {
+  const next = safeNextPath(input.next, '/onboarding');
   const result = await runAction('signUp', async () => {
     const fullName = z.string().trim().min(2, 'Enter your full name.').max(120).parse(input.fullName);
     const email = emailSchema.parse(input.email);
@@ -84,14 +86,14 @@ export async function signUpAction(input: {
       email,
       password,
       options: {
-        emailRedirectTo: `${await siteOrigin()}/auth/callback?next=/onboarding`,
+        emailRedirectTo: `${await siteOrigin()}/auth/callback?next=${encodeURIComponent(next)}`,
         data: { full_name: fullName },
       },
     });
     if (error) throw new ActionError(signUpErrorMessage(error.message));
     return { needsConfirmation: !data.session };
   });
-  if (result.ok && !result.data.needsConfirmation) redirect('/onboarding');
+  if (result.ok && !result.data.needsConfirmation) redirect(next);
   return result;
 }
 

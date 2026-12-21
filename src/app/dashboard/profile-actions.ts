@@ -42,13 +42,13 @@ function publicUrlFor(tenant: TenantWithSecret, path: string): string {
 }
 
 /** The storage path of a file we stored in this customer's public-media bucket, if the URL is one. */
+/** The storage path (as this member's code names it) of a public URL we issued, or null. */
 function ownMediaPath(tenant: TenantWithSecret, url: string | null | undefined): string | null {
   if (!url) return null;
-  const marker = `/storage/v1/object/public/${MEDIA_BUCKET}/`;
   const base = publicUrlFor(tenant, 'x').replace(/x$/, '');
   if (!url.startsWith(base)) return null;
-  const index = url.indexOf(marker);
-  return index >= 0 ? decodeURIComponent(url.slice(index + marker.length)) : null;
+  const path = decodeURIComponent(url.slice(base.length).split(/[?#]/)[0]);
+  return path && !path.includes('..') ? path : null;
 }
 
 async function removeMedia(tenant: TenantWithSecret, url: string | null | undefined) {
@@ -148,7 +148,13 @@ export async function createMediaUploadAction(
     const path = `${spec.prefix}/${randomUUID()}-${safeFileName(meta.name)}`;
     const { data, error } = await getTenantDb(tenant).storage.from(MEDIA_BUCKET).createSignedUploadUrl(path);
     if (error || !data) dbError('Could not prepare the upload', error);
-    return { ...getTenantUploadTarget(tenant), bucket: MEDIA_BUCKET, path: data.path, token: data.token };
+    return {
+      ...getTenantUploadTarget(tenant),
+      bucket: MEDIA_BUCKET,
+      path,
+      uploadPath: data.path,
+      token: data.token,
+    };
   });
 }
 

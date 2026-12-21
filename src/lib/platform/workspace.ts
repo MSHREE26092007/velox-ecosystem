@@ -1,8 +1,8 @@
-import type { SupabaseClient } from '@supabase/supabase-js';
+import type { TenantDb } from '@/lib/platform/tenant-db';
 import { PRODUCT_COLUMNS, PROFILE_COLUMNS } from '@/lib/platform/cards';
 import type { CatalogProduct, ConnectionLead, VendorProfile, Wallet, WalletTransaction } from '@/types/velox';
 
-// Reads from one customer's own database (always through that customer's server client).
+// Reads one member's data (always through getTenantDb, which keeps it to that member).
 
 export const LEAD_COLUMNS =
   'id, vendor_id, customer_name, customer_phone, customer_email, company_name, catalog_url, catalog_storage_path, notes, visitor_slug, created_at';
@@ -31,20 +31,20 @@ function check<T>(result: { data: T | null; error: { message: string } | null },
   return result.data as T;
 }
 
-export async function loadProfile(db: SupabaseClient, ownerId: string): Promise<VendorProfile | null> {
+export async function loadProfile(db: TenantDb, ownerId: string): Promise<VendorProfile | null> {
   return check(await db.from('profiles').select(PROFILE_COLUMNS).eq('id', ownerId).maybeSingle(), 'your profile') as
     | VendorProfile
     | null;
 }
 
-export async function loadLeads(db: SupabaseClient, ownerId: string, limit = 200): Promise<ConnectionLead[]> {
+export async function loadLeads(db: TenantDb, ownerId: string, limit = 200): Promise<ConnectionLead[]> {
   return (check(
     await db.from('connections').select(LEAD_COLUMNS).eq('vendor_id', ownerId).order('created_at', { ascending: false }).limit(limit),
     'leads'
   ) ?? []) as ConnectionLead[];
 }
 
-export async function loadProducts(db: SupabaseClient, ownerId: string): Promise<CatalogProduct[]> {
+export async function loadProducts(db: TenantDb, ownerId: string): Promise<CatalogProduct[]> {
   const rows = (check(
     await db
       .from('products')
@@ -57,7 +57,7 @@ export async function loadProducts(db: SupabaseClient, ownerId: string): Promise
   return rows.map((row) => ({ ...row, price: Number(row.price) }));
 }
 
-export async function loadSavedContacts(db: SupabaseClient, ownerId: string): Promise<SavedContact[]> {
+export async function loadSavedContacts(db: TenantDb, ownerId: string): Promise<SavedContact[]> {
   return (check(
     await db
       .from('saved_contacts')
@@ -70,7 +70,7 @@ export async function loadSavedContacts(db: SupabaseClient, ownerId: string): Pr
 }
 
 export async function loadWalletLedger(
-  db: SupabaseClient,
+  db: TenantDb,
   transactionLimit = 40
 ): Promise<{ wallets: Wallet[]; transactions: WalletTransaction[] }> {
   const [walletResult, transactionResult] = await Promise.all([

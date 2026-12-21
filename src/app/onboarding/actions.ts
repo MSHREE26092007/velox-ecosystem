@@ -2,7 +2,7 @@
 
 import { runAction } from '@/lib/platform/action-result';
 import { createTenantRecord, getTenantForOwner, isSlugTaken } from '@/lib/platform/control-plane';
-import { DEFAULT_TENANT_REGION, getProvisioningBase } from '@/lib/platform/env';
+import { DEFAULT_TENANT_REGION, getProvisioningBase, getTenantDatabaseMode } from '@/lib/platform/env';
 import { advanceProvisioning, toProvisioningStatus } from '@/lib/platform/provisioning';
 import { ActionError, actionUser } from '@/lib/platform/session';
 import { ntag213SlugSchema, workspaceSchema } from '@/lib/validators/velox';
@@ -37,6 +37,7 @@ export async function createWorkspaceAction(input: unknown): Promise<ActionResul
       jobTitle: values.job_title || null,
       phone: values.phone || null,
       region: getProvisioningBase()?.region ?? DEFAULT_TENANT_REGION,
+      databaseMode: getTenantDatabaseMode(),
     });
     return toProvisioningStatus(await advanceProvisioning(tenant.id));
   });

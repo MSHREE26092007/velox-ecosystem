@@ -21,10 +21,13 @@ export function TenantActions({
   tenantId,
   state,
   schemaOutdated,
+  shared = false,
 }: {
   tenantId: string;
   state: ProvisioningState;
   schemaOutdated: boolean;
+  /** Shared-database member: there is no project to re-check, replace or update. */
+  shared?: boolean;
 }) {
   const router = useRouter();
   const [message, setMessage] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
@@ -64,7 +67,12 @@ export function TenantActions({
             Continue setup
           </SecondaryButton>
         ) : null}
-        {state === 'failed' ? (
+        {state === 'failed' && shared ? (
+          <SecondaryButton pending={running === 'Try setup again'} onClick={() => run('Try setup again', () => ownerRetryFailedAction(tenantId, 'recheck'), setupResult)}>
+            Try setup again
+          </SecondaryButton>
+        ) : null}
+        {state === 'failed' && !shared ? (
           <>
             <SecondaryButton pending={running === 'Re-check project'} onClick={() => run('Re-check project', () => ownerRetryFailedAction(tenantId, 'recheck'), setupResult)}>
               Re-check project
@@ -84,7 +92,7 @@ export function TenantActions({
             </SecondaryButton>
           </>
         ) : null}
-        {state === 'active' && schemaOutdated ? (
+        {state === 'active' && schemaOutdated && !shared ? (
           <SecondaryButton pending={running === 'Apply schema updates'} onClick={() => run('Apply schema updates', () => ownerApplySchemaAction(tenantId), (version) => `Schema is up to date (${version ?? 'unknown'}).`)}>
             Apply schema updates
           </SecondaryButton>

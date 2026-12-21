@@ -14,6 +14,7 @@ import { MAX_AUTOMATIC_ATTEMPTS } from '@/lib/platform/provisioning';
 import { requirePlatformAdmin } from '@/lib/platform/session';
 import { recentSupportAccess, tenantStats } from '@/lib/platform/support';
 import { latestTenantSchemaVersion } from '@/lib/platform/tenant-schema';
+import { isSharedTenant } from '@/lib/platform/tenant-db';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Member | Velox owner console' };
@@ -51,7 +52,8 @@ export default async function OwnerTenantPage({ params }: { params: Promise<{ id
     hasDatabase ? tenantStats(tenant) : Promise.resolve(null),
     recentSupportAccess(10, tenant.id),
   ]);
-  const schemaOutdated = Boolean(latestSchema && tenant.schema_version !== latestSchema);
+  const shared = isSharedTenant(tenant);
+  const schemaOutdated = !shared && Boolean(latestSchema && tenant.schema_version !== latestSchema);
 
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100">
@@ -91,30 +93,36 @@ export default async function OwnerTenantPage({ params }: { params: Promise<{ id
         </section>
 
         <section className="rounded-3xl border border-zinc-800/90 bg-zinc-900/70 p-5 sm:p-6">
-          <h2 className="text-base font-bold text-white">Private database</h2>
+          <h2 className="text-base font-bold text-white">{shared ? 'Member data' : 'Private database'}</h2>
           <dl className="mt-2 divide-y divide-zinc-800">
-            <Row label="Supabase project">
-              {tenant.project_ref ? (
-                <a
-                  href={`https://supabase.com/dashboard/project/${tenant.project_ref}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 font-mono text-emerald-300 hover:text-emerald-200"
-                >
-                  {tenant.project_ref}
-                  <ExternalLink className="h-3 w-3" />
-                </a>
-              ) : (
-                'Not created yet'
-              )}
-            </Row>
-            <Row label="Project name">{tenant.project_name ?? '—'}</Row>
-            <Row label="Region">{tenant.project_region}</Row>
-            <Row label="Project status">{tenant.project_status ?? '—'}</Row>
-            <Row label="Schema">
-              {tenant.schema_version ?? '—'}
-              {schemaOutdated ? <span className="ml-2 text-amber-300">(latest: {latestSchema})</span> : null}
-            </Row>
+            {shared ? (
+              <Row label="Stored in">Shared Velox database (kept apart by member)</Row>
+            ) : (
+              <>
+                <Row label="Supabase project">
+                  {tenant.project_ref ? (
+                    <a
+                      href={`https://supabase.com/dashboard/project/${tenant.project_ref}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 font-mono text-emerald-300 hover:text-emerald-200"
+                    >
+                      {tenant.project_ref}
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                  ) : (
+                    'Not created yet'
+                  )}
+                </Row>
+                <Row label="Project name">{tenant.project_name ?? '—'}</Row>
+                <Row label="Region">{tenant.project_region}</Row>
+                <Row label="Project status">{tenant.project_status ?? '—'}</Row>
+                <Row label="Schema">
+                  {tenant.schema_version ?? '—'}
+                  {schemaOutdated ? <span className="ml-2 text-amber-300">(latest: {latestSchema})</span> : null}
+                </Row>
+              </>
+            )}
             <Row label="Setup attempts">
               {tenant.provisioning_attempts}
               {tenant.provisioning_attempts >= MAX_AUTOMATIC_ATTEMPTS ? (
@@ -133,7 +141,7 @@ export default async function OwnerTenantPage({ params }: { params: Promise<{ id
             ) : null}
           </dl>
           <div className="mt-4">
-            <TenantActions tenantId={tenant.id} state={tenant.provisioning_state} schemaOutdated={schemaOutdated} />
+            <TenantActions tenantId={tenant.id} state={tenant.provisioning_state} schemaOutdated={schemaOutdated} shared={shared} />
           </div>
         </section>
 

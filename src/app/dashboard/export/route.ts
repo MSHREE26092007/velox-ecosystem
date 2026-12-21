@@ -11,7 +11,7 @@ import {
 
 export const dynamic = 'force-dynamic';
 
-// "Download my data": everything in the member's own database as one JSON file.
+// "Download my data": everything stored for this member, as one JSON file.
 export async function GET() {
   const user = await getSessionUser();
   if (!user) return NextResponse.json({ error: 'Sign in first.' }, { status: 401 });
@@ -33,7 +33,7 @@ export async function GET() {
     {
       exported_at: new Date().toISOString(),
       card: `/c/${tenant.slug}`,
-      database_project: tenant.project_ref,
+      ...(tenant.project_ref ? { database_project: tenant.project_ref } : {}),
       profile,
       products,
       leads,

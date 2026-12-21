@@ -20,6 +20,8 @@ export interface TenantRecord {
   job_title: string | null;
   phone: string | null;
   card_uid: string | null;
+  /** shared: rows in the central project (default); dedicated: a Supabase project of their own. */
+  database_mode: 'shared' | 'dedicated';
   project_ref: string | null;
   project_name: string | null;
   project_region: string;
@@ -41,6 +43,8 @@ export interface ProvisioningStatus {
   error: string | null;
   stalled: boolean;
   slug: string;
+  /** Shared-database member (no project of their own to create). */
+  shared: boolean;
 }
 
 export interface DirectoryListing {
@@ -65,6 +69,9 @@ export interface SignedUploadTarget {
   url: string;
   publishableKey: string;
   bucket: string;
+  /** The path the server saves (what the browser sends back after uploading). */
   path: string;
+  /** The full storage path the one-time token is for (includes the member folder in shared mode). */
+  uploadPath: string;
   token: string;
 }

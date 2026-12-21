@@ -1,8 +1,11 @@
 import Link from 'next/link';
+import { cookies } from 'next/headers';
 import type { ReactNode } from 'react';
-import { CreditCard, Download, ExternalLink, LogOut, Nfc, ShieldCheck, Users } from 'lucide-react';
+import { CreditCard, Download, ExternalLink, LogOut, Nfc, ShieldCheck, ShoppingBag, Users } from 'lucide-react';
 import { signOutAction } from '@/app/auth/actions';
+import { CardStatsPanel } from '@/components/dashboard/CardStatsPanel';
 import { DirectoryOptIn } from '@/components/dashboard/DirectoryOptIn';
+import { CardLinkNotice, MyCardsPanel } from '@/components/dashboard/MyCardsPanel';
 import { ProductManager } from '@/components/dashboard/ProductManager';
 import { ProfileEditor } from '@/components/dashboard/ProfileEditor';
 import { ReceivedCatalogsList } from '@/components/dashboard/ReceivedCatalogsList';
@@ -11,12 +14,21 @@ import { TapModeSwitcher } from '@/components/dashboard/TapModeSwitcher';
 import { WalletManager } from '@/components/dashboard/WalletManager';
 import { WorkspaceSearch } from '@/components/dashboard/WorkspaceSearch';
 import { PlatformSetupNotice } from '@/components/ui/AuthShell';
+import { QrCodePanel } from '@/components/ui/QrCodePanel';
+import {
+  claimMessage,
+  getCardCode,
+  listMemberCards,
+  PENDING_CARD_COOKIE,
+  type ClaimResult,
+} from '@/lib/platform/card-codes';
+import { loadCardStats } from '@/lib/platform/card-stats';
 import { getDirectoryListing } from '@/lib/platform/control-plane';
 import { getControlPlaneEnv, missingPlatformSettings } from '@/lib/platform/env';
 import { getIsPlatformAdmin, requireActiveTenant } from '@/lib/platform/session';
 import { getTenantDb } from '@/lib/platform/tenant-db';
 import { loadLeads, loadProducts, loadProfile, loadSavedContacts, loadWalletLedger } from '@/lib/platform/workspace';
-import { buildVeloxCardUrl } from '@/lib/validators/velox';
+import { buildQrCardUrl, buildVeloxCardUrl, normalizeCardCode } from '@/lib/validators/velox';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Dashboard | Velox Connect' };
@@ -31,10 +43,24 @@ const TABS = [
 ] as const;
 type TabId = (typeof TABS)[number]['id'];
 
-export default async function VendorDashboardPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
+const CLAIM_RESULTS: ClaimResult[] = ['claimed', 'already_yours', 'taken', 'disabled', 'not_found', 'limit'];
+
+/** The card the member tapped before signing in, if it can still be linked. */
+async function claimablePendingCard(): Promise<string | null> {
+  const code = normalizeCardCode((await cookies()).get(PENDING_CARD_COOKIE)?.value);
+  if (!code) return null;
+  const card = await getCardCode(code).catch(() => null);
+  return card && !card.tenant_id && !card.disabled_at ? code : null;
+}
+
+export default async function VendorDashboardPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ tab?: string; card?: string }>;
+}) {
   if (!getControlPlaneEnv()) return <PlatformSetupNotice missing={missingPlatformSettings()} />;
   const { tenant } = await requireActiveTenant('/dashboard');
-  const { tab: rawTab } = await searchParams;
+  const { tab: rawTab, card: claimResult } = await searchParams;
   const tab: TabId = TABS.some((item) => item.id === rawTab) ? (rawTab as TabId) : 'card';
 
   const db = getTenantDb(tenant);
@@ -47,7 +73,7 @@ export default async function VendorDashboardPage({ searchParams }: { searchPara
         <div className="max-w-md rounded-3xl border border-amber-500/40 bg-zinc-900 p-6 text-center">
           <h1 className="text-lg font-bold text-white">Card profile missing</h1>
           <p className="mt-2 text-sm text-zinc-400">
-            Your database is ready but has no card profile. Contact Velox support with your card address{' '}
+            Your workspace is ready but has no card profile. Contact Velox support with your card address{' '}
             <code className="text-emerald-300">/c/{tenant.slug}</code>.
           </p>
         </div>
@@ -57,11 +83,43 @@ export default async function VendorDashboardPage({ searchParams }: { searchPara
 
   let content: ReactNode = null;
   if (tab === 'card') {
-    const listing = await getDirectoryListing(tenant.id);
+    const [listing, stats, cards, pendingCode] = await Promise.all([
+      getDirectoryListing(tenant.id),
+      loadCardStats(tenant.id).catch((error) => {
+        console.error('[velox] card stats unavailable:', error instanceof Error ? error.message : error);
+        return null;
+      }),
+      listMemberCards(tenant.id).catch((error) => {
+        console.error('[velox] member cards unavailable:', error instanceof Error ? error.message : error);
+        return null;
+      }),
+      claimablePendingCard(),
+    ]);
+    const qrUrl = buildQrCardUrl(tenant.slug);
+    const result = CLAIM_RESULTS.find((value) => value === claimResult);
+    const cardNotice = result
+      ? {
+          tone: result === 'claimed' || result === 'already_yours' ? ('success' as const) : ('error' as const),
+          text: claimMessage(result),
+        }
+      : null;
     content = (
       <div className="space-y-6">
+        {cards ? <CardLinkNotice pendingCode={pendingCode} notice={cardNotice} /> : null}
+        {stats ? <CardStatsPanel stats={stats} /> : null}
+        {cards ? <MyCardsPanel initialCards={cards} /> : null}
         <ProfileEditor key={profile.id} profile={profile} />
         <TapModeSwitcher key={`${profile.tap_mode}:${profile.direct_redirect_url ?? ''}`} profile={profile} />
+        <section className="rounded-3xl border border-zinc-800/90 bg-zinc-900/70 p-5 shadow-xl sm:p-6">
+          <h2 className="text-base font-bold text-white">Share with a QR code</h2>
+          <p className="mt-1 text-xs text-zinc-400">
+            For people whose phone has no NFC: show this on your screen, or print it on flyers and stalls. Scans are counted
+            in Card activity.
+          </p>
+          <div className="mt-4 flex justify-center">
+            <QrCodePanel value={qrUrl} filenamePrefix={`velox-qr-${tenant.slug}`} size={200} caption={qrUrl} />
+          </div>
+        </section>
         <DirectoryOptIn
           listing={listing}
           defaults={{ industry: profile.industry ?? '', city: profile.location ?? '', bio: profile.bio ?? '' }}
@@ -69,8 +127,15 @@ export default async function VendorDashboardPage({ searchParams }: { searchPara
         <section className="rounded-3xl border border-zinc-800/90 bg-zinc-900/70 p-5 shadow-xl sm:p-6">
           <h2 className="text-base font-bold text-white">Your data</h2>
           <p className="mt-1 text-xs text-zinc-400">
-            Everything lives in your own private database (project{' '}
-            <code className="text-zinc-300">{tenant.project_ref}</code>). Download a full copy any time.
+            {tenant.project_ref ? (
+              <>
+                Everything lives in your own private database (project{' '}
+                <code className="text-zinc-300">{tenant.project_ref}</code>).
+              </>
+            ) : (
+              'Everything in your workspace is kept apart from other members.'
+            )}{' '}
+            Download a full copy any time.
           </p>
           <a
             href="/dashboard/export"
@@ -134,6 +199,13 @@ export default async function VendorDashboardPage({ searchParams }: { searchPara
             >
               <Users className="h-4 w-4 shrink-0 text-emerald-400" />
               Directory
+            </Link>
+            <Link
+              href="/shop"
+              className="inline-flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:bg-zinc-800"
+            >
+              <ShoppingBag className="h-4 w-4 shrink-0 text-emerald-400" />
+              Buy cards
             </Link>
             <Link
               href="/admin/encode"

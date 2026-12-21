@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { ArrowLeft, Search } from 'lucide-react';
+import { ArrowLeft, CreditCard, Search, ShoppingBag } from 'lucide-react';
 import { StateBadge } from '@/components/owner/StateBadge';
 import { SupportLogList } from '@/components/owner/SupportLogList';
 import { SupportSearch } from '@/components/owner/SupportSearch';
@@ -48,10 +48,26 @@ export default async function OwnerConsolePage({ searchParams }: { searchParams:
         </Link>
         <header>
           <p className="text-xs font-bold uppercase tracking-wider text-sky-300">Velox owner console</p>
-          <h1 className="mt-1 text-2xl font-bold text-white">Members &amp; their databases</h1>
+          <h1 className="mt-1 text-2xl font-bold text-white">Members &amp; their workspaces</h1>
           <p className="mt-1 text-sm text-zinc-400">
-            Every member has a private Supabase project. Find a member, check their setup, and help them.
+            Every member has a private workspace. Find a member, check their setup, and help them.
           </p>
+          <nav className="mt-4 flex flex-wrap gap-2" aria-label="Owner tools">
+            <Link
+              href="/owner/cards"
+              className="inline-flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:bg-zinc-800"
+            >
+              <CreditCard className="h-4 w-4 text-emerald-400" />
+              Pre-written cards
+            </Link>
+            <Link
+              href="/owner/shop"
+              className="inline-flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:bg-zinc-800"
+            >
+              <ShoppingBag className="h-4 w-4 text-emerald-400" />
+              Card shop &amp; orders
+            </Link>
+          </nav>
         </header>
 
         {missing.length > 0 ? (
@@ -137,7 +153,7 @@ export default async function OwnerConsolePage({ searchParams }: { searchParams:
         </section>
 
         <section className="rounded-3xl border border-zinc-800/90 bg-zinc-900/70 p-5 sm:p-6">
-          <h2 className="text-base font-bold text-white">Search inside every member database</h2>
+          <h2 className="text-base font-bold text-white">Search inside every member workspace</h2>
           <p className="mb-4 mt-1 text-xs text-zinc-400">
             For support questions like “which member received a lead from this phone number?”.
           </p>

@@ -16,9 +16,9 @@ function describe(entry: SupportAccessEntry, showMember: boolean): ReactNode {
 
   switch (entry.action) {
     case 'deep_search':
-      return <>Searched every member database for {query}</>;
+      return <>Searched every member workspace for {query}</>;
     case 'tenant_search':
-      return showMember ? <>Searched {member}’s database for {query}</> : <>Searched this database for {query}</>;
+      return showMember ? <>Searched {member}’s workspace for {query}</> : <>Searched this workspace for {query}</>;
     case 'suspend':
       return showMember ? <>Suspended {member}’s card</> : <>Suspended the card</>;
     case 'reactivate':
@@ -26,11 +26,17 @@ function describe(entry: SupportAccessEntry, showMember: boolean): ReactNode {
     case 'setup_continue':
       return showMember ? <>Continued setup for {member}</> : <>Continued setup</>;
     case 'setup_recheck':
-      return showMember ? <>Re-checked {member}’s Supabase project</> : <>Re-checked the Supabase project</>;
+      return showMember ? <>Re-checked {member}’s setup</> : <>Re-checked the setup</>;
     case 'setup_new_project':
       return showMember ? <>Started {member} over with a new project</> : <>Started over with a new project</>;
     case 'schema_update':
       return showMember ? <>Applied schema updates to {member}’s database</> : <>Applied schema updates</>;
+    case 'card_off':
+      return showMember ? <>Switched off {member}’s Velox card {entry.query}</> : <>Switched off Velox card {entry.query}</>;
+    case 'card_on':
+      return showMember ? <>Switched on {member}’s Velox card {entry.query}</> : <>Switched on Velox card {entry.query}</>;
+    case 'card_unlink':
+      return showMember ? <>Unlinked Velox card {entry.query} from {member}</> : <>Unlinked Velox card {entry.query}</>;
     default:
       return (
         <>

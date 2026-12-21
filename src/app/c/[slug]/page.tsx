@@ -1,13 +1,27 @@
 import Link from 'next/link';
 import type { Metadata } from 'next';
+import { cookies, headers } from 'next/headers';
 import { notFound, redirect } from 'next/navigation';
+import { after } from 'next/server';
 import { VeloxProfileHub } from '@/components/profile/VeloxProfileHub';
+import { cardViewSource, isCountableView, recordCardView } from '@/lib/platform/card-stats';
 import { loadPublicCard, toPublicProfile } from '@/lib/platform/cards';
+import { getSessionUser } from '@/lib/platform/session';
 
 export const dynamic = 'force-dynamic';
 
 interface ProfilePageProps {
   params: Promise<{ slug: string }>;
+  searchParams?: Promise<{ src?: string | string[] }>;
+}
+
+/** Counts this visit in the member's card stats, unless it is a bot, a prefetch or the member themselves. */
+async function countVisit(tenantId: string, ownerUserId: string, rawSource: unknown) {
+  if (!isCountableView(await headers())) return;
+  const signedIn = (await cookies()).getAll().some((cookie) => /^sb-.+-auth-token/.test(cookie.name));
+  if (signedIn && (await getSessionUser())?.id === ownerUserId) return;
+  const source = cardViewSource(rawSource);
+  after(() => recordCardView(tenantId, source));
 }
 
 export async function generateMetadata({ params }: ProfilePageProps): Promise<Metadata> {
@@ -58,7 +72,7 @@ function CardNotice({ title, body }: { title: string; body: string }) {
   );
 }
 
-export default async function VendorCardPage({ params }: ProfilePageProps) {
+export default async function VendorCardPage({ params, searchParams }: ProfilePageProps) {
   const { slug } = await params;
   const card = await loadPublicCard(slug);
 
@@ -99,6 +113,7 @@ export default async function VendorCardPage({ params }: ProfilePageProps) {
   }
 
   const { profile } = card;
+  await countVisit(card.tenant.id, card.tenant.owner_user_id, (await searchParams)?.src);
 
   // Server-side direct redirect for instant native app launch (LinkedIn, WhatsApp, Instagram, UPI)
   if (profile.tap_mode !== 'hub' && profile.direct_redirect_url) {

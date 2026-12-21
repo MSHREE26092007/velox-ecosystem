@@ -47,7 +47,13 @@ export async function createLeadUploadAction(
     const path = `leads/${randomUUID()}/${safeFileName(meta.name)}`;
     const { data, error } = await getTenantDb(card.tenant).storage.from(LEAD_BUCKET).createSignedUploadUrl(path);
     if (error || !data) dbError('Could not prepare the upload', error);
-    return { ...getTenantUploadTarget(card.tenant), bucket: LEAD_BUCKET, path: data.path, token: data.token };
+    return {
+      ...getTenantUploadTarget(card.tenant),
+      bucket: LEAD_BUCKET,
+      path,
+      uploadPath: data.path,
+      token: data.token,
+    };
   });
 }
 

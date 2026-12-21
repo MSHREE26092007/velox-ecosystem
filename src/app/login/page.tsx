@@ -1,4 +1,6 @@
+import Link from 'next/link';
 import { redirect } from 'next/navigation';
+import { isPolicyPublished } from '@/lib/site/policies';
 import { AuthShell, PlatformSetupNotice } from '@/components/ui/AuthShell';
 import { GoogleSignInButton, LoginForm, type FormNotice } from '@/components/auth/AuthForms';
 import { enabledSignInProviders } from '@/lib/platform/auth-providers';
@@ -29,7 +31,17 @@ export default async function LoginPage({
   const providers = await enabledSignInProviders();
 
   return (
-    <AuthShell title="Welcome back" subtitle="Sign in to manage your card, leads, catalog and wallet.">
+    <AuthShell
+      title="Welcome back"
+      subtitle="Sign in to manage your card, leads, catalog and wallet."
+      footer={
+        isPolicyPublished('privacy') ? (
+          <Link href="/privacy" className="font-semibold text-zinc-300 underline-offset-2 hover:text-white hover:underline">
+            Privacy Policy
+          </Link>
+        ) : undefined
+      }
+    >
       {providers.google ? <GoogleSignInButton next={safeNext} /> : null}
       <LoginForm next={next} notice={notice ? NOTICES[notice] : undefined} />
     </AuthShell>

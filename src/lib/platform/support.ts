@@ -22,7 +22,10 @@ export type SupportAction =
   | 'setup_continue'
   | 'setup_recheck'
   | 'setup_new_project'
-  | 'schema_update';
+  | 'schema_update'
+  | 'card_off'
+  | 'card_on'
+  | 'card_unlink';
 
 export interface SupportAccessEntry {
   id: number;

@@ -24,7 +24,7 @@ export default async function OnboardingPage() {
     return (
       <AuthShell
         title="Set up your Velox workspace"
-        subtitle="We create a private database just for you. Your contacts, catalog, leads and wallet stay separate from every other member."
+        subtitle="We set up a private workspace just for you. Your contacts, catalog, leads and wallet stay separate from every other member."
         footer={
           isOwner ? (
             <Link href="/owner" className="font-semibold text-emerald-400 hover:text-emerald-300">
@@ -42,7 +42,7 @@ export default async function OnboardingPage() {
     return (
       <AuthShell
         title="Your Velox card is paused"
-        subtitle="The Velox team has paused this workspace, so your card page is not showing right now. Your contacts, leads, catalog and wallets are kept safe in your private database."
+        subtitle="The Velox team has paused this workspace, so your card page is not showing right now. Your contacts, leads, catalog and wallets are kept safe in your workspace."
       >
         <p className="text-sm text-zinc-300">Contact the Velox team to reactivate your card.</p>
         <form action={signOutAction} className="mt-5">
