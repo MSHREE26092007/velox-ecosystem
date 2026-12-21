@@ -2,8 +2,10 @@ import {
   claimProvisioningLease,
   connectionOf,
   getTenantById,
+  releaseProvisioningLease,
   updateTenantRecord,
   updateTenantRecordIf,
+  type ProvisioningLease,
   type TenantPatch,
   type TenantWithSecret,
 } from '@/lib/platform/control-plane';
@@ -33,10 +35,12 @@ import type { ProvisioningState, ProvisioningStatus } from '@/types/platform';
 // Every call does as much as it can within a short time budget and then
 // returns; the onboarding page and the owner console call it again until the
 // workspace is active. A lease in the control plane keeps two requests from
-// running the same customer at once, and every step is safe to repeat.
+// running the same customer at once, and every step is safe to repeat. A request frees only the
+// lease it took, so one that ran past its lease never frees the lease of the request that took over.
 
 export const MAX_AUTOMATIC_ATTEMPTS = 6;
 const LEASE_SECONDS = 60;
+const BUSY = 'This member is busy with another setup step. Try again in a minute.';
 const DEFAULT_BUDGET_MS = 8_000;
 
 const SETUP_ORDER: ProvisioningState[] = [
@@ -121,37 +125,61 @@ export async function seedCardProfile(tenant: TenantWithSecret): Promise<void> {
   if (error) throw new Error(`Could not prepare the card profile: ${error.message}`);
 }
 
+/** Frees the lease if this request still holds it. Returns the latest record, or null. Never throws. */
+async function releaseLease(lease: ProvisioningLease): Promise<TenantWithSecret | null> {
+  try {
+    return await releaseProvisioningLease(lease);
+  } catch (error) {
+    console.error(`[velox] could not release provisioning lease for ${lease.tenant.id}:`, messageOf(error));
+    return null;
+  }
+}
+
 /**
  * Runs `task` while holding the member's provisioning lease, so it never overlaps another setup
  * step for that member (another connection, the member's own setup page, installing updates).
  */
 export async function withProvisioningLease<T>(tenantId: string, task: () => Promise<T>): Promise<T> {
-  if (!(await claimProvisioningLease(tenantId, LEASE_SECONDS))) {
-    throw new ActionError('This member is busy with another setup step. Try again in a minute.');
-  }
+  const lease = await claimProvisioningLease(tenantId, LEASE_SECONDS);
+  if (!lease) throw new ActionError(BUSY);
   try {
     return await task();
   } finally {
-    await updateTenantRecord(tenantId, { provisioning_lock_until: null }).catch((error) =>
-      console.error(`[velox] could not release provisioning lease for ${tenantId}:`, messageOf(error))
-    );
+    await releaseLease(lease);
   }
 }
 
-/** Best effort: deletes the card profile published in a project this member no longer uses. */
-export async function removeCardProfileCopy(tenant: TenantWithSecret): Promise<void> {
+/**
+ * Best effort: deletes the card profile published in a project this member no longer uses. A request
+ * that ran past its lease can get here after another request connected that project again, so the
+ * member's record is read before and after: nothing is deleted from a project in use, and if the
+ * project came back into use while the delete was on its way, the card profile is published again.
+ */
+export async function removeCardProfileCopy(stale: TenantWithSecret): Promise<void> {
+  const ifStillInUse = async () => {
+    const current = await getTenantById(stale.id);
+    return current && current.project_ref === stale.project_ref ? current : null;
+  };
   try {
-    const { error } = await getTenantDb(tenant).from('profiles').delete().eq('id', tenant.owner_user_id);
+    if (await ifStillInUse()) return;
+    const { error } = await getTenantDb(stale).from('profiles').delete().eq('id', stale.owner_user_id);
     if (error) throw new Error(error.message);
   } catch (error) {
-    console.warn(`[velox] could not remove ${tenant.id}'s card profile from project ${tenant.project_ref}:`, messageOf(error));
+    console.warn(`[velox] could not remove ${stale.id}'s card profile from project ${stale.project_ref}:`, messageOf(error));
+  }
+  try {
+    const current = await ifStillInUse();
+    if (current?.secret_key_ciphertext) await seedCardProfile(current);
+  } catch (error) {
+    console.error(`[velox] could not publish ${stale.id}'s card profile again in project ${stale.project_ref}:`, messageOf(error));
   }
 }
 
 /** Shared members: create the card profile and go live, no Supabase project needed. */
 async function advanceSharedProvisioning(current: TenantWithSecret): Promise<TenantWithSecret> {
-  let tenant = await claimProvisioningLease(current.id, LEASE_SECONDS);
-  if (!tenant) return current;
+  const lease = await claimProvisioningLease(current.id, LEASE_SECONDS);
+  if (!lease) return current;
+  let tenant = lease.tenant;
   try {
     await seedCardProfile(tenant);
     tenant = await updateTenantRecord(tenant.id, {
@@ -168,11 +196,7 @@ async function advanceSharedProvisioning(current: TenantWithSecret): Promise<Ten
       provisioning_attempts: tenant.provisioning_attempts + 1,
     });
   } finally {
-    try {
-      tenant = await updateTenantRecord(tenant.id, { provisioning_lock_until: null });
-    } catch (error) {
-      console.error(`[velox] could not release provisioning lease for ${tenant.id}:`, messageOf(error));
-    }
+    tenant = (await releaseLease(lease)) ?? tenant;
   }
   return tenant;
 }
@@ -325,9 +349,10 @@ async function advanceCustomerOwnedProvisioning(current: TenantWithSecret): Prom
     );
   }
   if (current.provisioning_state !== 'seeding') return current;
-  let tenant = await claimProvisioningLease(current.id, LEASE_SECONDS);
-  if (!tenant) return current;
-  const tried = tenant;
+  const lease = await claimProvisioningLease(current.id, LEASE_SECONDS);
+  if (!lease) return current;
+  const tried = lease.tenant;
+  let tenant = tried;
   try {
     // The owner console may have switched on the member, or saved another project, before the lease was taken.
     if (tried.provisioning_state === 'seeding') {
@@ -355,11 +380,7 @@ async function advanceCustomerOwnedProvisioning(current: TenantWithSecret): Prom
       (await getTenantById(tried.id)) ??
       tried;
   } finally {
-    try {
-      tenant = await updateTenantRecord(tenant.id, { provisioning_lock_until: null });
-    } catch (error) {
-      console.error(`[velox] could not release provisioning lease for ${tenant.id}:`, messageOf(error));
-    }
+    tenant = (await releaseLease(lease)) ?? tenant;
   }
   return tenant;
 }
@@ -387,8 +408,9 @@ export async function advanceProvisioning(
     });
   }
 
-  let tenant = await claimProvisioningLease(tenantId, LEASE_SECONDS);
-  if (!tenant) return current;
+  const lease = await claimProvisioningLease(tenantId, LEASE_SECONDS);
+  if (!lease) return current;
+  let tenant = lease.tenant;
 
   const api = createManagementClient(env);
   const deadline = Date.now() + (options.budgetMs ?? DEFAULT_BUDGET_MS);
@@ -409,11 +431,7 @@ export async function advanceProvisioning(
       provisioning_attempts: tenant.provisioning_attempts + 1,
     });
   } finally {
-    try {
-      tenant = await updateTenantRecord(tenant.id, { provisioning_lock_until: null });
-    } catch (error) {
-      console.error(`[velox] could not release provisioning lease for ${tenant.id}:`, messageOf(error));
-    }
+    tenant = (await releaseLease(lease)) ?? tenant;
   }
   return tenant;
 }
@@ -490,19 +508,21 @@ export async function applySchemaUpdates(tenantId: string): Promise<TenantWithSe
   if (!env) {
     throw new ActionError('Connect Supabase on the /setup page (or set SUPABASE_ACCESS_TOKEN) and set SUPABASE_ORG_SLUG to manage customer databases.');
   }
-  const tenant = await claimProvisioningLease(tenantId, LEASE_SECONDS);
-  if (!tenant) throw new ActionError('This member is busy with another setup step. Try again in a minute.');
+  const lease = await claimProvisioningLease(tenantId, LEASE_SECONDS);
+  if (!lease) throw new ActionError(BUSY);
+  const tenant = lease.tenant;
   try {
     // A suspended member's database stays as it was, so it can be updated too.
     if (tenant.provisioning_state !== 'active' && tenant.provisioning_state !== 'suspended') {
       throw new ActionError('Updates install only once the member’s setup has finished.');
     }
     const version = await applyMissingMigrations(createManagementClient(env), requireRef(tenant));
-    return await updateTenantRecord(tenant.id, { schema_version: version, provisioning_lock_until: null });
+    return await updateTenantRecord(tenant.id, { schema_version: version });
   } catch (error) {
-    await updateTenantRecord(tenant.id, { provisioning_lock_until: null }).catch(() => undefined);
     // A member's own project may let the owner read it but not change it through the API.
     if (customerOwned && error instanceof ManagementApiError && [401, 403, 404].includes(error.status)) throw byHand;
     throw error;
+  } finally {
+    await releaseLease(lease);
   }
 }

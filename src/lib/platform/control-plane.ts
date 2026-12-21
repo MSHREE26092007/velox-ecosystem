@@ -235,14 +235,39 @@ export function connectionOf(tenant: TenantWithSecret): Pick<TenantRevision, 'pr
   return { project_ref: tenant.project_ref, secret_key_ciphertext: tenant.secret_key_ciphertext };
 }
 
+/** A provisioning lease held by this request: the customer as claimed, and the lock time it set. */
+export interface ProvisioningLease {
+  tenant: TenantWithSecret;
+  /** Set by each claim, and later than any earlier lock: it tells this request's lease from the next one's. */
+  lockedUntil: string;
+}
+
 /** Takes the provisioning lease; returns null when another request holds it. */
-export async function claimProvisioningLease(tenantId: string, leaseSeconds: number): Promise<TenantWithSecret | null> {
+export async function claimProvisioningLease(tenantId: string, leaseSeconds: number): Promise<ProvisioningLease | null> {
   const { data, error } = await getControlPlaneAdmin()
     .rpc('claim_tenant_provisioning', { p_tenant_id: tenantId, p_lease_seconds: leaseSeconds })
-    .select(TENANT_WITH_SECRET_COLUMNS);
+    .select(`${TENANT_WITH_SECRET_COLUMNS}, provisioning_lock_until`);
   if (error) fail('Could not start workspace setup', error);
-  const rows = (data ?? []) as TenantWithSecret[];
-  return rows[0] ?? null;
+  const row = ((data ?? []) as Array<TenantWithSecret & { provisioning_lock_until: string }>)[0];
+  if (!row) return null;
+  const { provisioning_lock_until: lockedUntil, ...tenant } = row;
+  return { tenant, lockedUntil };
+}
+
+/**
+ * Gives the lease back only while it is still this request's: a request that ran past its lease must
+ * not free the lease of the request that took over. Returns the latest record, or null (nothing
+ * changed) when the lease had already moved on.
+ */
+export async function releaseProvisioningLease(lease: ProvisioningLease): Promise<TenantWithSecret | null> {
+  const { data, error } = await getControlPlaneAdmin()
+    .from('tenants')
+    .update({ provisioning_lock_until: null })
+    .eq('id', lease.tenant.id)
+    .eq('provisioning_lock_until', lease.lockedUntil)
+    .select(TENANT_WITH_SECRET_COLUMNS);
+  if (error) fail('Could not finish workspace setup', error);
+  return ((data ?? []) as TenantWithSecret[])[0] ?? null;
 }
 
 export async function searchTenants(query: string, limit = 50): Promise<TenantRecord[]> {

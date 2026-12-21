@@ -236,8 +236,9 @@ export async function connectCustomerDatabase(
   };
   if (!live) patch.provisioning_state = 'seeding';
   // One connection change at a time for each member: saving, removing the card from a replaced project,
-  // publishing and switching on all run under the member's provisioning lease, so a slow request's
-  // clean-up can never reach a project that a later request has connected again.
+  // publishing and switching on all run under the member's provisioning lease. A request that runs past
+  // its lease still cannot switch the card on for a project the member no longer uses, frees only its
+  // own lease, and its removal of an old copy never leaves a project that is in use without the card.
   let updated = await withProvisioningLease(tenant.id, async () => {
     let saved: TenantWithSecret | null;
     try {
