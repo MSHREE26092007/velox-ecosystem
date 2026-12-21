@@ -157,7 +157,10 @@ export function CustomerDatabasePanel({
             In the project’s SQL Editor, paste the setup SQL and press Run. If the Supabase connection you saved on the
             Connect Supabase page can open the project, Velox runs it for you when you press Connect.
           </li>
-          <li>Copy the project URL and the two keys from the project’s Connect button into the form below.</li>
+          <li>
+            Copy the project URL from the project’s Connect button, and the publishable and secret keys from Project
+            Settings → API Keys, into the form below.
+          </li>
         </ol>
         <a href="/owner/customer-db/setup-sql" className={linkButton}>
           <Download className="h-4 w-4 text-emerald-400" />

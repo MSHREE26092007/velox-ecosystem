@@ -332,8 +332,8 @@ has daily backups. Check the current numbers on [Supabase pricing](https://supab
    **SQL Editor** and press **Run**; it answers "Success. No rows returned" and is safe to run twice. If the
    Supabase access token saved on `/setup` belongs to your account and the member invited you, Velox runs it for
    you in step 5.
-5. From the project's **Connect** button (or **Project Settings → API Keys**), copy the project URL, the
-   publishable key (`sb_publishable_…`) and a secret key (`sb_secret_…`) into the member's page and press
+5. Copy the project URL from the project's **Connect** button, and the publishable key (`sb_publishable_…`)
+   and a secret key (`sb_secret_…`) from **Project Settings → API Keys**, into the member's page and press
    **Connect and switch on**. The older `anon` and `service_role` keys work too, but Supabase plans to retire them.
    Velox checks that both keys belong to the project and that the tables are there, stores the secret key
    encrypted, publishes the member's card and switches them on.
