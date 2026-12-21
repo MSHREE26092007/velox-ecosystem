@@ -55,7 +55,7 @@ export default function TermsPage() {
         </p>
       </Section>
 
-      <Section id="wallets" title="5. Wallet cards and payments between you and your customers">
+      <Section id="wallets" title="5. Wallet cards, entry check-in and payments between you and your customers">
         <List>
           <li>
             The Velox Pay wallet tools let a member keep prepaid balances for their own customers, for example at an event or a stall.
@@ -63,8 +63,13 @@ export default function TermsPage() {
           </li>
           <li>Velox Connect provides the software only. We do not hold, move or guarantee members’ or customers’ money.</li>
           <li>
-            Payments shown on card pages (such as UPI links) go straight from the payer to the member. Disputes about them are between
-            the payer and the member.
+            Payments shown on card pages (such as UPI and payment-page links) go straight from the payer to the member. Disputes about
+            them are between the payer and the member.
+          </li>
+          <li>
+            The entry check-in tools help a member see who to let in at their door and keep a record of entries. The member decides who
+            gets a pass and stays responsible for their premises. Card numbers can be copied, so do not rely on the check-in desk alone
+            to protect high-security areas.
           </li>
         </List>
       </Section>

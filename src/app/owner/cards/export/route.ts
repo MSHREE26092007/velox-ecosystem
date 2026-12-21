@@ -1,17 +1,11 @@
 import { NextResponse, type NextRequest } from 'next/server';
+import { csvCell } from '@/lib/csv';
 import { cardCodeStatus, listCardCodes } from '@/lib/platform/card-codes';
 import { getControlPlaneEnv } from '@/lib/platform/env';
 import { getIsPlatformAdmin, getSessionUser } from '@/lib/platform/session';
 import { buildCardCodeUrl, formatCardCode } from '@/lib/validators/velox';
 
 export const dynamic = 'force-dynamic';
-
-function csvCell(value: string | null | undefined): string {
-  const text = value ?? '';
-  // Quote everything; neutralise spreadsheet formulas.
-  const safe = /^[=+\-@]/.test(text) ? `'${text}` : text;
-  return `"${safe.replace(/"/g, '""')}"`;
-}
 
 /** One batch of card codes as CSV: for printing, or for writing cards with an NFC app. */
 export async function GET(request: NextRequest) {

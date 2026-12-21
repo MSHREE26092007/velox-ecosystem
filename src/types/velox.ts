@@ -1,4 +1,6 @@
-export type TapMode = 'hub' | 'linkedin' | 'whatsapp' | 'instagram' | 'upi';
+import type { CardLink } from '@/lib/card-links';
+
+export type TapMode = 'hub' | 'linkedin' | 'whatsapp' | 'instagram' | 'upi' | 'link';
 
 export type WalletStatus = 'active' | 'frozen';
 export type WalletTransactionType = 'TOPUP' | 'SPEND' | 'REFUND';
@@ -37,6 +39,8 @@ export interface VendorProfile {
   direct_redirect_url: string | null;
   upi_id: string | null;
   catalog_pdf_url: string | null;
+  /** Social media, shop, payment, map and document links, in the member's order. */
+  links: CardLink[];
   products?: CatalogProduct[];
 }
 
@@ -84,4 +88,35 @@ export interface NfcPaymentRpcResult {
   new_balance: number;
   holder_name: string;
   transaction_id: string;
+}
+
+/** A card let in at a member's door (gym, office, club or event). valid_until is a date, YYYY-MM-DD. */
+export interface EntryPass {
+  id: string;
+  card_uid: string;
+  holder_name: string;
+  holder_phone: string | null;
+  plan: string | null;
+  valid_until: string | null;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+/** One card tapped at a member's check-in station. */
+export interface EntryLog {
+  id: string;
+  pass_id: string | null;
+  card_uid: string;
+  holder_name: string | null;
+  allowed: boolean;
+  reason: 'ok' | 'unknown' | 'paused' | 'expired';
+  created_at: string;
+}
+
+export interface CheckInResult {
+  entry: EntryLog;
+  pass: EntryPass | null;
+  /** People let in today (India time), this tap included. */
+  todayCount: number;
 }

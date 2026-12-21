@@ -28,3 +28,16 @@ export function formatDate(iso: string | null | undefined): string {
 export function formatTime(iso: string | null | undefined): string {
   return format(timeFormat, iso);
 }
+
+const isoDayFormat = new Intl.DateTimeFormat('en-CA', { timeZone: APP_TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' });
+
+/** Today's date in India, as YYYY-MM-DD. */
+export function todayInIndia(now = new Date()): string {
+  return isoDayFormat.format(now);
+}
+
+/** "31 Jan 2027" for a YYYY-MM-DD date. */
+export function formatDay(day: string | null | undefined): string {
+  if (!day || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return day || '—';
+  return formatDate(`${day}T12:00:00+05:30`);
+}

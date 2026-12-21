@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getMyTenant, getSessionUser } from '@/lib/platform/session';
+import { loadEntryLogs, loadEntryPasses } from '@/lib/platform/entry';
 import { getTenantDb } from '@/lib/platform/tenant-db';
 import {
   loadLeads,
@@ -21,12 +22,14 @@ export async function GET() {
   }
 
   const db = getTenantDb(tenant);
-  const [profile, products, leads, savedContacts, ledger] = await Promise.all([
+  const [profile, products, leads, savedContacts, ledger, entryPasses, entryLog] = await Promise.all([
     loadProfile(db, tenant.owner_user_id),
     loadProducts(db, tenant.owner_user_id),
     loadLeads(db, tenant.owner_user_id, 10000),
     loadSavedContacts(db, tenant.owner_user_id),
     loadWalletLedger(db, 10000),
+    loadEntryPasses(db),
+    loadEntryLogs(db, 10000),
   ]);
 
   const body = JSON.stringify(
@@ -43,6 +46,8 @@ export async function GET() {
         const { wallets: walletInfo, ...rest } = tx;
         return { ...rest, holder_name: walletInfo?.holder_name ?? null, card_uid: walletInfo?.card_uid ?? null };
       }),
+      entry_passes: entryPasses,
+      entry_log: entryLog,
     },
     null,
     2

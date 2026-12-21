@@ -9,10 +9,11 @@ import {
   upsertDirectoryListing,
   type TenantWithSecret,
 } from '@/lib/platform/control-plane';
-import { PRODUCT_COLUMNS, PROFILE_COLUMNS } from '@/lib/platform/cards';
+import { PRODUCT_COLUMNS, PROFILE_COLUMNS, toVendorProfile } from '@/lib/platform/cards';
 import { ActionError, actionTenant } from '@/lib/platform/session';
 import { getTenantDb, getTenantUploadTarget } from '@/lib/platform/tenant-db';
 import { loadProfile } from '@/lib/platform/workspace';
+import { MAX_CARD_LINKS, MAX_LINK_LABEL } from '@/lib/card-links';
 import {
   ALLOWED_IMAGE_MIME_TYPES,
   computeDirectRedirectUrl,
@@ -30,6 +31,12 @@ const MEDIA_KINDS = {
   avatar: { prefix: 'avatar', types: ALLOWED_IMAGE_MIME_TYPES as readonly string[], label: 'Profile photos' },
   product: { prefix: 'products', types: ALLOWED_IMAGE_MIME_TYPES as readonly string[], label: 'Product photos' },
   catalog: { prefix: 'catalog', types: ['application/pdf'] as readonly string[], label: 'Catalogs' },
+  // Files shared from the card's links: brochures, price lists, menus, certificates.
+  file: {
+    prefix: 'files',
+    types: ['application/pdf', ...ALLOWED_IMAGE_MIME_TYPES] as readonly string[],
+    label: 'Shared files',
+  },
 } as const;
 type MediaKind = keyof typeof MEDIA_KINDS;
 
@@ -41,7 +48,6 @@ function publicUrlFor(tenant: TenantWithSecret, path: string): string {
   return getTenantDb(tenant).storage.from(MEDIA_BUCKET).getPublicUrl(path).data.publicUrl;
 }
 
-/** The storage path of a file we stored in this customer's public-media bucket, if the URL is one. */
 /** The storage path (as this member's code names it) of a public URL we issued, or null. */
 function ownMediaPath(tenant: TenantWithSecret, url: string | null | undefined): string | null {
   if (!url) return null;
@@ -98,6 +104,7 @@ export async function updateProfileAction(input: unknown): Promise<ActionResult<
       industry: values.industry || null,
       upi_id: values.upi_id || null,
       catalog_pdf_url: values.catalog_pdf_url || null,
+      links: values.links,
     };
 
     // A direct tap mode follows the edited handle; if its target was removed, fall back to the hub.
@@ -114,7 +121,15 @@ export async function updateProfileAction(input: unknown): Promise<ActionResult<
       .select(PROFILE_COLUMNS)
       .single();
     if (error) dbError('Could not save your card', error);
-    const profile = data as VendorProfile;
+    const profile = toVendorProfile(data);
+
+    // Files uploaded for links that were just removed are deleted from storage too.
+    const keptUrls = new Set([...profile.links.map((link) => link.url), profile.catalog_pdf_url, profile.avatar_url]);
+    for (const link of current.links) {
+      if (!keptUrls.has(link.url) && ownMediaPath(tenant, link.url)?.startsWith(`${MEDIA_KINDS.file.prefix}/`)) {
+        await removeMedia(tenant, link.url);
+      }
+    }
 
     await updateTenantRecord(tenant.id, {
       full_name: profile.full_name,
@@ -140,7 +155,7 @@ export async function createMediaUploadAction(
 ): Promise<ActionResult<SignedUploadTarget>> {
   return runAction('createMediaUpload', async () => {
     const { tenant } = await actionTenant();
-    const spec = MEDIA_KINDS[z.enum(['avatar', 'product', 'catalog']).parse(kind)];
+    const spec = MEDIA_KINDS[z.enum(['avatar', 'product', 'catalog', 'file']).parse(kind)];
     const meta = uploadRequestSchema.parse(file);
     if (!spec.types.includes(meta.type)) {
       throw new ActionError(`${spec.label} must be ${spec.types.map((type) => type.split('/')[1].toUpperCase()).join(', ')}.`);
@@ -183,9 +198,38 @@ export async function setProfileMediaAction(input: {
     if (error) dbError('Could not save the file', error);
     if (current[field] !== url) await removeMedia(tenant, current[field]);
 
-    const profile = data as VendorProfile;
+    const profile = toVendorProfile(data);
     if (field === 'avatar_url') await syncDirectory(tenant, profile);
     return profile;
+  });
+}
+
+/** Adds an uploaded file (PDF or picture) to the card's links, saved straight away. */
+export async function addFileLinkAction(input: { path: string; label: string }): Promise<ActionResult<VendorProfile>> {
+  return runAction('addFileLink', async () => {
+    const { tenant } = await actionTenant();
+    if (typeof input?.path !== 'string' || !mediaPathPattern('file').test(input.path)) {
+      throw new ActionError('That upload is not valid. Please choose the file again.');
+    }
+    const label =
+      z.string().trim().max(200).catch('').parse(input.label).slice(0, MAX_LINK_LABEL).trim() || 'Document';
+    const db = getTenantDb(tenant);
+    const current = await loadProfile(db, tenant.owner_user_id);
+    if (!current) throw new ActionError('Your card profile is missing.');
+    const url = publicUrlFor(tenant, input.path);
+    if (current.links.length >= MAX_CARD_LINKS) {
+      await removeMedia(tenant, url);
+      throw new ActionError(`A card can have up to ${MAX_CARD_LINKS} links. Remove one to add this file.`);
+    }
+
+    const { data, error } = await db
+      .from('profiles')
+      .update({ links: [...current.links, { label, url }] })
+      .eq('id', tenant.owner_user_id)
+      .select(PROFILE_COLUMNS)
+      .single();
+    if (error) dbError('Could not add the file to your card', error);
+    return toVendorProfile(data);
   });
 }
 

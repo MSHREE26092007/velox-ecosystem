@@ -1,4 +1,12 @@
 import { z } from 'zod';
+import {
+  isHttpUrl,
+  MAX_CARD_LINKS,
+  MAX_LINK_LABEL,
+  MAX_LINK_URL,
+  normalizeLinkUrl,
+  type CardLink,
+} from '@/lib/card-links';
 import type { TapMode, VendorProfile } from '@/types/velox';
 
 /**
@@ -110,7 +118,7 @@ export function suggestSlug(source: string): string {
     .replace(/-+$/g, '');
 }
 
-export const tapModeSchema = z.enum(['hub', 'linkedin', 'whatsapp', 'instagram', 'upi']);
+export const tapModeSchema = z.enum(['hub', 'linkedin', 'whatsapp', 'instagram', 'upi', 'link']);
 
 export function normalizePhoneForWhatsApp(rawPhone: string): string {
   const digits = rawPhone.replace(/\D/g, '');
@@ -151,15 +159,50 @@ export function buildUpiUri(params: {
   return `upi://pay?${search.toString()}`;
 }
 
+/** The places Direct link mode can send a tap: the website, then the card's links. */
+export function linkTapTargets(profile: Pick<VendorProfile, 'website_url' | 'links'>): CardLink[] {
+  const targets: CardLink[] = [];
+  if (profile.website_url && isHttpUrl(profile.website_url)) targets.push({ label: 'Website', url: profile.website_url });
+  for (const link of profile.links ?? []) {
+    if (isHttpUrl(link.url) && !targets.some((target) => target.url === link.url)) targets.push(link);
+  }
+  return targets;
+}
+
+/**
+ * Where a tap goes in a direct mode. For Direct link mode, `linkTarget` is the link the member
+ * picked; without it the current choice is kept while it is still on the card.
+ */
 export function computeDirectRedirectUrl(
   mode: TapMode,
   profile: Pick<
     VendorProfile,
-    'linkedin_handle' | 'whatsapp_number' | 'phone' | 'instagram_handle' | 'upi_id' | 'business_name' | 'full_name'
-  >
+    | 'linkedin_handle'
+    | 'whatsapp_number'
+    | 'phone'
+    | 'instagram_handle'
+    | 'upi_id'
+    | 'business_name'
+    | 'full_name'
+    | 'website_url'
+    | 'links'
+    | 'direct_redirect_url'
+  >,
+  linkTarget?: string | null
 ): { url: string | null; missingReason?: string } {
   if (mode === 'hub') {
     return { url: null };
+  }
+
+  if (mode === 'link') {
+    const targets = linkTapTargets(profile);
+    if (targets.length === 0) {
+      return { url: null, missingReason: 'Add your website or a link to your card before choosing Direct link mode.' };
+    }
+    const wanted = linkTarget ?? profile.direct_redirect_url;
+    if (wanted && targets.some((target) => target.url === wanted)) return { url: wanted };
+    if (!linkTarget && targets.length === 1) return { url: targets[0].url };
+    return { url: null, missingReason: 'Choose which link a tap should open.' };
   }
 
   if (mode === 'linkedin') {
@@ -275,6 +318,26 @@ export const workspaceSchema = z.object({
   slug: ntag213SlugSchema,
 });
 
+export const cardLinkSchema = z.object({
+  label: z
+    .string()
+    .trim()
+    .min(1, 'Give each link a name, for example “Facebook” or “Price list”.')
+    .max(MAX_LINK_LABEL, `Link names can be at most ${MAX_LINK_LABEL} characters.`),
+  url: z.preprocess(
+    (value) => (typeof value === 'string' ? normalizeLinkUrl(value) : value),
+    z
+      .string()
+      .min(1, 'Paste the link’s address.')
+      .max(MAX_LINK_URL, `Links can be at most ${MAX_LINK_URL} characters.`)
+      .refine(isHttpUrl, 'Links must be web addresses, like https://facebook.com/yourpage.')
+  ),
+});
+
+export const cardLinksSchema = z
+  .array(cardLinkSchema)
+  .max(MAX_CARD_LINKS, `A card can have up to ${MAX_CARD_LINKS} links.`);
+
 export const profileUpdateSchema = z.object({
   full_name: z.string().trim().min(2, 'Enter your full name.').max(120),
   business_name: optionalText(120),
@@ -296,6 +359,7 @@ export const profileUpdateSchema = z.object({
     .optional()
     .or(z.literal('')),
   catalog_pdf_url: optionalUrl,
+  links: cardLinksSchema.default([]),
 });
 
 export const productSchema = z.object({

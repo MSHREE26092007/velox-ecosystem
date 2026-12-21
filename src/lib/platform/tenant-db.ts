@@ -28,7 +28,16 @@ export interface TenantDb {
   storage: { from(bucket: string): StorageBucket };
 }
 
-const MEMBER_TABLES = new Set(['profiles', 'products', 'connections', 'saved_contacts', 'wallets', 'wallet_transactions']);
+const MEMBER_TABLES = new Set([
+  'profiles',
+  'products',
+  'connections',
+  'saved_contacts',
+  'wallets',
+  'wallet_transactions',
+  'entry_passes',
+  'entry_logs',
+]);
 const MEMBER_FUNCTIONS = new Set(['process_nfc_payment', 'topup_wallet', 'register_wallet', 'search_workspace']);
 const MEMBER_BUCKETS = new Set(['public-media', 'received-catalogs']);
 

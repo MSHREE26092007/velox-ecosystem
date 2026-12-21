@@ -7,6 +7,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   CheckCircle2,
+  Copy,
   Cpu,
   Nfc,
   RefreshCw,
@@ -52,6 +53,7 @@ export function CardEncoder({ initialCards, isAdmin, offline }: CardEncoderProps
   const [statusMessage, setStatusMessage] = useState<string>('');
   const [lastBoundUid, setLastBoundUid] = useState<string | null>(initialCards[0]?.card_uid ?? null);
   const [scanResult, setScanResult] = useState<{ cardUid: string; records: string[] } | null>(null);
+  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     setNfcSupported(isWebNfcSupported());
@@ -129,7 +131,7 @@ export function CardEncoder({ initialCards, isAdmin, offline }: CardEncoderProps
 
     try {
       setPhase('writing');
-      setStatusMessage(`Hold blank NTAG213/NTAG215 PVC card against phone back to write ${targetUrl}...`);
+      setStatusMessage(`Hold the NFC card (NTAG213, 215 or 216) against the back of the phone to write ${targetUrl}...`);
 
       const { cardUid, verifiedUrl } = await writeAndVerifyNtag213Url(targetUrl, {
         signal: controller.signal,
@@ -189,6 +191,16 @@ export function CardEncoder({ initialCards, isAdmin, offline }: CardEncoderProps
     }
   };
 
+  const handleCopyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(targetUrl);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2500);
+    } catch {
+      window.prompt('Copy this card link:', targetUrl);
+    }
+  };
+
   const handleCancelNfc = () => {
     abortRef.current?.abort();
     setPhase('idle');
@@ -206,7 +218,7 @@ export function CardEncoder({ initialCards, isAdmin, offline }: CardEncoderProps
           <div>
             <div className="inline-flex items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-300">
               <Cpu className="h-3.5 w-3.5" />
-              SHREE GROUPS • NTAG213 / NTAG215 Provisioning Station
+              SHREE GROUPS • NTAG213 / 215 / 216 Provisioning Station
             </div>
             <h1 className="mt-3 text-2xl font-bold tracking-tight text-white sm:text-3xl">
               Web NFC Encoder & Reverse QR Studio
@@ -229,19 +241,41 @@ export function CardEncoder({ initialCards, isAdmin, offline }: CardEncoderProps
 
         {offline && (
           <div className="mb-6 rounded-2xl border border-cyan-500/40 bg-cyan-500/10 p-4 text-xs text-cyan-200">
-            <strong className="text-cyan-300">Offline / Setup Mode:</strong> The Velox platform is not configured yet (see <code className="text-white">docs/PLATFORM_SETUP.md</code>). You can still check that the card address fits an NTAG213 chip and export 1200px PNG / SVG backup QR codes; configure the platform to link cards to members.
+            <strong className="text-cyan-300">Offline / Setup Mode:</strong> The Velox platform is not configured yet (see <code className="text-white">docs/PLATFORM_SETUP.md</code>). You can still check that the card address fits the chip and export 1200px PNG / SVG backup QR codes; configure the platform to link cards to members.
           </div>
         )}
 
         {nfcSupported === false && (
-          <div className="mb-6 flex items-start gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-200">
+          <div className="mb-6 flex items-start gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-200" data-testid="iphone-write-help">
             <Smartphone className="mt-0.5 h-5 w-5 shrink-0 text-amber-400" />
-            <div>
-              <p className="font-semibold text-amber-300">
-                Web NFC (NDEFReader) is not supported on this browser
-              </p>
+            <div className="min-w-0 flex-1">
+              <p className="font-semibold text-amber-300">This browser cannot write NFC cards</p>
               <p className="mt-1 text-xs text-amber-200/80">
-                Open this page over HTTPS on <strong>Android Chrome</strong> or <strong>Samsung Internet</strong> (e.g., Samsung Galaxy A35 5G) to write physical NTAG213/NTAG215 chips. You can still check the card address and export backup SVG/PNG QR codes here.
+                Writing from this page works in <strong>Chrome</strong> or <strong>Samsung Internet</strong> on an Android phone.
+              </p>
+              <p className="mt-3 text-xs font-semibold text-amber-200">On an iPhone (XS or newer):</p>
+              <ol className="mt-1 list-decimal space-y-0.5 pl-5 text-xs text-amber-200/80">
+                <li>Install the free <strong>NFC Tools</strong> app from the App Store.</li>
+                <li>Copy the card link below.</li>
+                <li>In NFC Tools, open <strong>Write</strong> → <strong>Add a record</strong> → <strong>URL / URI</strong>, and paste the link.</li>
+                <li>Tap <strong>Write</strong> and hold the card near the top of the iPhone until it says done.</li>
+              </ol>
+              <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
+                <code className="min-w-0 flex-1 break-all rounded-lg border border-amber-500/30 bg-zinc-950/60 px-3 py-2 text-[11px] text-amber-100">
+                  {targetUrl}
+                </code>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyLink()}
+                  disabled={!slugValidation.success}
+                  className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-amber-400 px-3 py-2 text-xs font-bold text-zinc-950 hover:bg-amber-300 disabled:opacity-50"
+                >
+                  <Copy className="h-3.5 w-3.5" />
+                  {copied ? 'Copied' : 'Copy card link'}
+                </button>
+              </div>
+              <p className="mt-2 text-[11px] text-amber-200/70">
+                A card written this way works the same; only its chip number is not saved here.
               </p>
             </div>
           </div>
@@ -272,7 +306,7 @@ export function CardEncoder({ initialCards, isAdmin, offline }: CardEncoderProps
             <div>
               <div className="flex items-center justify-between">
                 <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                  2. Compact NTAG213 Slug (45-Byte Budget)
+                  2. Card address
                 </label>
                 <span
                   className={`font-mono text-xs font-semibold ${
@@ -311,7 +345,7 @@ export function CardEncoder({ initialCards, isAdmin, offline }: CardEncoderProps
                 <p className="mt-1.5 text-xs text-zinc-400">
                   {slugValidation.success ? (
                     <span className="text-emerald-300">
-                      Fits 144-byte NTAG213 &amp; 504-byte NTAG215 PVC cards with NDEF overhead room.
+                      Fits NTAG213 (144 bytes), NTAG215 (504 bytes) and NTAG216 (888 bytes) cards, with room to spare.
                     </span>
                   ) : (
                     <span className="text-red-400">{slugValidation.error.issues[0]?.message}</span>
@@ -345,7 +379,7 @@ export function CardEncoder({ initialCards, isAdmin, offline }: CardEncoderProps
                 className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl bg-emerald-500 px-5 py-3.5 text-sm font-bold text-zinc-950 shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-45"
               >
                 <Nfc className="h-4 w-4 shrink-0" />
-                Write &amp; Verify NTAG213 Card
+                Write &amp; Verify Card
               </button>
 
               <button
