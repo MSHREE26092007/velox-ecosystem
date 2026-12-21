@@ -121,6 +121,23 @@ export async function seedCardProfile(tenant: TenantWithSecret): Promise<void> {
   if (error) throw new Error(`Could not prepare the card profile: ${error.message}`);
 }
 
+/**
+ * Runs `task` while holding the member's provisioning lease, so it never overlaps another setup
+ * step for that member (another connection, the member's own setup page, installing updates).
+ */
+export async function withProvisioningLease<T>(tenantId: string, task: () => Promise<T>): Promise<T> {
+  if (!(await claimProvisioningLease(tenantId, LEASE_SECONDS))) {
+    throw new ActionError('This member is busy with another setup step. Try again in a minute.');
+  }
+  try {
+    return await task();
+  } finally {
+    await updateTenantRecord(tenantId, { provisioning_lock_until: null }).catch((error) =>
+      console.error(`[velox] could not release provisioning lease for ${tenantId}:`, messageOf(error))
+    );
+  }
+}
+
 /** Best effort: deletes the card profile published in a project this member no longer uses. */
 export async function removeCardProfileCopy(tenant: TenantWithSecret): Promise<void> {
   try {

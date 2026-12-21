@@ -19,6 +19,7 @@ import {
   canManageProject,
   removeCardProfileCopy,
   seedCardProfile,
+  withProvisioningLease,
 } from '@/lib/platform/provisioning';
 import { ActionError } from '@/lib/platform/session';
 import { getTenantDb, isCustomerOwned, isSharedTenant } from '@/lib/platform/tenant-db';
@@ -234,26 +235,30 @@ export async function connectCustomerDatabase(
     provisioning_attempts: 0,
   };
   if (!live) patch.provisioning_state = 'seeding';
-  let updated: TenantWithSecret | null;
-  try {
-    updated = await updateTenantRecordIf(
-      tenant.id,
-      { provisioning_state: tenant.provisioning_state, database_owner: 'customer', ...connectionOf(tenant) },
-      patch
-    );
-  } catch (error) {
-    if (error instanceof Error && error.message === PROJECT_ALREADY_CONNECTED) throw new ActionError(PROJECT_ALREADY_CONNECTED);
-    throw error;
-  }
-  if (!updated) throw new ActionError(CHANGED_MEANWHILE);
-  // Before setup finished, the member's card may already have been published in the project replaced here.
-  if (tenant.secret_key_ciphertext && tenant.project_ref && tenant.project_ref !== ref) await removeCardProfileCopy(tenant);
-  if (updated.provisioning_state === 'seeding') {
-    const seeded = updated;
+  // One connection change at a time for each member: saving, removing the card from a replaced project,
+  // publishing and switching on all run under the member's provisioning lease, so a slow request's
+  // clean-up can never reach a project that a later request has connected again.
+  let updated = await withProvisioningLease(tenant.id, async () => {
+    let saved: TenantWithSecret | null;
+    try {
+      saved = await updateTenantRecordIf(
+        tenant.id,
+        { provisioning_state: tenant.provisioning_state, database_owner: 'customer', ...connectionOf(tenant) },
+        patch
+      );
+    } catch (error) {
+      if (error instanceof Error && error.message === PROJECT_ALREADY_CONNECTED) throw new ActionError(PROJECT_ALREADY_CONNECTED);
+      throw error;
+    }
+    if (!saved) throw new ActionError(CHANGED_MEANWHILE);
+    // Before setup finished, the member's card may already have been published in the project replaced here.
+    if (tenant.secret_key_ciphertext && tenant.project_ref && tenant.project_ref !== ref) await removeCardProfileCopy(tenant);
+    if (saved.provisioning_state !== 'seeding') return saved;
+    const seeded = saved;
     await seedCardProfile(seeded);
-    // The member's own page may have finished this step already (it takes the provisioning lease).
-    // Switch the card on only while the member still uses the project just published.
-    updated =
+    // Switch the card on only while the member still uses the project just published (a check that
+    // matters only if the lease ran out meanwhile).
+    const current =
       (await updateTenantRecordIf(
         seeded.id,
         { provisioning_state: 'seeding', ...connectionOf(seeded) },
@@ -261,11 +266,12 @@ export async function connectCustomerDatabase(
       )) ??
       (await getTenantById(seeded.id)) ??
       seeded;
-    if (updated.project_ref !== seeded.project_ref || updated.secret_key_ciphertext !== seeded.secret_key_ciphertext) {
-      if (updated.project_ref !== seeded.project_ref) await removeCardProfileCopy(seeded);
+    if (current.project_ref !== seeded.project_ref || current.secret_key_ciphertext !== seeded.secret_key_ciphertext) {
+      if (current.project_ref !== seeded.project_ref) await removeCardProfileCopy(seeded);
       throw new ActionError(REPLACED_MEANWHILE);
     }
-  }
+    return current;
+  });
   updated = await refreshTenantUsage(updated);
   return { tenant: updated, installedByVelox };
 }
