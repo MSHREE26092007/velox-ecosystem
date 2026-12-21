@@ -7,6 +7,7 @@ import { PlatformSetupNotice } from '@/components/ui/AuthShell';
 import { formatDateTime } from '@/lib/format';
 import { countTenantsByState, searchTenants } from '@/lib/platform/control-plane';
 import { getControlPlaneEnv, missingPlatformSettings } from '@/lib/platform/env';
+import { missingPlatformSettingsNow } from '@/lib/platform/platform-settings';
 import { requirePlatformAdmin } from '@/lib/platform/session';
 import { recentSupportAccess } from '@/lib/platform/support';
 import type { ProvisioningState } from '@/types/platform';
@@ -36,7 +37,7 @@ export default async function OwnerConsolePage({ searchParams }: { searchParams:
     countTenantsByState(),
     recentSupportAccess(10),
   ]);
-  const missing = missingPlatformSettings();
+  const missing = await missingPlatformSettingsNow();
 
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100">
@@ -59,6 +60,14 @@ export default async function OwnerConsolePage({ searchParams }: { searchParams:
             <p className="mt-1">
               New members cannot get a database until these are set: <code className="text-white">{missing.join(', ')}</code>
             </p>
+            {missing.includes('SUPABASE_ACCESS_TOKEN') ? (
+              <p className="mt-2">
+                <Link href="/setup" className="font-semibold text-white underline underline-offset-2">
+                  Connect Supabase
+                </Link>{' '}
+                to add the access token from the site, without changing the hosting settings.
+              </p>
+            ) : null}
           </div>
         ) : null}
 

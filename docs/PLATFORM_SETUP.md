@@ -62,6 +62,8 @@ If you expect hundreds of members, ask Supabase about any limit on projects per 
      coalesce(not has_function_privilege('anon', to_regprocedure('public.search_tenants(text, integer)'), 'execute'), false) as member_search_private,
      coalesce(has_function_privilege('anon', to_regprocedure('public.search_directory(text, integer)'), 'execute'), false) as directory_search_public;
    ```
+   Then run `supabase/migrations/20261221000000_platform_settings.sql` the same way. It adds the table that keeps
+   the access token when you paste it on the site (see "The easy way" in step 2). It is safe to run again.
 4. **Authentication → URL Configuration:**
    - Site URL: your site, for example `https://veloxconnect.app`
    - Redirect URLs: add `https://veloxconnect.app/auth/callback` (and `http://localhost:3000/auth/callback` for
@@ -104,7 +106,7 @@ Copy `.env.local.example` to `.env.local` (or add the same names in your hosting
 | `NEXT_PUBLIC_SUPABASE_URL` | Control-plane project → **Project Settings → Data API** → Project URL |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | **Project Settings → API Keys** → publishable key (or the legacy `anon` key) |
 | `SUPABASE_SERVICE_ROLE_KEY` | **Project Settings → API Keys** → secret key (or the legacy `service_role` key) |
-| `SUPABASE_ACCESS_TOKEN` | [Account → Access Tokens](https://supabase.com/dashboard/account/tokens) → **Create legacy token** (see below) |
+| `SUPABASE_ACCESS_TOKEN` | [Account → Access Tokens](https://supabase.com/dashboard/account/tokens) → **Create legacy token** (see below). Or skip it here and paste it on the site's `/setup` page after deploying (see "The easy way" below) |
 | `SUPABASE_ORG_SLUG` | The part after `/org/` in your organization's dashboard address |
 | `TENANT_SECRETS_KEY` | Generate it: `openssl rand -base64 32` |
 | `TENANT_DEFAULT_REGION` | Optional. Region for member databases, default `ap-south-1` (Mumbai) |
@@ -131,6 +133,17 @@ With a missing permission, member setup stops with "Supabase rejected the access
 permission(s): ..." on the onboarding page and in the owner console. Supabase doesn't say whether an
 organization-scoped token covers projects created after it; if a new member's setup stops with a plain "Forbidden"
 that names no permission, the token doesn't reach that project, so switch to a legacy token.
+
+### The easy way: paste the access token on the site
+
+You can leave `SUPABASE_ACCESS_TOKEN` out of the hosting settings. Once the site is deployed with the other
+settings, open `/setup` on it (for example `https://velox-connect.vercel.app/setup`), create the token as above and
+paste it into the one box there. The site checks the token with Supabase straight away: it must belong to an
+account in the organization named by `SUPABASE_ORG_SLUG`, so nobody else can set it. Then it stores the token
+encrypted with `TENANT_SECRETS_KEY` in the central `platform_settings` table and uses it for every new member.
+No redeploy is needed, and members who signed up while it was missing carry on by themselves. To change the
+token later, paste a new one on the same page. If `SUPABASE_ACCESS_TOKEN` is also set in the hosting settings,
+that one is used and the page says so.
 
 Keep these private: `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_ACCESS_TOKEN` and `TENANT_SECRETS_KEY` must never
 start with `NEXT_PUBLIC_` and must never be committed. The access token can create and change projects in your

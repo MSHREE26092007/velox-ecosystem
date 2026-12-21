@@ -6,7 +6,8 @@ import {
   type TenantWithSecret,
 } from '@/lib/platform/control-plane';
 import { encryptSecret, generateDatabasePassword } from '@/lib/platform/crypto';
-import { getProvisioningEnv, tenantProjectUrl, type ProvisioningEnv } from '@/lib/platform/env';
+import { tenantProjectUrl, type ProvisioningEnv } from '@/lib/platform/env';
+import { loadProvisioningEnv } from '@/lib/platform/platform-settings';
 import {
   createManagementClient,
   ManagementApiError,
@@ -236,7 +237,7 @@ export async function advanceProvisioning(
   if (isSettled(current)) return current;
   if (!options.force && current.provisioning_attempts >= MAX_AUTOMATIC_ATTEMPTS) return current;
 
-  const env = getProvisioningEnv();
+  const env = await loadProvisioningEnv();
   if (!env) {
     if (current.provisioning_error) return current;
     return updateTenantRecord(current.id, {
@@ -307,8 +308,10 @@ export async function retryFailedProvisioning(tenantId: string, mode: 'recheck' 
 
 /** Applies any new files in supabase/tenant-migrations to an active customer database. */
 export async function applySchemaUpdates(tenantId: string): Promise<TenantWithSecret> {
-  const env = getProvisioningEnv();
-  if (!env) throw new Error('Set SUPABASE_ACCESS_TOKEN and SUPABASE_ORG_SLUG to manage customer databases.');
+  const env = await loadProvisioningEnv();
+  if (!env) {
+    throw new Error('Connect Supabase on the /setup page (or set SUPABASE_ACCESS_TOKEN) and set SUPABASE_ORG_SLUG to manage customer databases.');
+  }
   const tenant = await claimProvisioningLease(tenantId, LEASE_SECONDS);
   if (!tenant) throw new Error('This customer is busy with another setup step. Try again in a minute.');
   try {

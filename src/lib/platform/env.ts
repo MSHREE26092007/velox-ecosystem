@@ -35,17 +35,27 @@ export function getControlPlaneEnv(): ControlPlaneEnv | null {
   return { url, anonKey, serviceRoleKey };
 }
 
-export function getProvisioningEnv(): ProvisioningEnv | null {
-  const accessToken = read('SUPABASE_ACCESS_TOKEN');
+/** Everything needed to create member databases except the access token (null without an organization). */
+export function getProvisioningBase(): Omit<ProvisioningEnv, 'accessToken'> | null {
   const orgSlug = read('SUPABASE_ORG_SLUG');
-  if (!accessToken || !orgSlug) return null;
+  if (!orgSlug) return null;
   return {
-    accessToken,
     orgSlug,
     region: read('TENANT_DEFAULT_REGION') ?? DEFAULT_TENANT_REGION,
     managementApiUrl: (read('SUPABASE_MANAGEMENT_API_URL') ?? DEFAULT_MANAGEMENT_API_URL).replace(/\/+$/, ''),
     projectUrlTemplate: read('SUPABASE_PROJECT_URL_TEMPLATE') ?? DEFAULT_PROJECT_URL_TEMPLATE,
   };
+}
+
+/**
+ * Provisioning settings from the hosting settings alone. The token can also be saved from the
+ * site's /setup page: use loadProvisioningEnv() in src/lib/platform/platform-settings.ts, which checks both.
+ */
+export function getProvisioningEnv(): ProvisioningEnv | null {
+  const accessToken = read('SUPABASE_ACCESS_TOKEN');
+  const base = getProvisioningBase();
+  if (!accessToken || !base) return null;
+  return { ...base, accessToken };
 }
 
 /** Names of the settings that are still missing, for setup screens. Never returns values. */
