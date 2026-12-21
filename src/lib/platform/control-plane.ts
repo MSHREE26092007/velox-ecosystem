@@ -243,9 +243,6 @@ export interface ProvisioningLease {
   tenant: TenantWithSecret;
   /** Set by each claim or renewal, and later than any earlier lock: it tells this request's lease from the next one's. */
   lockedUntil: string;
-  /** Set when a request made under the lease may still run after we stopped waiting for its answer:
-   * the lease is then left to run out instead of being freed. */
-  keepUntilExpiry?: boolean;
 }
 
 const LEASE_COLUMNS = `${TENANT_WITH_SECRET_COLUMNS}, provisioning_lock_until`;

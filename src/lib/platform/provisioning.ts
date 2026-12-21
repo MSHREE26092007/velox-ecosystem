@@ -107,9 +107,20 @@ function usableKey(key: ManagementApiKey | undefined): key is ManagementApiKey &
 
 type StepResult = { waiting: boolean; patch: TenantPatch };
 
-/** Creates the member's card profile from what they typed at sign-up (safe to repeat). */
+/**
+ * Creates the member's card profile from what they typed at sign-up (safe to repeat: a profile that is
+ * already there keeps what it holds). In a member's own database an existing profile is touched first,
+ * which changes its updated_at, so a late removal of an older copy no longer matches it
+ * (removeCardProfileCopy).
+ */
 export async function seedCardProfile(tenant: TenantWithSecret): Promise<void> {
-  const { error } = await getTenantDb(tenant).from('profiles').upsert(
+  const db = getTenantDb(tenant);
+  if (isCustomerOwned(tenant)) {
+    // The profile's update trigger sets updated_at to the database's own time.
+    const touched = await db.from('profiles').update({ updated_at: new Date().toISOString() }).eq('id', tenant.owner_user_id);
+    if (touched.error) throw new Error(`Could not prepare the card profile: ${touched.error.message}`);
+  }
+  const { error } = await db.from('profiles').upsert(
     {
       id: tenant.owner_user_id,
       slug: tenant.slug,
@@ -128,9 +139,6 @@ export async function seedCardProfile(tenant: TenantWithSecret): Promise<void> {
 
 /** Frees the lease if this request still holds it. Returns the latest record, or null. Never throws. */
 async function releaseLease(lease: ProvisioningLease): Promise<TenantWithSecret | null> {
-  // A delete that got no answer may still run: the lease runs out by itself, so nobody connects
-  // that project again in the meantime.
-  if (lease.keepUntilExpiry) return null;
   try {
     return await releaseProvisioningLease(lease);
   } catch (error) {
@@ -168,11 +176,14 @@ export async function withProvisioningLease<T>(tenantId: string, task: (lease: P
 }
 
 /**
- * Best effort: deletes the card profile published in a project this member no longer uses. The delete
- * is sent only while this request holds the member's lease, renewed just before, and only if the
- * project is not in use, so no other request can connect that project again while the delete runs.
- * Without an answer the delete may still run later, so the lease is then left to run out. If another
- * request holds the lease, the copy stays.
+ * Best effort: deletes the card profile published in a project this member no longer uses, while this
+ * request holds the member's lease (renewed just before) and only if the project is not in use. If
+ * another request holds the lease, the copy stays.
+ *
+ * A delete that gets no answer may still run in that project later, even after the project is connected
+ * again. So it names the exact copy it read, by its updated_at: connecting a project touches the profile
+ * first (seedCardProfile), and the member's own edits change updated_at too, so a late delete then finds
+ * nothing to remove, and the card and everything under it stay.
  */
 export async function removeCardProfileCopy(stale: TenantWithSecret, lease: ProvisioningLease): Promise<void> {
   try {
@@ -182,11 +193,13 @@ export async function removeCardProfileCopy(stale: TenantWithSecret, lease: Prov
       return;
     }
     if (current.project_ref === stale.project_ref) return;
-    const { error, status } = await getTenantDb(stale).from('profiles').delete().eq('id', stale.owner_user_id);
-    if (error) {
-      if (!status || status >= 500) lease.keepUntilExpiry = true;
-      throw new Error(error.message);
-    }
+    const db = getTenantDb(stale);
+    const { data, error: readError } = await db.from('profiles').select('updated_at').eq('id', stale.owner_user_id).maybeSingle();
+    if (readError) throw new Error(readError.message);
+    const copy = data as { updated_at: string } | null;
+    if (!copy) return;
+    const { error } = await db.from('profiles').delete().eq('id', stale.owner_user_id).eq('updated_at', copy.updated_at);
+    if (error) throw new Error(error.message);
   } catch (error) {
     console.warn(`[velox] could not remove ${stale.id}'s card profile from project ${stale.project_ref}:`, messageOf(error));
   }

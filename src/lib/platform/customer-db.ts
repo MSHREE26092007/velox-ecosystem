@@ -241,7 +241,8 @@ export async function connectCustomerDatabase(
   // One connection change at a time for each member: saving, removing the card from a replaced project,
   // publishing and switching on all run under the member's provisioning lease. A request that runs past
   // its lease still cannot switch the card on for a project the member no longer uses, frees only its
-  // own lease, and removes an old copy only after taking the lease back (removeCardProfileCopy).
+  // own lease, and removes an old copy only after taking the lease back, and only the exact copy it
+  // read (removeCardProfileCopy).
   let updated = await withProvisioningLease(tenant.id, async (lease) => {
     let saved: TenantWithSecret | null;
     try {
@@ -295,12 +296,22 @@ function describeCheckError(error: { message: string; code?: string } | null, st
 }
 
 /**
+ * When a storage check is saved: now, but always later than the result it read (clocks differ between
+ * servers, and a millisecond can repeat). `usage_checked_at` then works as a revision: each save changes
+ * it, so a slower check that read an older result can tell that a newer one has been saved.
+ */
+function nextCheckTime(lastChecked: string | null): string {
+  const last = lastChecked ? Date.parse(lastChecked) : Number.NaN;
+  return new Date(Number.isNaN(last) ? Date.now() : Math.max(Date.now(), last + 1)).toISOString();
+}
+
+/**
  * Stores the latest database and file sizes for one member. Never throws when the member's own
  * database is unreachable: that is saved as `database_check_error`. (Shared members are measured in
  * the central project, and an error there is thrown.)
  */
 export async function refreshTenantUsage(tenant: TenantWithSecret): Promise<TenantWithSecret> {
-  const now = new Date().toISOString();
+  const now = nextCheckTime(tenant.usage_checked_at);
   if (isSharedTenant(tenant)) {
     const { data, error } = await getControlPlaneAdmin().rpc('tenant_file_usage', { p_tenant_id: tenant.id });
     if (error) throw new Error(`Could not read file usage: ${error.message}`);
