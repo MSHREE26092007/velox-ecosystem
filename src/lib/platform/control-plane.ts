@@ -133,6 +133,9 @@ export async function createTenantRecord(input: {
       project_region: input.region,
       database_mode: input.databaseMode === 'shared' ? 'shared' : 'dedicated',
       database_owner: input.databaseMode === 'customer' ? 'customer' : 'velox',
+      // A member with a database of their own waits for the owner from the start, so an interrupted
+      // sign-up still shows under Need a database.
+      ...(input.databaseMode === 'customer' ? { provisioning_state: 'waiting_for_owner' } : {}),
     })
     .select(TENANT_WITH_SECRET_COLUMNS)
     .single();
@@ -205,9 +208,9 @@ export async function updateTenantRecord(id: string, patch: TenantPatch): Promis
 }
 
 /** Columns a conditional update can check. The encrypted key changes on every save, so with the
- * project ref it tells which connection a request read. */
+ * project ref it tells which connection a request read; `usage_checked_at` tells which check was last saved. */
 export type TenantRevision = Partial<
-  Pick<TenantWithSecret, 'provisioning_state' | 'database_owner' | 'project_ref' | 'secret_key_ciphertext'>
+  Pick<TenantWithSecret, 'provisioning_state' | 'database_owner' | 'project_ref' | 'secret_key_ciphertext' | 'usage_checked_at'>
 >;
 
 /**
@@ -238,20 +241,47 @@ export function connectionOf(tenant: TenantWithSecret): Pick<TenantRevision, 'pr
 /** A provisioning lease held by this request: the customer as claimed, and the lock time it set. */
 export interface ProvisioningLease {
   tenant: TenantWithSecret;
-  /** Set by each claim, and later than any earlier lock: it tells this request's lease from the next one's. */
+  /** Set by each claim or renewal, and later than any earlier lock: it tells this request's lease from the next one's. */
   lockedUntil: string;
+  /** Set when a request made under the lease may still run after we stopped waiting for its answer:
+   * the lease is then left to run out instead of being freed. */
+  keepUntilExpiry?: boolean;
+}
+
+const LEASE_COLUMNS = `${TENANT_WITH_SECRET_COLUMNS}, provisioning_lock_until`;
+
+function leaseFrom(data: unknown): ProvisioningLease | null {
+  const row = ((data ?? []) as Array<TenantWithSecret & { provisioning_lock_until: string }>)[0];
+  if (!row) return null;
+  const { provisioning_lock_until: lockedUntil, ...tenant } = row;
+  return { tenant, lockedUntil };
 }
 
 /** Takes the provisioning lease; returns null when another request holds it. */
 export async function claimProvisioningLease(tenantId: string, leaseSeconds: number): Promise<ProvisioningLease | null> {
   const { data, error } = await getControlPlaneAdmin()
     .rpc('claim_tenant_provisioning', { p_tenant_id: tenantId, p_lease_seconds: leaseSeconds })
-    .select(`${TENANT_WITH_SECRET_COLUMNS}, provisioning_lock_until`);
+    .select(LEASE_COLUMNS);
   if (error) fail('Could not start workspace setup', error);
-  const row = ((data ?? []) as Array<TenantWithSecret & { provisioning_lock_until: string }>)[0];
-  if (!row) return null;
-  const { provisioning_lock_until: lockedUntil, ...tenant } = row;
-  return { tenant, lockedUntil };
+  return leaseFrom(data);
+}
+
+/**
+ * Extends this request's lease to `leaseSeconds` from now, while it is still this request's (also when
+ * it ran out and nobody took it). Returns the member's latest record, or null when the lease moved on.
+ */
+export async function renewProvisioningLease(lease: ProvisioningLease, leaseSeconds: number): Promise<TenantWithSecret | null> {
+  const { data, error } = await getControlPlaneAdmin()
+    .from('tenants')
+    .update({ provisioning_lock_until: new Date(Date.now() + leaseSeconds * 1000).toISOString() })
+    .eq('id', lease.tenant.id)
+    .eq('provisioning_lock_until', lease.lockedUntil)
+    .select(LEASE_COLUMNS);
+  if (error) fail('Could not extend workspace setup', error);
+  const renewed = leaseFrom(data);
+  if (!renewed) return null;
+  lease.lockedUntil = renewed.lockedUntil;
+  return renewed.tenant;
 }
 
 /**

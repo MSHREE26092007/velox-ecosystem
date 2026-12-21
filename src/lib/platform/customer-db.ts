@@ -114,9 +114,13 @@ function timedFetch(input: RequestInfo | URL, init?: RequestInit) {
 }
 
 const UNREACHABLE = 'Could not reach that project. Check the address, and that the project is not paused in Supabase.';
+const NOT_INSTALLED = 'The Velox tables are not in this project yet. Run the setup SQL in its SQL Editor, then try again.';
 
-/** The setup files recorded in the member's database, in order, up to the first one missing. */
-async function readSchemaVersion(url: string, secretKey: string): Promise<string> {
+/**
+ * The setup files recorded in the member's database, in order, up to the first one missing; null while
+ * the Velox tables are not there. Throws when the secret key does not belong to the project.
+ */
+async function readSchemaVersion(url: string, secretKey: string): Promise<string | null> {
   const client = createClient(url, secretKey, {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     global: { fetch: timedFetch },
@@ -134,9 +138,7 @@ async function readSchemaVersion(url: string, secretKey: string): Promise<string
     if (status === 401 || status === 403 || error.code === '42501') {
       throw new ActionError('The secret key does not belong to this project. Copy it again from the project’s API keys page.');
     }
-    if (status === 404 || error.code === 'PGRST205' || error.code === '42P01') {
-      throw new ActionError('The Velox tables are not in this project yet. Run the setup SQL in its SQL Editor, then try again.');
-    }
+    if (status === 404 || error.code === 'PGRST205' || error.code === '42P01') return null;
     if (!status || /fetch failed|network|timeout|aborted/i.test(error.message)) throw new ActionError(UNREACHABLE);
     throw new ActionError(`The project answered with an error (${status}). Try again in a minute.`);
   }
@@ -145,9 +147,6 @@ async function readSchemaVersion(url: string, secretKey: string): Promise<string
   for (const migration of await loadTenantMigrations()) {
     if (!applied.has(migration.name)) break;
     version = migration.name;
-  }
-  if (!version) {
-    throw new ActionError('The Velox tables are not in this project yet. Run the setup SQL in its SQL Editor, then try again.');
   }
   return version;
 }
@@ -199,7 +198,12 @@ export async function connectCustomerDatabase(
   if (othersError) throw new Error(`Could not check the project: ${othersError.message}`);
   if ((others ?? []).length > 0) throw new ActionError(PROJECT_ALREADY_CONNECTED);
 
-  // With access to the project through the saved Supabase token, install or update the tables first.
+  // Both keys must work in this project before Velox changes anything in it, so a wrong address
+  // never touches a project the owner did not mean.
+  await checkPublishableKey(url, publishableKey);
+  let schemaVersion = await readSchemaVersion(url, secretKey);
+
+  // With access to the project through the saved Supabase token, install or update the tables.
   // Best effort: without that access (or if it fails) the owner runs the setup SQL by hand.
   let installedByVelox = false;
   const env = await loadProvisioningEnv();
@@ -211,9 +215,8 @@ export async function connectCustomerDatabase(
       console.warn(`[velox] installing tables in ${tenant.id}'s own database failed:`, error instanceof Error ? error.message : error);
     }
   }
-
-  await checkPublishableKey(url, publishableKey);
-  const schemaVersion = await readSchemaVersion(url, secretKey);
+  if (installedByVelox) schemaVersion = await readSchemaVersion(url, secretKey);
+  if (!schemaVersion) throw new ActionError(NOT_INSTALLED);
   const latest = (await loadTenantMigrations()).at(-1)?.name ?? null;
   if (!live && latest && schemaVersion !== latest) {
     throw new ActionError(
@@ -238,8 +241,8 @@ export async function connectCustomerDatabase(
   // One connection change at a time for each member: saving, removing the card from a replaced project,
   // publishing and switching on all run under the member's provisioning lease. A request that runs past
   // its lease still cannot switch the card on for a project the member no longer uses, frees only its
-  // own lease, and its removal of an old copy never leaves a project that is in use without the card.
-  let updated = await withProvisioningLease(tenant.id, async () => {
+  // own lease, and removes an old copy only after taking the lease back (removeCardProfileCopy).
+  let updated = await withProvisioningLease(tenant.id, async (lease) => {
     let saved: TenantWithSecret | null;
     try {
       saved = await updateTenantRecordIf(
@@ -253,7 +256,7 @@ export async function connectCustomerDatabase(
     }
     if (!saved) throw new ActionError(CHANGED_MEANWHILE);
     // Before setup finished, the member's card may already have been published in the project replaced here.
-    if (tenant.secret_key_ciphertext && tenant.project_ref && tenant.project_ref !== ref) await removeCardProfileCopy(tenant);
+    if (tenant.secret_key_ciphertext && tenant.project_ref && tenant.project_ref !== ref) await removeCardProfileCopy(tenant, lease);
     if (saved.provisioning_state !== 'seeding') return saved;
     const seeded = saved;
     await seedCardProfile(seeded);
@@ -268,7 +271,7 @@ export async function connectCustomerDatabase(
       (await getTenantById(seeded.id)) ??
       seeded;
     if (current.project_ref !== seeded.project_ref || current.secret_key_ciphertext !== seeded.secret_key_ciphertext) {
-      if (current.project_ref !== seeded.project_ref) await removeCardProfileCopy(seeded);
+      if (current.project_ref !== seeded.project_ref) await removeCardProfileCopy(seeded, lease);
       throw new ActionError(REPLACED_MEANWHILE);
     }
     return current;
@@ -346,8 +349,13 @@ export async function refreshTenantUsage(tenant: TenantWithSecret): Promise<Tena
     console.warn(`[velox] usage check for ${tenant.id} failed:`, error instanceof Error ? error.message : error);
     patch.database_check_error = describeCheckError(null, undefined, customerOwned);
   }
-  // Keep the result only if the member still uses the connection that was checked.
-  return (await updateTenantRecordIf(tenant.id, connectionOf(tenant), patch)) ?? (await getTenantById(tenant.id)) ?? tenant;
+  // Keep the result only if the member still uses the connection that was checked, and no other check
+  // has saved a result since this one began.
+  return (
+    (await updateTenantRecordIf(tenant.id, { ...connectionOf(tenant), usage_checked_at: tenant.usage_checked_at }, patch)) ??
+    (await getTenantById(tenant.id)) ??
+    tenant
+  );
 }
 
 /** The SQL a member's own database still needs: every setup file after `fromVersion` (all files if none). */

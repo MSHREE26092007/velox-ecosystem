@@ -3,6 +3,7 @@ import {
   connectionOf,
   getTenantById,
   releaseProvisioningLease,
+  renewProvisioningLease,
   updateTenantRecord,
   updateTenantRecordIf,
   type ProvisioningLease,
@@ -127,6 +128,9 @@ export async function seedCardProfile(tenant: TenantWithSecret): Promise<void> {
 
 /** Frees the lease if this request still holds it. Returns the latest record, or null. Never throws. */
 async function releaseLease(lease: ProvisioningLease): Promise<TenantWithSecret | null> {
+  // A delete that got no answer may still run: the lease runs out by itself, so nobody connects
+  // that project again in the meantime.
+  if (lease.keepUntilExpiry) return null;
   try {
     return await releaseProvisioningLease(lease);
   } catch (error) {
@@ -136,42 +140,55 @@ async function releaseLease(lease: ProvisioningLease): Promise<TenantWithSecret 
 }
 
 /**
+ * Makes sure this request holds the member's lease for the next LEASE_SECONDS: renews it, or takes it
+ * again if it ran out and nobody else holds it now. Returns the member's latest record, or null when
+ * another request holds the lease.
+ */
+async function holdLease(lease: ProvisioningLease): Promise<TenantWithSecret | null> {
+  const renewed = await renewProvisioningLease(lease, LEASE_SECONDS);
+  if (renewed) return renewed;
+  const claimed = await claimProvisioningLease(lease.tenant.id, LEASE_SECONDS);
+  if (!claimed) return null;
+  lease.lockedUntil = claimed.lockedUntil;
+  return claimed.tenant;
+}
+
+/**
  * Runs `task` while holding the member's provisioning lease, so it never overlaps another setup
  * step for that member (another connection, the member's own setup page, installing updates).
  */
-export async function withProvisioningLease<T>(tenantId: string, task: () => Promise<T>): Promise<T> {
+export async function withProvisioningLease<T>(tenantId: string, task: (lease: ProvisioningLease) => Promise<T>): Promise<T> {
   const lease = await claimProvisioningLease(tenantId, LEASE_SECONDS);
   if (!lease) throw new ActionError(BUSY);
   try {
-    return await task();
+    return await task(lease);
   } finally {
     await releaseLease(lease);
   }
 }
 
 /**
- * Best effort: deletes the card profile published in a project this member no longer uses. A request
- * that ran past its lease can get here after another request connected that project again, so the
- * member's record is read before and after: nothing is deleted from a project in use, and if the
- * project came back into use while the delete was on its way, the card profile is published again.
+ * Best effort: deletes the card profile published in a project this member no longer uses. The delete
+ * is sent only while this request holds the member's lease, renewed just before, and only if the
+ * project is not in use, so no other request can connect that project again while the delete runs.
+ * Without an answer the delete may still run later, so the lease is then left to run out. If another
+ * request holds the lease, the copy stays.
  */
-export async function removeCardProfileCopy(stale: TenantWithSecret): Promise<void> {
-  const ifStillInUse = async () => {
-    const current = await getTenantById(stale.id);
-    return current && current.project_ref === stale.project_ref ? current : null;
-  };
+export async function removeCardProfileCopy(stale: TenantWithSecret, lease: ProvisioningLease): Promise<void> {
   try {
-    if (await ifStillInUse()) return;
-    const { error } = await getTenantDb(stale).from('profiles').delete().eq('id', stale.owner_user_id);
-    if (error) throw new Error(error.message);
+    const current = await holdLease(lease);
+    if (!current) {
+      console.warn(`[velox] left ${stale.id}'s card profile in project ${stale.project_ref}: another setup step holds the lease`);
+      return;
+    }
+    if (current.project_ref === stale.project_ref) return;
+    const { error, status } = await getTenantDb(stale).from('profiles').delete().eq('id', stale.owner_user_id);
+    if (error) {
+      if (!status || status >= 500) lease.keepUntilExpiry = true;
+      throw new Error(error.message);
+    }
   } catch (error) {
     console.warn(`[velox] could not remove ${stale.id}'s card profile from project ${stale.project_ref}:`, messageOf(error));
-  }
-  try {
-    const current = await ifStillInUse();
-    if (current?.secret_key_ciphertext) await seedCardProfile(current);
-  } catch (error) {
-    console.error(`[velox] could not publish ${stale.id}'s card profile again in project ${stale.project_ref}:`, messageOf(error));
   }
 }
 
@@ -366,7 +383,7 @@ async function advanceCustomerOwnedProvisioning(current: TenantWithSecret): Prom
         )) ??
         (await getTenantById(tried.id)) ??
         tried;
-      if (tenant.project_ref !== tried.project_ref) await removeCardProfileCopy(tried);
+      if (tenant.project_ref !== tried.project_ref) await removeCardProfileCopy(tried, lease);
     }
   } catch (error) {
     console.error(`[velox] publishing the card in ${tried.id}'s own database failed:`, messageOf(error));
