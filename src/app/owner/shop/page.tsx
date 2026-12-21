@@ -6,6 +6,7 @@ import { formatDateTime } from '@/lib/format';
 import { getControlPlaneEnv, missingPlatformSettings } from '@/lib/platform/env';
 import { requirePlatformAdmin } from '@/lib/platform/session';
 import { getShopSettings, listOrdersForOwner, listShopProducts, shopAcceptsOrders } from '@/lib/platform/shop';
+import { EMPTY_SITE_CONTACT, getSiteContact, missingSellerDetails } from '@/lib/platform/support-inbox';
 import { formatRupees, ORDER_STATUS_LABEL, ORDER_STATUSES, type OrderStatus } from '@/lib/validators/shop';
 
 export const dynamic = 'force-dynamic';
@@ -16,7 +17,13 @@ export default async function OwnerShopPage({ searchParams }: { searchParams: Pr
   await requirePlatformAdmin('/owner/shop');
   const { status: rawStatus } = await searchParams;
   const status = ORDER_STATUSES.find((value) => value === rawStatus) as OrderStatus | undefined;
-  const [settings, products, orders] = await Promise.all([getShopSettings(), listShopProducts({ activeOnly: false }), listOrdersForOwner(status)]);
+  const [settings, products, orders, contact] = await Promise.all([
+    getShopSettings(),
+    listShopProducts({ activeOnly: false }),
+    listOrdersForOwner(status),
+    getSiteContact().catch(() => EMPTY_SITE_CONTACT),
+  ]);
+  const missingDetails = missingSellerDetails(contact);
   const accepting = shopAcceptsOrders(settings) && products.some((product) => product.is_active);
 
   return (
@@ -39,6 +46,19 @@ export default async function OwnerShopPage({ searchParams }: { searchParams: Pr
             <ExternalLink className="h-3.5 w-3.5" />
           </Link>
         </header>
+
+        {missingDetails.length ? (
+          <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 text-xs text-amber-100">
+            <p className="font-bold text-amber-300">Before you open the shop</p>
+            <p className="mt-1">
+              Add your {missingDetails.join(', ')} on the{' '}
+              <Link href="/owner/support" className="font-semibold text-white underline underline-offset-2">
+                Support page
+              </Link>
+              . Indian online-selling rules ask sellers to show them on the Contact us page.
+            </p>
+          </div>
+        ) : null}
 
         <section className="rounded-3xl border border-zinc-800/90 bg-zinc-900/70 p-5 sm:p-6">
           <h2 className="text-base font-bold text-white">Orders</h2>

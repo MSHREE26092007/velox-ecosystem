@@ -44,6 +44,7 @@ Check the current numbers: [Supabase pricing](https://supabase.com/pricing), [Ve
    | `20261221110000_card_view_stats.sql` | Daily card view counts |
    | `20261221120000_card_codes.sql` | Pre-written card codes |
    | `20261221130000_card_shop.sql` | Shop settings, products and orders |
+   | `20261221140000_support_inbox.sql` | Messages from the Contact us page, and the contact details it shows |
 
    Paste a whole file, press **Run** and wait for "Success" before the next one. Every file is safe to run again.
    If the editor warns about destructive operations, that is the `drop policy if exists` and `drop trigger if
@@ -55,15 +56,17 @@ Check the current numbers: [Supabase pricing](https://supabase.com/pricing), [Ve
    ```sql
    -- Velox central project check: every column should say true.
    select
-     (select count(*) = 15 from pg_tables
+     (select count(*) = 17 from pg_tables
         where schemaname = 'public'
           and tablename in ('tenants', 'platform_admins', 'directory_listings', 'support_access_log',
                             'profiles', 'products', 'connections', 'saved_contacts', 'wallets', 'wallet_transactions',
-                            'card_view_stats', 'card_codes', 'shop_settings', 'shop_products', 'shop_orders')) as tables_created,
+                            'card_view_stats', 'card_codes', 'shop_settings', 'shop_products', 'shop_orders',
+                            'site_settings', 'support_messages')) as tables_created,
      coalesce((select bool_and(rowsecurity) from pg_tables where schemaname = 'public'), false) as row_security_on,
      coalesce(not has_table_privilege('anon', to_regclass('public.tenants'), 'select'), false) as member_list_private,
      coalesce(not has_table_privilege('anon', to_regclass('public.connections'), 'select'), false) as leads_private,
      coalesce(not has_table_privilege('anon', to_regclass('public.shop_orders'), 'select'), false) as orders_private,
+     coalesce(not has_table_privilege('anon', to_regclass('public.support_messages'), 'select'), false) as messages_private,
      coalesce(not has_function_privilege('anon', to_regprocedure('public.search_tenants(text, integer)'), 'execute'), false) as member_search_private,
      coalesce(has_function_privilege('anon', to_regprocedure('public.search_directory(text, integer)'), 'execute'), false) as directory_search_public;
    ```
@@ -164,7 +167,8 @@ The owner console lets you:
   number?"), or inside one member's workspace;
 - retry a member's setup, and suspend or reactivate a member's card;
 - create and write **pre-written cards** (section 6);
-- run the **card shop**: products, UPI details and orders (section 7).
+- run the **card shop**: products, UPI details and orders (section 7);
+- answer **messages** from the Contact us page, and set the contact details it shows (section 9).
 
 Every owner action on a member is written to `support_access_log` before it runs: searches inside member
 workspaces, setup retries, suspend and reactivate, and switching or unlinking a member's Velox card. The log keeps
@@ -224,12 +228,22 @@ member's own visits are not counted.
 Cards written from **Encode card** carry `?src=nfc` in their link, pre-written cards add it when they open the card
 page, and the dashboard's QR code carries `?src=qr`. Cards written before this was added count as shared-link views.
 
-## 9. Policy pages
+## 9. Policy pages and the Contact us page
 
-Payment providers, app stores and Google's sign-in screen ask for public privacy, terms, refund, shipping and
-contact pages. Add each page under `src/app/<name>/page.tsx`, then set its flag to `true` in
-`src/lib/site/policies.ts`. The site then links it from the home page footer, the sign-in and sign-up pages, and
-the sitemap. Until then, nothing links to it.
+The site has five public pages that payment providers, app stores and Google's sign-in screen ask for:
+**Privacy Policy** (`/privacy`), **Terms** (`/terms`), **Refunds & cancellations** (`/refunds`), **Shipping**
+(`/shipping`) and **Contact us** (`/contact`). They are linked from the home page footer, the shop, the sign-in and
+sign-up pages, and the sitemap. Their text is in `src/app/<name>/page.tsx`; a page is linked only while its flag in
+`src/lib/site/policies.ts` is `true`. If you change how the site handles personal data, orders or refunds, update
+these pages too.
+
+**Contact us** has a message form, so people can always reach you. Messages arrive in **Owner console → Support
+inbox**: reply by email, phone or WhatsApp, then press **Mark as done**. On the same page, fill in **Your contact
+details**: support email, phone, hours, the person who handles complaints (shown as your Grievance Officer) and
+your business address. They appear on the Contact us page at once, and empty boxes are hidden. Indian
+online-selling rules ask sellers to show the address, the complaints person and a support email or phone, so fill
+them in before you open the shop; the shop page reminds you until you do. Acknowledge complaints within 48 hours
+and resolve them within one month.
 
 ## 10. Changing the database later
 

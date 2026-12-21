@@ -1,9 +1,11 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { ShoppingBag } from 'lucide-react';
+import { publishedPolicyLinks } from '@/lib/site/policies';
 
 /** Page frame for the card shop. */
 export function ShopShell({ title, subtitle, children, back }: { title: string; subtitle?: ReactNode; children: ReactNode; back?: { href: string; label: string } }) {
+  const policyLinks = publishedPolicyLinks();
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100">
       <div className="mx-auto max-w-4xl space-y-6 px-4 py-6 sm:px-6 sm:py-8">
@@ -24,6 +26,18 @@ export function ShopShell({ title, subtitle, children, back }: { title: string; 
           {subtitle ? <p className="mt-1 text-sm text-zinc-400">{subtitle}</p> : null}
         </header>
         {children}
+        {policyLinks.length ? (
+          <nav
+            aria-label="Shop policies"
+            className="flex flex-wrap justify-center gap-x-4 gap-y-2 border-t border-zinc-800/80 pt-5 text-xs text-zinc-500"
+          >
+            {policyLinks.map((link) => (
+              <Link key={link.href} href={link.href} className="hover:text-white">
+                {link.label}
+              </Link>
+            ))}
+          </nav>
+        ) : null}
       </div>
     </div>
   );

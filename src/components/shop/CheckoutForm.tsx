@@ -1,9 +1,11 @@
 'use client';
 
 import { useState, useTransition } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { placeOrderAction } from '@/app/shop/actions';
 import { Field, Notice, PrimaryButton, TextInput } from '@/components/ui/form';
+import { isPolicyPublished } from '@/lib/site/policies';
 import { INDIAN_STATES } from '@/lib/validators/shop';
 
 /** Contact and delivery details; prices are worked out again on the server. */
@@ -94,6 +96,19 @@ export function CheckoutForm({
         <TextInput name="customer_note" maxLength={300} placeholder="For example, the name to print on the card" />
       </Field>
       {error ? <Notice tone="error">{error}</Notice> : null}
+      {isPolicyPublished('refunds') && isPolicyPublished('shipping') ? (
+        <p className="text-[11px] leading-relaxed text-zinc-500">
+          Paid orders cannot be cancelled or refunded, except when a card arrives damaged, faulty or wrong, or does not arrive. See{' '}
+          <Link href="/refunds" className="font-semibold text-zinc-300 hover:text-white">
+            Refunds &amp; cancellations
+          </Link>{' '}
+          and{' '}
+          <Link href="/shipping" className="font-semibold text-zinc-300 hover:text-white">
+            Shipping
+          </Link>
+          .
+        </p>
+      ) : null}
       <PrimaryButton type="submit" pending={pending} className="w-full">
         Place order and pay by UPI
       </PrimaryButton>
