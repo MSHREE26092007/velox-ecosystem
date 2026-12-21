@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { cookies } from 'next/headers';
 import type { ReactNode } from 'react';
-import { CreditCard, Download, ExternalLink, LogOut, Nfc, ShieldCheck, ShoppingBag, Users } from 'lucide-react';
+import { CreditCard, DoorOpen, Download, ExternalLink, LogOut, Nfc, ShieldCheck, ShoppingBag, Users } from 'lucide-react';
 import { signOutAction } from '@/app/auth/actions';
 import { CardStatsPanel } from '@/components/dashboard/CardStatsPanel';
 import { DirectoryOptIn } from '@/components/dashboard/DirectoryOptIn';
@@ -213,6 +213,13 @@ export default async function VendorDashboardPage({
             >
               <Nfc className="h-4 w-4 shrink-0 text-emerald-400" />
               Encode card
+            </Link>
+            <Link
+              href="/checkin"
+              className="inline-flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:bg-zinc-800"
+            >
+              <DoorOpen className="h-4 w-4 shrink-0 text-emerald-400" />
+              Entry check-in
             </Link>
             <Link
               href="/pos"

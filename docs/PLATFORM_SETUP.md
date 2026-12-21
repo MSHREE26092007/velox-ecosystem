@@ -45,6 +45,7 @@ Check the current numbers: [Supabase pricing](https://supabase.com/pricing), [Ve
    | `20261221120000_card_codes.sql` | Pre-written card codes |
    | `20261221130000_card_shop.sql` | Shop settings, products and orders |
    | `20261221140000_support_inbox.sql` | Messages from the Contact us page, and the contact details it shows |
+   | `20261221150000_card_links_and_entry_check_in.sql` | Links on cards (social media, shop, payments, maps, files), and entry passes and the entry log |
 
    Paste a whole file, press **Run** and wait for "Success" before the next one. Every file is safe to run again.
    If the editor warns about destructive operations, that is the `drop policy if exists` and `drop trigger if
@@ -56,17 +57,18 @@ Check the current numbers: [Supabase pricing](https://supabase.com/pricing), [Ve
    ```sql
    -- Velox central project check: every column should say true.
    select
-     (select count(*) = 17 from pg_tables
+     (select count(*) = 19 from pg_tables
         where schemaname = 'public'
           and tablename in ('tenants', 'platform_admins', 'directory_listings', 'support_access_log',
                             'profiles', 'products', 'connections', 'saved_contacts', 'wallets', 'wallet_transactions',
                             'card_view_stats', 'card_codes', 'shop_settings', 'shop_products', 'shop_orders',
-                            'site_settings', 'support_messages')) as tables_created,
+                            'site_settings', 'support_messages', 'entry_passes', 'entry_logs')) as tables_created,
      coalesce((select bool_and(rowsecurity) from pg_tables where schemaname = 'public'), false) as row_security_on,
      coalesce(not has_table_privilege('anon', to_regclass('public.tenants'), 'select'), false) as member_list_private,
      coalesce(not has_table_privilege('anon', to_regclass('public.connections'), 'select'), false) as leads_private,
      coalesce(not has_table_privilege('anon', to_regclass('public.shop_orders'), 'select'), false) as orders_private,
      coalesce(not has_table_privilege('anon', to_regclass('public.support_messages'), 'select'), false) as messages_private,
+     coalesce(not has_table_privilege('anon', to_regclass('public.entry_logs'), 'select'), false) as entry_log_private,
      coalesce(not has_function_privilege('anon', to_regprocedure('public.search_tenants(text, integer)'), 'execute'), false) as member_search_private,
      coalesce(has_function_privilege('anon', to_regprocedure('public.search_directory(text, integer)'), 'execute'), false) as directory_search_public;
    ```
@@ -142,8 +144,13 @@ A written card keeps its link for life, so choose the address before you write c
   `NEXT_PUBLIC_CARD_BASE_URL` (and `NEXT_PUBLIC_SITE_URL`, Supabase's Site URL and Redirect URLs, section 1,
   step 3) to it, then redeploy. Cards already written with the Vercel address keep working.
 
-Card addresses can be up to 18 characters. An NTAG213 chip holds 144 bytes, so the full link (up to 120
-bytes here) fits with room to spare; NTAG215 and NTAG216 chips hold more.
+Card addresses can be up to 18 characters, so the full link is at most 120 bytes. It fits every common card chip
+with room to spare: NTAG213 (144 bytes), NTAG215 (504 bytes) and NTAG216 (888 bytes).
+
+The chip holds only this link, not the details themselves. The details live on the card page, so a member can
+change them, add links or switch the tap mode at any time without rewriting the card, the same card works on
+iPhone and Android, and taps are counted. **Encode card** writes cards from Chrome on an Android phone; on an
+iPhone it shows the link to copy and the steps to write it with the free NFC Tools app (iPhone XS or newer).
 
 ## 4. Make yourself the owner
 
@@ -245,7 +252,42 @@ online-selling rules ask sellers to show the address, the complaints person and 
 them in before you open the shop; the shop page reminds you until you do. Acknowledge complaints within 48 hours
 and resolve them within one month.
 
-## 10. Changing the database later
+## 10. Links, files and Save Contact
+
+**Dashboard → Your card → Links on your card** holds up to 20 buttons for the card page: social media (Facebook,
+YouTube, X, Telegram and others), an online store, payment pages (Razorpay, PayPal, Instamojo and similar), Google
+Maps and Google review links, a booking page, or any web address. **Upload a file** adds a PDF or photo of up to
+10 MB (a price list, brochure or menu) as a button that opens it. The icon follows the address, links can be
+renamed and reordered, and a removed file is deleted from storage. Only `http` and `https` links are accepted.
+
+**Tap modes** decide what a tap opens. Besides the full card page and the LinkedIn, WhatsApp, Instagram and UPI
+modes, **Direct link** sends a tap straight to the member's website or one of their links (for example their
+store or a review page). The card itself is never rewritten. If that link is later removed, taps go back to the
+full card page.
+
+**Save Contact** on a card page downloads a contact file (`/c/<card-address>/vcard`) with the name, business,
+phone, WhatsApp, email, city, website and links, which iPhone and Android phones add to their contacts.
+
+## 11. Entry check-in
+
+**Dashboard → Entry check-in** (`/checkin`) turns an Android phone into a check-in desk for a gym, office, club or
+event:
+
+1. **Passes → Add a pass:** the person's name, an optional phone and plan, an optional last day, and their card's
+   number. Press **Tap card** and hold their card to the phone to fill the number in; on other devices type the
+   number shown by an NFC reading app. NTAG cards (NTAG213, 215 or 216) work, blank or written, including the
+   person's own Velox card.
+2. **Check in → Start check-in** and keep the phone at the door. Each tap shows **Let in** or **Not allowed**
+   (no pass, pass paused, or pass ended) with a beep, and counts the day's entries. On a phone without Web NFC, type
+   the card number instead. A card that has no pass yet can be given one from the same screen.
+3. **Entry log** lists every tap, who was let in or turned away; **Download (CSV)** saves it for attendance or
+   billing. Pause a pass to stop entry without deleting it; deleting a pass keeps its past entries.
+
+This is a desk for a person at the door, not a lock. To open a door or turnstile by itself, fit a standalone NFC
+reader (13.56 MHz, ISO 14443A) that accepts NTAG cards and enter each card's number from the Passes list into it.
+Card numbers can be copied with special equipment, so don't rely on them alone for high-security rooms.
+
+## 12. Changing the database later
 
 1. Add a new file to `supabase/migrations/`, named so it sorts after the others, for example
    `20270115000000_meeting_notes.sql`. Write it so it can run twice (`create table if not exists`,
@@ -332,10 +374,10 @@ member sees **Try again**; the owner console shows the error and the same contro
 
 Member databases are created from `supabase/tenant-migrations/`. To change them:
 
-1. Add a new file such as `supabase/tenant-migrations/0002_add_meeting_notes.sql`. Write it so it can run twice
+1. Add a new file such as `supabase/tenant-migrations/0003_add_meeting_notes.sql`. Write it so it can run twice
    (`create table if not exists`, `add column if not exists`, `create or replace function`).
 2. Deploy. New members get every file automatically.
-3. Existing members show "latest: 0002_..." in the owner console; press **Apply schema updates** for each one.
+3. Existing members show "latest: 0003_..." in the owner console; press **Apply schema updates** for each one.
 
 ## Limits to know about
 
@@ -344,8 +386,10 @@ Member databases are created from `supabase/tenant-migrations/`. To change them:
   visitor's UPI app with the member's UPI ID.
 - **Shop payments** go by UPI straight to your UPI ID. You confirm each one by hand from its reference number;
   nothing is checked or refunded automatically.
-- **Web NFC** (writing cards from the browser) works only in Chrome on Android, over https. iPhones and other
-  browsers can read the cards, and can write them with an NFC writing app.
+- **Web NFC** (writing cards and the check-in desk's tap reading) works only in Chrome on Android, over https.
+  iPhones and other browsers can read the cards, and can write them with an NFC writing app such as NFC Tools.
+- **Entry check-in** identifies a card by its chip number, which can be copied; use it where someone watches the
+  door or the risk is low. Door locks need their own NFC reader (section 11).
 - **With separate member databases,** schema updates are applied per member from the owner console; there is no
   "update everyone" button yet.
 - **Dates** are shown in India Standard Time everywhere (`APP_TIME_ZONE` in `src/lib/format.ts`), so pages

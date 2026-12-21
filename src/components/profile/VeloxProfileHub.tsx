@@ -12,6 +12,7 @@ import {
   FileText,
   Globe,
   Instagram,
+  Link2,
   Linkedin,
   Mail,
   MapPin,
@@ -46,6 +47,8 @@ import {
   RECEIVED_CATALOG_MAX_BYTES,
 } from '@/lib/validators/velox';
 import { QrCodePanel } from '@/components/ui/QrCodePanel';
+import { CardLinksList } from '@/components/profile/CardLinks';
+import { readCardLinks } from '@/lib/card-links';
 import type { CatalogProduct, VendorProfile } from '@/types/velox';
 
 interface VeloxProfileHubProps {
@@ -112,6 +115,7 @@ export function VeloxProfileHub({ profile }: VeloxProfileHubProps) {
   };
 
   const products = profile.products || [];
+  const links = readCardLinks(profile.links);
   const whatsappDigits = normalizePhoneForWhatsApp(profile.whatsapp_number || profile.phone || '');
   const linkedinUrl = profile.linkedin_handle
     ? `https://www.linkedin.com/in/${encodeURIComponent(extractSocialHandle(profile.linkedin_handle, 'linkedin'))}`
@@ -155,32 +159,6 @@ export function VeloxProfileHub({ profile }: VeloxProfileHubProps) {
       }
       return { ...prev, [productId]: nextQty };
     });
-  };
-
-  const handleDownloadVcf = () => {
-    const lines = [
-      'BEGIN:VCARD',
-      'VERSION:3.0',
-      `FN:${profile.full_name}`,
-      profile.business_name ? `ORG:${profile.business_name}` : '',
-      profile.job_title ? `TITLE:${profile.job_title}` : '',
-      profile.phone ? `TEL;TYPE=CELL:${profile.phone}` : '',
-      profile.email ? `EMAIL:${profile.email}` : '',
-      profile.website_url ? `URL:${profile.website_url}` : '',
-      profile.location ? `ADR;TYPE=WORK:;;${profile.location};;;;` : '',
-      `NOTE:Velox Connect Profile - ${buildVeloxCardUrl(profile.slug)}`,
-      'END:VCARD',
-    ]
-      .filter(Boolean)
-      .join('\r\n');
-
-    const blob = new Blob([lines], { type: 'text/vcard;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${profile.slug}.vcf`;
-    a.click();
-    URL.revokeObjectURL(url);
   };
 
   const handleSendWhatsAppQuote = () => {
@@ -365,14 +343,14 @@ export function VeloxProfileHub({ profile }: VeloxProfileHubProps) {
 
           {/* Primary Actions */}
           <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <button
-              type="button"
-              onClick={handleDownloadVcf}
+            {/* Served by /c/<slug>/vcard: iPhones open it as a contact to add, Android opens it in Contacts. */}
+            <a
+              href={`/c/${encodeURIComponent(profile.slug)}/vcard`}
               className="inline-flex items-center justify-center gap-2 rounded-2xl bg-emerald-500 px-4 py-3 text-sm font-bold text-zinc-950 transition hover:bg-emerald-400"
             >
               <Download className="h-4 w-4" />
-              Save Contact (.vcf)
-            </button>
+              Save Contact
+            </a>
 
             <button
               type="button"
@@ -482,6 +460,25 @@ export function VeloxProfileHub({ profile }: VeloxProfileHubProps) {
             </div>
           )}
         </motion.section>
+
+        {links.length > 0 && (
+          <motion.section
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.05 }}
+            aria-labelledby="card-links-heading"
+            className="mt-6 rounded-3xl border border-zinc-800 bg-zinc-900/70 p-6"
+          >
+            <h2 id="card-links-heading" className="flex items-center gap-2 text-lg font-bold text-white">
+              <Link2 className="h-5 w-5 text-emerald-400" />
+              Links
+            </h2>
+            <p className="text-xs text-zinc-400">Social media, shop, payments, maps and files.</p>
+            <div className="mt-4">
+              <CardLinksList links={links} />
+            </div>
+          </motion.section>
+        )}
 
         {/* Product Catalog + PDF Brochure + Quote Cart */}
         <section className="mt-6 rounded-3xl border border-zinc-800 bg-zinc-900/70 p-6">

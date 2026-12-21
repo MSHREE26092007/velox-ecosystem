@@ -8,13 +8,16 @@ import {
   ExternalLink,
   Instagram,
   Layers,
+  Link2,
   Linkedin,
   Loader2,
   MessageCircle,
   QrCode,
 } from 'lucide-react';
 import { updateTapModeAction } from '@/app/dashboard/actions';
-import { buildVeloxCardUrl, computeDirectRedirectUrl, tapModeSchema } from '@/lib/validators/velox';
+import { CardLinkIcon } from '@/components/profile/CardLinks';
+import { displayLinkAddress } from '@/lib/card-links';
+import { buildVeloxCardUrl, computeDirectRedirectUrl, linkTapTargets, tapModeSchema } from '@/lib/validators/velox';
 import type { TapMode, VendorProfile } from '@/types/velox';
 
 interface TapModeSwitcherProps {
@@ -33,6 +36,7 @@ const MODE_OPTIONS: Array<{
   { id: 'whatsapp', label: 'Direct WhatsApp', shortDesc: 'Opens WhatsApp chat', icon: MessageCircle },
   { id: 'instagram', label: 'Direct Instagram', shortDesc: 'Opens Instagram profile', icon: Instagram },
   { id: 'upi', label: 'Direct UPI Pay', shortDesc: 'Launches UPI payment intent', icon: QrCode },
+  { id: 'link', label: 'Direct link', shortDesc: 'Opens one link you choose', icon: Link2 },
 ];
 
 export function TapModeSwitcher({ profile, onModeUpdated }: TapModeSwitcherProps) {
@@ -44,12 +48,29 @@ export function TapModeSwitcher({ profile, onModeUpdated }: TapModeSwitcherProps
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null
   );
+  // Direct link mode first asks which of the card's links a tap should open.
+  const [pickingLink, setPickingLink] = useState(false);
+  const linkTargets = linkTapTargets(profile);
+  const activeLink = activeMode === 'link' ? linkTargets.find((target) => target.url === activeRedirectUrl) : undefined;
 
-  const handleSwitchMode = async (nextMode: TapMode) => {
+  const handleSwitchMode = async (nextMode: TapMode, linkTarget?: string) => {
     const parsed = tapModeSchema.safeParse(nextMode);
-    if (!parsed.success || nextMode === activeMode || savingMode) return;
+    if (!parsed.success || savingMode) return;
+    if (nextMode === 'link' && linkTarget === undefined) {
+      if (linkTargets.length === 0) {
+        setFeedback({ type: 'error', text: computeDirectRedirectUrl('link', profile).missingReason ?? '' });
+        return;
+      }
+      setFeedback(null);
+      setPickingLink(true);
+      return;
+    }
+    if (nextMode === activeMode && (nextMode !== 'link' || linkTarget === activeRedirectUrl)) {
+      setPickingLink(false);
+      return;
+    }
 
-    const { url, missingReason } = computeDirectRedirectUrl(nextMode, profile);
+    const { url, missingReason } = computeDirectRedirectUrl(nextMode, profile, linkTarget);
     if (missingReason) {
       setFeedback({ type: 'error', text: missingReason });
       return;
@@ -66,7 +87,7 @@ export function TapModeSwitcher({ profile, onModeUpdated }: TapModeSwitcherProps
 
     let errorText: string | null = null;
     try {
-      const result = await updateTapModeAction(nextMode);
+      const result = await updateTapModeAction(nextMode, linkTarget ?? null);
       if (!result.ok) errorText = result.error;
       else setActiveRedirectUrl(result.data.directRedirectUrl);
     } catch {
@@ -83,13 +104,17 @@ export function TapModeSwitcher({ profile, onModeUpdated }: TapModeSwitcherProps
       return;
     }
 
+    setPickingLink(false);
     onModeUpdated?.(nextMode, url);
+    const chosenLink = nextMode === 'link' ? linkTargets.find((target) => target.url === url) : undefined;
     setFeedback({
       type: 'success',
       text:
         nextMode === 'hub'
           ? 'Card switched to Hub Mode. Physical NFC tap opens your full Velox profile.'
-          : `Live card behavior updated to ${MODE_OPTIONS.find((m) => m.id === nextMode)?.label} without re-encoding chip.`,
+          : chosenLink
+            ? `Taps now open “${chosenLink.label}” directly. Your card does not need rewriting.`
+            : `Live card behavior updated to ${MODE_OPTIONS.find((m) => m.id === nextMode)?.label} without re-encoding chip.`,
     });
   };
 
@@ -108,7 +133,7 @@ export function TapModeSwitcher({ profile, onModeUpdated }: TapModeSwitcherProps
       </div>
 
       {/* Segmented Control */}
-      <div className="mt-4 grid grid-cols-1 gap-2 rounded-2xl border border-zinc-800 bg-zinc-950/90 p-1.5 sm:grid-cols-5">
+      <div className="mt-4 grid grid-cols-2 gap-2 rounded-2xl border border-zinc-800 bg-zinc-950/90 p-1.5 sm:grid-cols-3">
         {MODE_OPTIONS.map((option) => {
           const Icon = option.icon;
           const isSelected = activeMode === option.id;
@@ -144,6 +169,43 @@ export function TapModeSwitcher({ profile, onModeUpdated }: TapModeSwitcherProps
         })}
       </div>
 
+      {pickingLink && (
+        <div className="mt-3 rounded-2xl border border-emerald-500/30 bg-zinc-950/80 p-3" data-testid="direct-link-picker">
+          <p className="text-xs font-semibold text-zinc-200">Which link should a tap open?</p>
+          <p className="mt-0.5 text-[11px] text-zinc-500">Your website and the links on your card. Add more in “Links on your card” above.</p>
+          <div className="mt-3 grid gap-2 sm:grid-cols-2">
+            {linkTargets.map((target) => {
+              const isCurrent = activeMode === 'link' && target.url === activeRedirectUrl;
+              return (
+                <button
+                  key={target.url}
+                  type="button"
+                  disabled={Boolean(savingMode)}
+                  onClick={() => handleSwitchMode('link', target.url)}
+                  className={`flex min-w-0 items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition disabled:opacity-60 ${
+                    isCurrent ? 'border-emerald-500/60 bg-emerald-500/10' : 'border-zinc-800 bg-zinc-900 hover:border-emerald-500/40'
+                  }`}
+                >
+                  <CardLinkIcon url={target.url} size="sm" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-xs font-bold text-white">{target.label}</span>
+                    <span className="block truncate text-[11px] text-zinc-500">{displayLinkAddress(target.url)}</span>
+                  </span>
+                  {isCurrent ? <Check className="h-4 w-4 shrink-0 text-emerald-400" /> : null}
+                </button>
+              );
+            })}
+          </div>
+          <button
+            type="button"
+            onClick={() => setPickingLink(false)}
+            className="mt-3 text-xs font-semibold text-zinc-400 hover:text-white"
+          >
+            Cancel
+          </button>
+        </div>
+      )}
+
       {/* Active Target Preview */}
       <div className="mt-4 flex flex-col gap-2 rounded-2xl border border-zinc-800/80 bg-zinc-950/60 px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
@@ -151,8 +213,19 @@ export function TapModeSwitcher({ profile, onModeUpdated }: TapModeSwitcherProps
           <span className="break-all font-mono text-emerald-300">
             {activeMode === 'hub'
               ? `${buildVeloxCardUrl(profile.slug)} (Full Hub)`
-              : activeRedirectUrl || 'Pending configuration'}
+              : activeLink
+                ? `${activeLink.label} — ${activeRedirectUrl}`
+                : activeRedirectUrl || 'Pending configuration'}
           </span>
+          {activeMode === 'link' && !pickingLink ? (
+            <button
+              type="button"
+              onClick={() => setPickingLink(true)}
+              className="ml-2 font-semibold text-zinc-300 underline-offset-2 hover:text-white hover:underline"
+            >
+              Change link
+            </button>
+          ) : null}
         </div>
         {activeRedirectUrl && activeMode !== 'hub' && (
           <a

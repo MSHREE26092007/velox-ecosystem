@@ -22,15 +22,17 @@ const idSchema = z.string().uuid('Invalid id.');
 // Tap mode
 // ---------------------------------------------------------------------------
 export async function updateTapModeAction(
-  mode: TapMode
+  mode: TapMode,
+  linkTarget?: string | null
 ): Promise<ActionResult<{ tapMode: TapMode; directRedirectUrl: string | null }>> {
   return runAction('updateTapMode', async () => {
     const { tenant } = await actionTenant();
     const tapMode = tapModeSchema.parse(mode);
+    const target = tapMode === 'link' ? z.string().max(500).nullish().parse(linkTarget) ?? null : null;
     const db = getTenantDb(tenant);
     const profile = await loadProfile(db, tenant.owner_user_id);
     if (!profile) throw new ActionError('Your card profile is missing.');
-    const { url, missingReason } = computeDirectRedirectUrl(tapMode, profile);
+    const { url, missingReason } = computeDirectRedirectUrl(tapMode, profile, target);
     if (missingReason) throw new ActionError(missingReason);
 
     const { error } = await db

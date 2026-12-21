@@ -3,10 +3,17 @@
 import { useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { Camera, FileText, Trash2, Upload, UserRound } from 'lucide-react';
-import { createMediaUploadAction, setProfileMediaAction, updateProfileAction } from '@/app/dashboard/profile-actions';
+import {
+  addFileLinkAction,
+  createMediaUploadAction,
+  setProfileMediaAction,
+  updateProfileAction,
+} from '@/app/dashboard/profile-actions';
+import { CardLinksEditor, newLinkRow, prepareLinks, rowsFromLinks } from '@/components/dashboard/CardLinksEditor';
 import { Field, Notice, PrimaryButton, SecondaryButton, TextArea, TextInput } from '@/components/ui/form';
+import { MAX_LINK_LABEL } from '@/lib/card-links';
 import { uploadToSignedTarget } from '@/lib/uploads/signed-upload';
-import { MEDIA_MAX_BYTES } from '@/lib/validators/velox';
+import { ALLOWED_CATALOG_MIME_TYPES, MEDIA_MAX_BYTES } from '@/lib/validators/velox';
 import type { VendorProfile } from '@/types/velox';
 
 type Feedback = { tone: 'success' | 'error'; text: string } | null;
@@ -42,7 +49,9 @@ export function ProfileEditor({ profile: initialProfile }: { profile: VendorProf
   const [values, setValues] = useState(() => initialValues(initialProfile));
   const [feedback, setFeedback] = useState<Feedback>(null);
   const [saving, startSaving] = useTransition();
-  const [uploading, setUploading] = useState<'avatar_url' | 'catalog_pdf_url' | null>(null);
+  const [uploading, setUploading] = useState<'avatar_url' | 'catalog_pdf_url' | 'link_file' | null>(null);
+  const [linkRows, setLinkRows] = useState(() => rowsFromLinks(initialProfile.links));
+  const [linkErrorKey, setLinkErrorKey] = useState<string | null>(null);
   const avatarInput = useRef<HTMLInputElement>(null);
   const catalogInput = useRef<HTMLInputElement>(null);
 
@@ -89,6 +98,37 @@ export function ProfileEditor({ profile: initialProfile }: { profile: VendorProf
       router.refresh();
     } catch (error) {
       setFeedback({ tone: 'error', text: error instanceof Error ? error.message : 'Could not remove the file.' });
+    } finally {
+      setUploading(null);
+    }
+  };
+
+  // A file for the card's links is stored and added to the card straight away.
+  const uploadLinkFile = async (file: File) => {
+    if (file.size > MEDIA_MAX_BYTES) {
+      setFeedback({ tone: 'error', text: 'Files can be at most 10 MB.' });
+      return;
+    }
+    if (!(ALLOWED_CATALOG_MIME_TYPES as readonly string[]).includes(file.type)) {
+      setFeedback({ tone: 'error', text: 'Share a PDF or a photo (PNG, JPEG or WEBP).' });
+      return;
+    }
+    setUploading('link_file');
+    setFeedback(null);
+    try {
+      const slot = await createMediaUploadAction('file', { name: file.name, type: file.type, size: file.size });
+      if (!slot.ok) throw new Error(slot.error);
+      const path = await uploadToSignedTarget(slot.data, file);
+      const label = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim().slice(0, MAX_LINK_LABEL);
+      const saved = await addFileLinkAction({ path, label });
+      if (!saved.ok) throw new Error(saved.error);
+      setProfile(saved.data);
+      const added = saved.data.links[saved.data.links.length - 1];
+      if (added) setLinkRows((rows) => [...rows, newLinkRow(added)]);
+      setFeedback({ tone: 'success', text: `“${added?.label ?? file.name}” is on your card now. Rename or move it below.` });
+      router.refresh();
+    } catch (error) {
+      setFeedback({ tone: 'error', text: error instanceof Error ? error.message : 'Upload failed.' });
     } finally {
       setUploading(null);
     }
@@ -147,15 +187,28 @@ export function ProfileEditor({ profile: initialProfile }: { profile: VendorProf
         onSubmit={(event) => {
           event.preventDefault();
           setFeedback(null);
+          const prepared = prepareLinks(linkRows);
+          setLinkErrorKey(prepared.errorKey);
+          if (prepared.error) {
+            setFeedback({ tone: 'error', text: prepared.error });
+            return;
+          }
           startSaving(async () => {
-            const result = await updateProfileAction(values);
+            const result = await updateProfileAction({ ...values, links: prepared.links });
             if (!result.ok) {
               setFeedback({ tone: 'error', text: result.error });
               return;
             }
+            const leftDirectMode = profile.tap_mode !== 'hub' && result.data.tap_mode === 'hub';
             setProfile(result.data);
             setValues(initialValues(result.data));
-            setFeedback({ tone: 'success', text: 'Card saved. Taps show the new details right away.' });
+            setLinkRows(rowsFromLinks(result.data.links));
+            setFeedback({
+              tone: 'success',
+              text: leftDirectMode
+                ? 'Card saved. Taps open your full card again, because the link your tap mode used is no longer on it.'
+                : 'Card saved. Taps show the new details right away.',
+            });
             router.refresh();
           });
         }}
@@ -243,6 +296,17 @@ export function ProfileEditor({ profile: initialProfile }: { profile: VendorProf
             }}
           />
         </Field>
+
+        <CardLinksEditor
+          rows={linkRows}
+          onChange={(rows) => {
+            setLinkRows(rows);
+            setLinkErrorKey(null);
+          }}
+          onUploadFile={(file) => void uploadLinkFile(file)}
+          uploading={uploading === 'link_file'}
+          errorKey={linkErrorKey}
+        />
 
         {feedback ? <Notice tone={feedback.tone}>{feedback.text}</Notice> : null}
         <PrimaryButton type="submit" pending={saving} className="w-full sm:w-auto">

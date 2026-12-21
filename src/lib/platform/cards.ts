@@ -2,11 +2,18 @@ import { cache } from 'react';
 import { getActiveTenantBySlug, getTenantStateBySlug, type TenantWithSecret } from '@/lib/platform/control-plane';
 import { getControlPlaneEnv } from '@/lib/platform/env';
 import { getTenantDb } from '@/lib/platform/tenant-db';
+import { readCardLinks } from '@/lib/card-links';
 import type { CatalogProduct, VendorProfile } from '@/types/velox';
 
 export const PROFILE_COLUMNS =
-  'id, slug, full_name, business_name, job_title, bio, avatar_url, phone, whatsapp_number, email, website_url, linkedin_handle, instagram_handle, location, industry, card_uid, tap_mode, direct_redirect_url, upi_id, catalog_pdf_url';
+  'id, slug, full_name, business_name, job_title, bio, avatar_url, phone, whatsapp_number, email, website_url, linkedin_handle, instagram_handle, location, industry, card_uid, tap_mode, direct_redirect_url, upi_id, catalog_pdf_url, links';
 export const PRODUCT_COLUMNS = 'id, vendor_id, name, description, price, unit, image_url, sku, is_active, sort_order';
+
+/** A profiles row as the app uses it, with its links read defensively. */
+export function toVendorProfile(row: unknown): VendorProfile {
+  const profile = row as VendorProfile & { links?: unknown };
+  return { ...profile, links: readCardLinks(profile.links) };
+}
 
 export type CardLookup =
   | { status: 'unconfigured' }
@@ -49,7 +56,7 @@ export const loadPublicCard = cache(async (rawSlug: string): Promise<CardLookup>
       ...product,
       price: Number(product.price),
     }));
-    return { status: 'ok', tenant, profile: { ...(profileResult.data as VendorProfile), products } };
+    return { status: 'ok', tenant, profile: { ...toVendorProfile(profileResult.data), products } };
   } catch (error) {
     console.error(`[velox] card ${slug} could not be loaded from its database:`, error);
     return { status: 'unavailable' };

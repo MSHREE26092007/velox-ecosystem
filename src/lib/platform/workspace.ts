@@ -1,5 +1,5 @@
 import type { TenantDb } from '@/lib/platform/tenant-db';
-import { PRODUCT_COLUMNS, PROFILE_COLUMNS } from '@/lib/platform/cards';
+import { PRODUCT_COLUMNS, PROFILE_COLUMNS, toVendorProfile } from '@/lib/platform/cards';
 import type { CatalogProduct, ConnectionLead, VendorProfile, Wallet, WalletTransaction } from '@/types/velox';
 
 // Reads one member's data (always through getTenantDb, which keeps it to that member).
@@ -32,9 +32,8 @@ function check<T>(result: { data: T | null; error: { message: string } | null },
 }
 
 export async function loadProfile(db: TenantDb, ownerId: string): Promise<VendorProfile | null> {
-  return check(await db.from('profiles').select(PROFILE_COLUMNS).eq('id', ownerId).maybeSingle(), 'your profile') as
-    | VendorProfile
-    | null;
+  const row = check(await db.from('profiles').select(PROFILE_COLUMNS).eq('id', ownerId).maybeSingle(), 'your profile');
+  return row ? toVendorProfile(row) : null;
 }
 
 export async function loadLeads(db: TenantDb, ownerId: string, limit = 200): Promise<ConnectionLead[]> {

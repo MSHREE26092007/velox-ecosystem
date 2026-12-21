@@ -108,8 +108,9 @@ export default function PrivacyPolicyPage() {
             <List>
               <li>
                 Whatever you choose to add: a photo, bio, phone and WhatsApp numbers, email address, website, LinkedIn
-                and Instagram usernames, location, industry, UPI ID, a catalog PDF, and products with names,
-                descriptions, prices and photos.
+                and Instagram usernames, location, industry, UPI ID, a catalog PDF, links (for example to social media,
+                an online store, a payment page or a map) with the names you give them, files you share on your card
+                (PDFs and pictures), and products with names, descriptions, prices and photos.
               </li>
               <li>
                 Your card is public. Anyone who opens its link, taps your NFC card or scans your QR code can see
@@ -157,6 +158,16 @@ export default function PrivacyPolicyPage() {
                 the payment happens in that app. (Card shop orders are paid to us directly by UPI: see Card orders.)
               </li>
             </List>
+
+            <SubHeading>Entry check-in records</SubHeading>
+            <p>
+              Members who run an entry check-in desk (for example at a gym, office or event) can give passes to
+              people’s NFC cards. A pass stores the holder’s name, the card’s chip ID, and if the member adds them a
+              phone number, a plan or role and a last day. Each card tapped at the desk is recorded with the time, the
+              chip ID, the name on its pass and whether the person was let in. These records are kept in that member’s
+              private workspace: a pass until the member deletes it, and the entry record until the member’s account
+              is closed.
+            </p>
 
             <SubHeading>Card orders</SubHeading>
             <List>
@@ -237,15 +248,16 @@ export default function PrivacyPolicyPage() {
               </li>
               <li>
                 Each member’s workspace: in the same database in Mumbai, India, with every record marked with the
-                member it belongs to. It holds their card, products, leads, brochures, saved contacts and wallet
-                records.
+                member it belongs to. It holds their card, products, leads, brochures, saved contacts, wallet records
+                and entry check-in records.
               </li>
               <li>
                 Website: hosted by Vercel, with servers in Mumbai. Pages and public files may be delivered through
                 Vercel’s worldwide network.
               </li>
               <li>
-                Files: photos, product images and catalog PDFs that members add to their card are public files.
+                Files: photos, product images, catalog PDFs and other files that members share on their card are
+                public files.
                 Brochures that visitors send are private, and the member opens them with links that expire after one
                 hour.
               </li>
@@ -315,7 +327,7 @@ export default function PrivacyPolicyPage() {
               <li>Switch your directory listing off.</li>
               <li>
                 Download a copy of your data from your dashboard: a JSON file with your profile, products, leads,
-                saved contacts, wallets and transactions.
+                saved contacts, wallets, transactions, entry passes and entry log.
               </li>
               <li>
                 To close your account and delete your data, contact us.
