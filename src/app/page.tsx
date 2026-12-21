@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { getControlPlaneEnv, missingPlatformSettings } from '@/lib/platform/env';
 import { getSessionUser } from '@/lib/platform/session';
+import { publishedPolicyLinks } from '@/lib/site/policies';
 
 export const dynamic = 'force-dynamic';
 
@@ -42,8 +43,8 @@ const FEATURES = [
   },
   {
     icon: Database,
-    title: 'Your own private database',
-    desc: 'Every member gets a separate cloud database. Your leads, contacts and payments are never mixed with anyone else’s.',
+    title: 'Your own private workspace',
+    desc: 'Your leads, contacts and payments are kept apart from every other member’s, and you can download a full copy any time.',
   },
   {
     icon: Search,
@@ -74,6 +75,9 @@ export default async function HomePage() {
             Velox Connect
           </Link>
           <div className="flex items-center gap-2 text-xs font-semibold">
+            <Link href="/shop" className="rounded-xl px-3 py-2 text-zinc-300 hover:text-white">
+              Shop
+            </Link>
             <Link href="/directory" className="rounded-xl px-3 py-2 text-zinc-300 hover:text-white">
               Directory
             </Link>
@@ -99,7 +103,7 @@ export default async function HomePage() {
           </h1>
           <p className="mt-3 max-w-2xl text-sm leading-relaxed text-zinc-400 sm:text-base">
             One tap shares your details, catalog and payment options. The card itself stores only a short link, and everything
-            else lives in your own private cloud database.
+            else lives in your private workspace in the cloud.
           </p>
           <div className="mt-6 flex flex-wrap gap-3">
             <Link
@@ -185,6 +189,23 @@ export default async function HomePage() {
             System prompt loaded from <code className="text-zinc-300">prompts/velox-gravity-system.md</code>
           </div>
         </section>
+
+        <footer className="mt-10 flex flex-wrap items-center justify-between gap-3 border-t border-zinc-800/80 pt-6 text-xs text-zinc-500">
+          <span>Velox Connect · SHREE GROUPS</span>
+          <nav className="flex flex-wrap gap-x-4 gap-y-2">
+            <Link href="/directory" className="hover:text-white">
+              Founder directory
+            </Link>
+            <Link href="/shop" className="hover:text-white">
+              Card shop
+            </Link>
+            {publishedPolicyLinks().map((link) => (
+              <Link key={link.href} href={link.href} className="hover:text-white">
+                {link.label}
+              </Link>
+            ))}
+          </nav>
+        </footer>
       </div>
     </div>
   );

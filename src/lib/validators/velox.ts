@@ -1,8 +1,50 @@
 import { z } from 'zod';
 import type { TapMode, VendorProfile } from '@/types/velox';
 
-export const VELOX_CARD_BASE_URL = 'https://veloxconnect.app/c/';
-export const NTAG213_MAX_URL_BYTES = 45;
+/**
+ * Where NFC cards, QR codes and saved contacts point: NEXT_PUBLIC_CARD_BASE_URL (for example
+ * your own domain, once it is connected), else this site's address (NEXT_PUBLIC_SITE_URL), else
+ * Vercel's production address. They are read at build time, so changing them needs a redeploy.
+ */
+function cardOrigin(): string {
+  const vercelProduction = process.env.NEXT_PUBLIC_VERCEL_PROJECT_PRODUCTION_URL?.trim();
+  const configured =
+    process.env.NEXT_PUBLIC_CARD_BASE_URL?.trim() ||
+    process.env.NEXT_PUBLIC_SITE_URL?.trim() ||
+    (vercelProduction ? `https://${vercelProduction}` : 'http://localhost:3000');
+  return configured.replace(/\/+$/, '');
+}
+
+export const VELOX_SITE_ORIGIN = cardOrigin();
+export const VELOX_CARD_BASE_URL = `${VELOX_SITE_ORIGIN}/c/`;
+
+/** Pre-written cards: 8 characters without look-alikes (no I, L, O, 0 or 1). */
+export const CARD_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+export const CARD_CODE_PATTERN = /^[A-HJKMNP-Z2-9]{8}$/;
+
+/** Accepts "abcd-2345", "ABCD 2345" and the like; null when it cannot be a card code. */
+export function normalizeCardCode(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const code = raw.toUpperCase().replace(/[\s-]/g, '');
+  return CARD_CODE_PATTERN.test(code) ? code : null;
+}
+
+/** ABCD-2345: easier to read aloud and to type. */
+export function formatCardCode(code: string): string {
+  return `${code.slice(0, 4)}-${code.slice(4)}`;
+}
+
+/** The link written on a pre-written card. */
+export function buildCardCodeUrl(code: string): string {
+  return `${VELOX_SITE_ORIGIN}/t/${code}`;
+}
+/**
+ * Bytes the full link may use on an NTAG213 chip. The chip has 144 bytes; the NDEF framing takes
+ * about 8 and "https://" is stored as a single byte, so 120 leaves a safety margin.
+ */
+export const NTAG213_MAX_URL_BYTES = 120;
+/** Card addresses are at most 18 characters (the database enforces the same limit). */
+export const MAX_SLUG_CHARS = 18;
 export const RECEIVED_CATALOG_MAX_BYTES = 15 * 1024 * 1024; // 15 MB
 
 export const ALLOWED_CATALOG_MIME_TYPES = [
@@ -20,22 +62,40 @@ export function buildVeloxCardUrl(slug: string): string {
   return `${VELOX_CARD_BASE_URL}${slug.trim().toLowerCase()}`;
 }
 
-/** Longest slug whose card URL still fits on an NTAG213 chip (18 with the default domain). */
-export const MAX_SLUG_LENGTH = NTAG213_MAX_URL_BYTES - getUtf8ByteLength(VELOX_CARD_BASE_URL);
+/** Added to links written on NFC cards and printed as QR codes, so the dashboard can count taps and scans. */
+export const NFC_SOURCE_SUFFIX = '?src=nfc';
+export const QR_SOURCE_SUFFIX = '?src=qr';
+
+/** The link written on a member's NFC card. */
+export function buildNfcCardUrl(slug: string): string {
+  return `${buildVeloxCardUrl(slug)}${NFC_SOURCE_SUFFIX}`;
+}
+
+/** The link in a member's card QR code. */
+export function buildQrCardUrl(slug: string): string {
+  return `${buildVeloxCardUrl(slug)}${QR_SOURCE_SUFFIX}`;
+}
+
+/** Longest card address allowed: 18 characters, or less if a long domain would not fit on an NTAG213 chip. */
+export const MAX_SLUG_LENGTH = Math.min(
+  MAX_SLUG_CHARS,
+  NTAG213_MAX_URL_BYTES - getUtf8ByteLength(VELOX_CARD_BASE_URL) - getUtf8ByteLength(NFC_SOURCE_SUFFIX)
+);
 
 export const ntag213SlugSchema = z
   .string()
   .trim()
   .toLowerCase()
   .min(2, 'Card address must be at least 2 characters.')
+  .max(MAX_SLUG_LENGTH, `Card address can be at most ${MAX_SLUG_LENGTH} characters.`)
   .regex(
     /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/,
     'Use lowercase letters, numbers and hyphens, starting and ending with a letter or number.'
   )
   .refine(
-    (slug) => getUtf8ByteLength(buildVeloxCardUrl(slug)) <= NTAG213_MAX_URL_BYTES,
+    (slug) => getUtf8ByteLength(buildNfcCardUrl(slug)) <= NTAG213_MAX_URL_BYTES,
     (slug) => ({
-      message: `Encoded URL is ${getUtf8ByteLength(buildVeloxCardUrl(slug))} bytes; NTAG213 budget is strictly ${NTAG213_MAX_URL_BYTES} bytes (max ${MAX_SLUG_LENGTH}-character address).`,
+      message: `Encoded URL is ${getUtf8ByteLength(buildNfcCardUrl(slug))} bytes; NTAG213 budget is strictly ${NTAG213_MAX_URL_BYTES} bytes (max ${MAX_SLUG_LENGTH}-character address).`,
     })
   );
 

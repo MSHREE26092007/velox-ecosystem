@@ -100,7 +100,10 @@ export function LoginForm({ next, notice }: { next?: string; notice?: FormNotice
         <Link href="/forgot-password" className="text-zinc-400 hover:text-white">
           Forgot password?
         </Link>
-        <Link href="/signup" className="font-semibold text-emerald-400 hover:text-emerald-300">
+        <Link
+          href={next && next !== '/dashboard' ? `/signup?next=${encodeURIComponent(next)}` : '/signup'}
+          className="font-semibold text-emerald-400 hover:text-emerald-300"
+        >
           Create an account
         </Link>
       </div>
@@ -108,7 +111,7 @@ export function LoginForm({ next, notice }: { next?: string; notice?: FormNotice
   );
 }
 
-export function SignupForm() {
+export function SignupForm({ next }: { next?: string } = {}) {
   const [error, setError] = useState<string | null>(null);
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -142,6 +145,7 @@ export function SignupForm() {
             fullName: String(form.get('full_name') ?? ''),
             email,
             password: String(form.get('password') ?? ''),
+            next,
           });
           if (!result) return;
           if (!result.ok) setError(result.error);
@@ -164,7 +168,10 @@ export function SignupForm() {
       </PrimaryButton>
       <p className="text-center text-xs text-zinc-500">
         Already have an account?{' '}
-        <Link href="/login" className="font-semibold text-emerald-400 hover:text-emerald-300">
+        <Link
+          href={next ? `/login?next=${encodeURIComponent(next)}` : '/login'}
+          className="font-semibold text-emerald-400 hover:text-emerald-300"
+        >
           Sign in
         </Link>
       </p>

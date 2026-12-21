@@ -8,7 +8,9 @@ import { Notice, PrimaryButton } from '@/components/ui/form';
 import { buildVeloxCardUrl } from '@/lib/validators/velox';
 import type { ProvisioningState, ProvisioningStatus } from '@/types/platform';
 
-const STEPS: Array<{ state: ProvisioningState; label: string }> = [
+type Step = { state: ProvisioningState; label: string };
+
+const DEDICATED_STEPS: Step[] = [
   { state: 'pending', label: 'Reserving your card address' },
   { state: 'creating_project', label: 'Creating your private database' },
   { state: 'waiting_for_project', label: 'Starting your database (usually 1–2 minutes)' },
@@ -17,9 +19,14 @@ const STEPS: Array<{ state: ProvisioningState; label: string }> = [
   { state: 'seeding', label: 'Publishing your card' },
 ];
 
-function stepIndex(state: ProvisioningState): number {
-  if (state === 'active') return STEPS.length;
-  const index = STEPS.findIndex((step) => step.state === state);
+const SHARED_STEPS: Step[] = [
+  { state: 'pending', label: 'Reserving your card address' },
+  { state: 'seeding', label: 'Publishing your card' },
+];
+
+function stepIndex(steps: Step[], state: ProvisioningState): number {
+  if (state === 'active') return steps.length;
+  const index = steps.findIndex((step) => step.state === state);
   return index < 0 ? 0 : index;
 }
 
@@ -59,7 +66,8 @@ export function WorkspaceSetup({ initial }: { initial: ProvisioningStatus }) {
     };
   }, [status, pollFailures, halted, router]);
 
-  const current = stepIndex(status.state);
+  const steps = status.shared ? SHARED_STEPS : DEDICATED_STEPS;
+  const current = stepIndex(steps, status.state);
 
   return (
     <div className="space-y-5">
@@ -69,7 +77,7 @@ export function WorkspaceSetup({ initial }: { initial: ProvisioningStatus }) {
       </div>
 
       <ol className="space-y-3">
-        {STEPS.map((step, index) => {
+        {steps.map((step, index) => {
           const done = index < current;
           const active = index === current && !halted;
           const blocked = index === current && halted;

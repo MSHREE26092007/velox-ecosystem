@@ -14,7 +14,7 @@ import {
   QrCode,
 } from 'lucide-react';
 import { updateTapModeAction } from '@/app/dashboard/actions';
-import { computeDirectRedirectUrl, tapModeSchema } from '@/lib/validators/velox';
+import { buildVeloxCardUrl, computeDirectRedirectUrl, tapModeSchema } from '@/lib/validators/velox';
 import type { TapMode, VendorProfile } from '@/types/velox';
 
 interface TapModeSwitcherProps {
@@ -150,7 +150,7 @@ export function TapModeSwitcher({ profile, onModeUpdated }: TapModeSwitcherProps
           <span className="font-semibold text-zinc-400">Active Tap Destination: </span>
           <span className="break-all font-mono text-emerald-300">
             {activeMode === 'hub'
-              ? `https://veloxconnect.app/c/${profile.slug} (Full Hub)`
+              ? `${buildVeloxCardUrl(profile.slug)} (Full Hub)`
               : activeRedirectUrl || 'Pending configuration'}
           </span>
         </div>

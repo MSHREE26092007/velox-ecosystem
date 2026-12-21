@@ -1,0 +1,94 @@
+'use client';
+
+import { useMemo, useState } from 'react';
+import Link from 'next/link';
+import { CreditCard, Minus, Plus } from 'lucide-react';
+import { formatRupees, MAX_QUANTITY } from '@/lib/validators/shop';
+
+interface CatalogItem {
+  id: string;
+  name: string;
+  description: string | null;
+  price: number;
+  image_url: string | null;
+}
+
+/** Products with quantity pickers; Checkout carries the choice in the address (no cart storage needed). */
+export function ShopCatalog({ products, deliveryFee }: { products: CatalogItem[]; deliveryFee: number }) {
+  const [quantities, setQuantities] = useState<Record<string, number>>({});
+  const chosen = products.filter((product) => (quantities[product.id] ?? 0) > 0);
+  const subtotal = chosen.reduce((sum, product) => sum + product.price * quantities[product.id], 0);
+  const checkoutHref = useMemo(
+    () => `/shop/checkout?items=${chosen.map((product) => `${product.id}:${quantities[product.id]}`).join(',')}`,
+    [chosen, quantities]
+  );
+  const change = (id: string, delta: number) =>
+    setQuantities((current) => ({ ...current, [id]: Math.min(MAX_QUANTITY, Math.max(0, (current[id] ?? 0) + delta)) }));
+
+  return (
+    <div className="space-y-5">
+      <ul className="grid gap-4 sm:grid-cols-2">
+        {products.map((product) => {
+          const quantity = quantities[product.id] ?? 0;
+          return (
+            <li key={product.id} className="flex flex-col overflow-hidden rounded-3xl border border-zinc-800 bg-zinc-900/70">
+              {product.image_url ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={product.image_url} alt={product.name} className="aspect-[16/10] w-full object-cover" />
+              ) : (
+                <div className="flex aspect-[16/10] w-full items-center justify-center bg-gradient-to-br from-emerald-500/20 to-zinc-900">
+                  <CreditCard className="h-12 w-12 text-emerald-300" />
+                </div>
+              )}
+              <div className="flex flex-1 flex-col p-4">
+                <h2 className="text-base font-bold text-white">{product.name}</h2>
+                {product.description ? <p className="mt-1 whitespace-pre-line text-xs leading-relaxed text-zinc-400">{product.description}</p> : null}
+                <div className="mt-auto flex items-center justify-between gap-3 pt-4">
+                  <p className="text-lg font-semibold text-white">{formatRupees(product.price)}</p>
+                  <div className="flex items-center gap-1.5" role="group" aria-label={`Quantity of ${product.name}`}>
+                    <button
+                      type="button"
+                      onClick={() => change(product.id, -1)}
+                      disabled={!quantity}
+                      aria-label={`One less ${product.name}`}
+                      className="flex h-9 w-9 items-center justify-center rounded-xl border border-zinc-700 text-zinc-200 hover:bg-zinc-800 disabled:opacity-40"
+                    >
+                      <Minus className="h-4 w-4" />
+                    </button>
+                    <span className="w-8 text-center text-sm font-bold text-white" aria-live="polite">
+                      {quantity}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => change(product.id, 1)}
+                      aria-label={`One more ${product.name}`}
+                      className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500 text-zinc-950 hover:bg-emerald-400"
+                    >
+                      <Plus className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+
+      <div className="sticky bottom-4 rounded-3xl border border-zinc-700 bg-zinc-900/95 p-4 shadow-2xl backdrop-blur">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="text-sm">
+            <p className="font-semibold text-white">{chosen.length ? `Items: ${formatRupees(subtotal)}` : 'Choose your cards above'}</p>
+            <p className="text-xs text-zinc-400">{deliveryFee > 0 ? `Delivery: ${formatRupees(deliveryFee)}` : 'Free delivery'}</p>
+          </div>
+          {chosen.length ? (
+            <Link href={checkoutHref} className="rounded-xl bg-emerald-500 px-5 py-3 text-sm font-bold text-zinc-950 hover:bg-emerald-400">
+              Checkout
+            </Link>
+          ) : (
+            <span className="rounded-xl bg-zinc-800 px-5 py-3 text-sm font-bold text-zinc-500">Checkout</span>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

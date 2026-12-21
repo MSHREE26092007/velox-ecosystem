@@ -92,10 +92,10 @@ export function SupportSearch({ tenantId }: { tenantId?: string }) {
           />
         </div>
         <PrimaryButton type="submit" pending={pending}>
-          {tenantId ? 'Search this database' : 'Search all databases'}
+          {tenantId ? 'Search this workspace' : 'Search all workspaces'}
         </PrimaryButton>
       </form>
-      <p className="mt-2 text-[11px] text-zinc-500">Searches inside member databases are recorded in the support access log.</p>
+      <p className="mt-2 text-[11px] text-zinc-500">Searches inside member workspaces are recorded in the support access log.</p>
 
       {error ? (
         <div className="mt-3">
@@ -122,7 +122,7 @@ export function SupportSearch({ tenantId }: { tenantId?: string }) {
                 <span className="font-mono text-[11px] text-zinc-500">/c/{hit.tenant.slug}</span>
               </div>
               <div className="mt-2">
-                {hit.error ? <Notice tone="error">Could not search this database: {hit.error}</Notice> : null}
+                {hit.error ? <Notice tone="error">Could not search this workspace: {hit.error}</Notice> : null}
                 {hit.result ? <ResultList result={hit.result} /> : null}
               </div>
             </div>

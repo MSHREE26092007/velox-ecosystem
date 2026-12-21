@@ -14,11 +14,14 @@ import {
   type ManagementApiKey,
   type ManagementClient,
 } from '@/lib/platform/management-api';
-import { getTenantDb } from '@/lib/platform/tenant-db';
+import { getTenantDb, isSharedTenant } from '@/lib/platform/tenant-db';
 import { loadTenantMigrations } from '@/lib/platform/tenant-schema';
 import type { ProvisioningState, ProvisioningStatus } from '@/types/platform';
 
-// Creates each customer's own Supabase project, step by step:
+// Shared members (the default) need no project: their card profile is created in
+// the central project and they are active right away.
+//
+// Dedicated members get their own Supabase project, step by step:
 //   pending -> creating_project -> waiting_for_project -> applying_schema
 //           -> storing_keys -> seeding -> active
 // Every call does as much as it can within a short time budget and then
@@ -57,6 +60,7 @@ export function toProvisioningStatus(tenant: TenantWithSecret): ProvisioningStat
     error: tenant.provisioning_error,
     stalled: tenant.provisioning_attempts >= MAX_AUTOMATIC_ATTEMPTS,
     slug: tenant.slug,
+    shared: isSharedTenant(tenant),
   };
 }
 
@@ -79,6 +83,54 @@ function usableKey(key: ManagementApiKey | undefined): key is ManagementApiKey &
 }
 
 type StepResult = { waiting: boolean; patch: TenantPatch };
+
+/** Creates the member's card profile from what they typed at sign-up (safe to repeat). */
+async function seedCardProfile(tenant: TenantWithSecret): Promise<void> {
+  const { error } = await getTenantDb(tenant).from('profiles').upsert(
+    {
+      id: tenant.owner_user_id,
+      slug: tenant.slug,
+      full_name: tenant.full_name,
+      business_name: tenant.business_name,
+      job_title: tenant.job_title,
+      phone: tenant.phone,
+      whatsapp_number: tenant.phone,
+      email: tenant.owner_email,
+      card_uid: tenant.card_uid,
+    },
+    { onConflict: 'id', ignoreDuplicates: true }
+  );
+  if (error) throw new Error(`Could not prepare the card profile: ${error.message}`);
+}
+
+/** Shared members: create the card profile and go live, no Supabase project needed. */
+async function advanceSharedProvisioning(current: TenantWithSecret): Promise<TenantWithSecret> {
+  let tenant = await claimProvisioningLease(current.id, LEASE_SECONDS);
+  if (!tenant) return current;
+  try {
+    await seedCardProfile(tenant);
+    tenant = await updateTenantRecord(tenant.id, {
+      provisioning_state: 'active',
+      provisioning_error: null,
+      provisioning_attempts: 0,
+      schema_version: 'shared',
+      activated_at: new Date().toISOString(),
+    });
+  } catch (error) {
+    console.error(`[velox] setting up shared workspace ${tenant.id} failed:`, messageOf(error));
+    tenant = await updateTenantRecord(tenant.id, {
+      provisioning_error: messageOf(error),
+      provisioning_attempts: tenant.provisioning_attempts + 1,
+    });
+  } finally {
+    try {
+      tenant = await updateTenantRecord(tenant.id, { provisioning_lock_until: null });
+    } catch (error) {
+      console.error(`[velox] could not release provisioning lease for ${tenant.id}:`, messageOf(error));
+    }
+  }
+  return tenant;
+}
 
 async function applyMissingMigrations(api: ManagementClient, ref: string): Promise<string> {
   const migrations = await loadTenantMigrations();
@@ -200,22 +252,7 @@ async function runStep(tenant: TenantWithSecret, api: ManagementClient, env: Pro
     }
 
     case 'seeding': {
-      const db = getTenantDb(tenant);
-      const { error } = await db.from('profiles').upsert(
-        {
-          id: tenant.owner_user_id,
-          slug: tenant.slug,
-          full_name: tenant.full_name,
-          business_name: tenant.business_name,
-          job_title: tenant.job_title,
-          phone: tenant.phone,
-          whatsapp_number: tenant.phone,
-          email: tenant.owner_email,
-          card_uid: tenant.card_uid,
-        },
-        { onConflict: 'id', ignoreDuplicates: true }
-      );
-      if (error) throw new Error(`Could not prepare the card profile: ${error.message}`);
+      await seedCardProfile(tenant);
       return { waiting: false, patch: { provisioning_state: 'active', activated_at: new Date().toISOString() } };
     }
 
@@ -236,6 +273,7 @@ export async function advanceProvisioning(
   if (!current) throw new Error('Workspace not found.');
   if (isSettled(current)) return current;
   if (!options.force && current.provisioning_attempts >= MAX_AUTOMATIC_ATTEMPTS) return current;
+  if (isSharedTenant(current)) return advanceSharedProvisioning(current);
 
   const env = await loadProvisioningEnv();
   if (!env) {
@@ -282,6 +320,14 @@ export async function retryFailedProvisioning(tenantId: string, mode: 'recheck' 
   if (!tenant) throw new Error('Customer not found.');
   if (tenant.provisioning_state === 'active') return tenant;
 
+  if (isSharedTenant(tenant)) {
+    // No project to re-check or replace: just run the one setup step again.
+    if (tenant.provisioning_state === 'failed') {
+      await updateTenantRecord(tenant.id, { provisioning_state: 'pending', provisioning_error: null, provisioning_attempts: 0 });
+    }
+    return advanceProvisioning(tenant.id, { force: true });
+  }
+
   if (mode === 'new_project') {
     const suffix = Math.floor(Date.now() / 1000) % 100000;
     await updateTenantRecord(tenant.id, {
@@ -308,6 +354,10 @@ export async function retryFailedProvisioning(tenantId: string, mode: 'recheck' 
 
 /** Applies any new files in supabase/tenant-migrations to an active customer database. */
 export async function applySchemaUpdates(tenantId: string): Promise<TenantWithSecret> {
+  const current = await getTenantById(tenantId);
+  if (!current) throw new Error('Customer not found.');
+  // Shared members' tables are updated with the central project's migrations.
+  if (isSharedTenant(current)) return current;
   const env = await loadProvisioningEnv();
   if (!env) {
     throw new Error('Connect Supabase on the /setup page (or set SUPABASE_ACCESS_TOKEN) and set SUPABASE_ORG_SLUG to manage customer databases.');

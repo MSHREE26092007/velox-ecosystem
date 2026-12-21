@@ -75,7 +75,7 @@ export async function ownerSetSuspendedAction(tenantId: string, suspended: boole
   });
 }
 
-/** Searches inside one customer's own database (recorded in the support log). */
+/** Searches one member's data (recorded in the support log). */
 export async function ownerTenantSearchAction(tenantId: string, query: string): Promise<ActionResult<SupportSearchResult>> {
   return runAction('ownerTenantSearch', async () => {
     const admin = await actionPlatformAdmin();

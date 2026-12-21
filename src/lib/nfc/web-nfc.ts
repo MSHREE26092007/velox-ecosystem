@@ -117,6 +117,15 @@ export async function writeAndVerifyNtag213Url(
     );
   }
 
+  // A card written with a localhost link would open nothing on visitors' phones. This only happens when
+  // the site address setting is missing from the hosting settings, so refuse instead of writing it.
+  const isLocal = (host: string) => host === 'localhost' || host.startsWith('127.') || host === '[::1]';
+  if (isLocal(new URL(url).hostname) && !isLocal(window.location.hostname)) {
+    throw new Error(
+      'This card would get a localhost link that only works on a developer computer. Set NEXT_PUBLIC_SITE_URL in the hosting settings, redeploy, then write the card.'
+    );
+  }
+
   if (!isWebNfcSupported() || !window.NDEFReader) {
     throw new Error('Web NFC (NDEFReader) is unavailable on this browser.');
   }

@@ -3,7 +3,7 @@ import { CheckCircle2, ExternalLink } from 'lucide-react';
 import { ConnectSupabaseForm } from '@/components/setup/ConnectSupabaseForm';
 import { AuthShell, PlatformSetupNotice } from '@/components/ui/AuthShell';
 import { formatDateTime } from '@/lib/format';
-import { getControlPlaneEnv, missingPlatformSettings } from '@/lib/platform/env';
+import { getControlPlaneEnv, getTenantDatabaseMode, missingPlatformSettings } from '@/lib/platform/env';
 import { getSupabaseConnection } from '@/lib/platform/platform-settings';
 
 export const dynamic = 'force-dynamic';
@@ -11,17 +11,33 @@ export const metadata = { title: 'Connect Supabase | Velox Connect', robots: { i
 
 const TOKENS_PAGE = 'https://supabase.com/dashboard/account/tokens';
 
-// One-time platform setup: the owner pastes the Supabase access token that creates each
-// member's private database. Anyone may submit, but only a token from the Velox Supabase
+// One-time platform setup for dedicated mode (TENANT_DATABASE_MODE=dedicated): the owner
+// pastes the Supabase access token that creates each member's private database. Anyone may submit, but only a token from the Velox Supabase
 // organization is accepted, so only the owner (or their team in Supabase) can set it.
 export default async function SetupPage() {
   if (!getControlPlaneEnv()) return <PlatformSetupNotice missing={missingPlatformSettings()} />;
-  const connection = await getSupabaseConnection();
   const footer = (
     <Link href="/" className="font-semibold text-emerald-400 hover:text-emerald-300">
       Back to Velox Connect
     </Link>
   );
+
+  if (getTenantDatabaseMode() === 'shared') {
+    return (
+      <AuthShell
+        title="No setup needed"
+        subtitle="New members are stored in the main Velox database, kept apart by member, so no Supabase access token is needed."
+        footer={footer}
+      >
+        <p className="flex items-center gap-2 text-sm text-emerald-300">
+          <CheckCircle2 className="h-5 w-5" />
+          Members can sign up and get their card right away.
+        </p>
+      </AuthShell>
+    );
+  }
+
+  const connection = await getSupabaseConnection();
 
   if (connection.source === 'hosting') {
     return (

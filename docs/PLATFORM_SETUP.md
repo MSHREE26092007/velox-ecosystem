@@ -1,74 +1,77 @@
 # Velox Connect platform setup
 
-Velox Connect gives every member (customer) their own private Supabase database. This guide sets up the
-central project, connects the app to Supabase so it can create member databases, and makes you the owner
-who can support members.
+Velox Connect keeps every member's (customer's) data in one central Supabase project, kept apart by member. This
+guide sets up that project, deploys the site, makes you the owner who supports members, and switches on the card
+shop and pre-written cards.
 
 ## How it fits together
 
 | Piece | Where it lives | What it holds |
 | --- | --- | --- |
-| NFC card (NTAG213/215) | The physical card | Only a short link: `https://veloxconnect.app/c/<card-address>` |
-| Control plane | One central Supabase project | Accounts (sign-in), the member registry, the founder directory, owner admins, the support access log |
-| Member database | One Supabase project **per member**, created automatically at sign-up | That member's card profile, products and photos, leads and received brochures, saved contacts, wallets and payments |
+| NFC card (NTAG213/215/216) | The physical card | Only a short link: `<your site>/c/<card-address>` on cards members write themselves, or `<your site>/t/<CODE>` on cards you write before selling them |
+| Central project | One Supabase project | Accounts (sign-in), the member registry, every member's card profile, products and photos, leads and received brochures, saved contacts and wallets (each record marked with its member), card codes, card view counts, the shop and its orders, owner admins and the support access log |
 
-- Member databases are locked down: browsers never receive a key that can read them. The Velox server talks to
-  each one with that project's secret key, which is stored **encrypted** (AES-256-GCM) in the control plane.
-- Files (photos, catalog PDFs, brochures people send) go straight from the browser into the member's own
-  storage using one-time upload links issued by the server.
-- Members can download everything in their database from **Dashboard → Card → Your data**.
+- Member data is locked down: browsers never receive a key that can read it. Only the Velox server reads it, with
+  the project's secret key, and every query it makes is limited to one member.
+- Files (photos, catalog PDFs, brochures people send) go straight from the browser into the member's own folder in
+  storage, using one-time upload links issued by the server.
+- Members can download everything in their workspace from **Dashboard → Card → Your data**.
+
+Velox can instead give each member a Supabase project of their own. That costs more and needs more setup; see
+[Separate member databases](#separate-member-databases-optional) at the end.
 
 ## What it costs
 
-Supabase bills per project, so the cost grows with the number of members:
+- **Supabase Free plan:** enough to try everything with real sign-ups. Free projects are paused after one week
+  without activity and have no daily backups, so move to **Pro** (from $25 per month, with daily backups kept for
+  7 days) before customers depend on the site.
+- **Vercel Hobby plan:** meant for personal, non-commercial projects. Move to **Pro** before you sell from the site;
+  see Vercel's [fair use guidelines](https://vercel.com/docs/limits/fair-use-guidelines).
 
-- **Free plan:** at most 2 active projects, and free projects pause after a week without activity. That is enough
-  to try the control plane plus one member, not to run the service.
-- **Pro plan:** $25 per month per organization, which includes $10 of compute credit. Each project runs on its own
-  compute; the smallest size (Micro) is about $10 per month. The control plane plus *N* member projects costs
-  roughly **$25 + $10 × N per month** before usage-based extras (for example, 100 members ≈ $1,025/month).
+Check the current numbers: [Supabase pricing](https://supabase.com/pricing), [Vercel pricing](https://vercel.com/pricing).
 
-Check the current numbers before you set prices for your members:
-[Supabase pricing](https://supabase.com/pricing),
-[billing on Supabase](https://supabase.com/docs/guides/platform/billing-on-supabase),
-[compute costs](https://supabase.com/docs/guides/platform/manage-your-usage/compute).
-If you expect hundreds of members, ask Supabase about any limit on projects per organization.
+## 1. Create the central project
 
-## 1. Create the control-plane project
+1. Create one Supabase project for Velox, for example `velox-connect`, in **South Asia (Mumbai)**.
+2. Open **SQL Editor** and run every file in `supabase/migrations/`, in name order (or run `supabase db push` with
+   the Supabase CLI linked to this project):
 
-1. Create a Supabase organization on the Pro plan (needed for more than two projects). All member projects are
-   created in this organization.
-2. Create one project for Velox itself, for example `velox-control-plane`, in **South Asia (Mumbai)**.
-3. Open **SQL Editor**, paste all of `supabase/migrations/20261220000000_control_plane.sql` and press **Run**
-   (or run `supabase db push` with the Supabase CLI linked to this project). If the editor warns about destructive
-   operations, that is the `drop policy if exists` and `drop trigger if exists` lines, which only replace this
-   script's own policies and triggers; confirm. It is safe to run again.
-   The file opens with 21 lines of comments. If the editor answers "Success. No rows returned" but the check below
-   says `false`, only part of the file ran (often only the comments were copied) or it ran in another project; copy
-   it again with GitHub's **Copy raw file** button.
+   | File | Adds |
+   | --- | --- |
+   | `20261220000000_control_plane.sql` | Member registry, founder directory, owner admins, support access log |
+   | `20261221000000_platform_settings.sql` | Encrypted settings, used only with separate member databases |
+   | `20261221100000_shared_member_data.sql` | Members' card profiles, products, leads, contacts and wallets, and their file storage |
+   | `20261221110000_card_view_stats.sql` | Daily card view counts |
+   | `20261221120000_card_codes.sql` | Pre-written card codes |
+   | `20261221130000_card_shop.sql` | Shop settings, products and orders |
+
+   Paste a whole file, press **Run** and wait for "Success" before the next one. Every file is safe to run again.
+   If the editor warns about destructive operations, that is the `drop policy if exists` and `drop trigger if
+   exists` lines, which only replace the file's own policies and triggers; confirm. If the editor answers
+   "Success. No rows returned" but the check below says `false`, only part of a file ran (often only the comments
+   were copied) or it ran in another project; copy it again with GitHub's **Copy raw file** button.
    Then run this check in a new query. Every column should say `true`:
 
    ```sql
    -- Velox central project check: every column should say true.
    select
-     (select count(*) = 4 from pg_tables
+     (select count(*) = 15 from pg_tables
         where schemaname = 'public'
-          and tablename in ('tenants', 'platform_admins', 'directory_listings', 'support_access_log')) as tables_created,
-     coalesce((select bool_and(rowsecurity) from pg_tables
-        where schemaname = 'public'
-          and tablename in ('tenants', 'platform_admins', 'directory_listings', 'support_access_log')), false) as row_security_on,
+          and tablename in ('tenants', 'platform_admins', 'directory_listings', 'support_access_log',
+                            'profiles', 'products', 'connections', 'saved_contacts', 'wallets', 'wallet_transactions',
+                            'card_view_stats', 'card_codes', 'shop_settings', 'shop_products', 'shop_orders')) as tables_created,
+     coalesce((select bool_and(rowsecurity) from pg_tables where schemaname = 'public'), false) as row_security_on,
      coalesce(not has_table_privilege('anon', to_regclass('public.tenants'), 'select'), false) as member_list_private,
-     coalesce(not has_table_privilege('anon', to_regclass('public.directory_listings'), 'select'), false) as directory_table_private,
+     coalesce(not has_table_privilege('anon', to_regclass('public.connections'), 'select'), false) as leads_private,
+     coalesce(not has_table_privilege('anon', to_regclass('public.shop_orders'), 'select'), false) as orders_private,
      coalesce(not has_function_privilege('anon', to_regprocedure('public.search_tenants(text, integer)'), 'execute'), false) as member_search_private,
      coalesce(has_function_privilege('anon', to_regprocedure('public.search_directory(text, integer)'), 'execute'), false) as directory_search_public;
    ```
-   Then run `supabase/migrations/20261221000000_platform_settings.sql` the same way. It adds the table that keeps
-   the access token when you paste it on the site (see "The easy way" in step 2). It is safe to run again.
-4. **Authentication → URL Configuration:**
-   - Site URL: your site, for example `https://veloxconnect.app`
-   - Redirect URLs: add `https://veloxconnect.app/auth/callback` (and `http://localhost:3000/auth/callback` for
+3. **Authentication → URL Configuration:**
+   - Site URL: your site, for example `https://velox-connect.vercel.app` (or your own domain)
+   - Redirect URLs: add `<your site>/auth/callback` (and `http://localhost:3000/auth/callback` for
      local development)
-5. **Authentication → Providers → Email:** keep **Confirm email** on, and set the minimum password length to 8
+4. **Authentication → Providers → Email:** keep **Confirm email** on, and set the minimum password length to 8
    (the app asks for 8). New members confirm their email, come back through `/auth/callback`, and continue to
    `/onboarding`.
    If members often open the email on a different device, change the email templates so the link works in any
@@ -76,12 +79,12 @@ If you expect hundreds of members, ask Supabase about any limit on projects per 
    - **Confirm signup:** `{{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&type=email&next=/onboarding`
    - **Reset password:** `{{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&type=recovery&next=/reset-password`
 
-   Supabase lets you edit these templates only on a paid plan or with your own email sender (step 6).
-6. **Authentication → Emails → SMTP Settings:** before members sign up, connect an email sending service (for
+   Supabase lets you edit these templates only on a paid plan or with your own email sender (step 5).
+5. **Authentication → Emails → SMTP Settings:** before members sign up, connect an email sending service (for
    example Resend, Amazon SES or Postmark). Supabase's built-in sender only delivers to members of your
    organization's team, about 2 emails an hour, so other people never receive their confirmation email.
    These services send from a domain you own, so you need one for this step.
-7. **Authentication → Sign In / Providers → Google** (optional): lets members sign up with their Google account.
+6. **Authentication → Sign In / Providers → Google** (optional): lets members sign up with their Google account.
    Google has already confirmed the address, so these members get no confirmation email, and you need neither an
    email sending service nor a domain for them.
    1. In the [Google Auth Platform console](https://console.cloud.google.com/auth/overview), create or pick a
@@ -92,7 +95,7 @@ If you expect hundreds of members, ask Supabase about any limit on projects per 
    3. Under **Clients**, create an OAuth client ID of type **Web application**:
       - Authorized JavaScript origins: your site, for example `https://velox-connect.vercel.app`
       - Authorized redirect URIs: the **Callback URL** shown on Supabase's Google provider page
-        (`https://<control-plane-ref>.supabase.co/auth/v1/callback`)
+        (`https://<project-ref>.supabase.co/auth/v1/callback`)
    4. Paste the client ID and client secret into Supabase's Google provider page, switch it on and save.
 
    **Continue with Google** then appears on the sign-in and sign-up pages within 5 minutes, without a redeploy.
@@ -103,14 +106,159 @@ Copy `.env.local.example` to `.env.local` (or add the same names in your hosting
 
 | Setting | Where to find it |
 | --- | --- |
-| `NEXT_PUBLIC_SUPABASE_URL` | Control-plane project → **Project Settings → Data API** → Project URL |
+| `NEXT_PUBLIC_SUPABASE_URL` | Central project → **Project Settings → Data API** → Project URL |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | **Project Settings → API Keys** → publishable key (or the legacy `anon` key) |
 | `SUPABASE_SERVICE_ROLE_KEY` | **Project Settings → API Keys** → secret key (or the legacy `service_role` key) |
+| `NEXT_PUBLIC_SITE_URL` | Your public site address, for example `https://velox-connect.vercel.app`. Used in email links and card links |
+| `NEXT_PUBLIC_CARD_BASE_URL` | Optional. A different address for card links (see "Card links and your domain") |
+
+Keep `SUPABASE_SERVICE_ROLE_KEY` private: it must never start with `NEXT_PUBLIC_` and must never be committed. It can
+read every member's data, so treat it like a password.
+
+Until every setting is present, the site shows a "Platform setup needed" notice listing what is missing (names
+only, never values). The site's `/setup` page then says **No setup needed**.
+
+## 3. Deploy
+
+Deploy the Next.js app as usual (for example on Vercel) with the settings above.
+
+On Vercel, set the function region to **Mumbai (bom1)** under **Settings → Functions**, so the server sits next to
+the Supabase project instead of in the default US region. Changes to settings and environment variables apply
+to the next deployment: after adding one, open **Deployments**, choose **⋯** on the latest one and **Redeploy**.
+
+### Card links and your domain
+
+NFC cards, QR codes and saved contacts point to `<your site>/c/<card-address>`. The site address comes from
+`NEXT_PUBLIC_CARD_BASE_URL` if you set it, else `NEXT_PUBLIC_SITE_URL` (see `src/lib/validators/velox.ts`).
+Both are read when the site is built, so redeploy after changing them.
+
+A written card keeps its link for life, so choose the address before you write cards in bulk:
+
+- `https://velox-connect.vercel.app` works today, but only while this Vercel project exists.
+- Your own domain is safer for cards you sell. Buy it, add it in Vercel under **Settings → Domains**, set
+  `NEXT_PUBLIC_CARD_BASE_URL` (and `NEXT_PUBLIC_SITE_URL`, Supabase's Site URL and Redirect URLs, section 1,
+  step 3) to it, then redeploy. Cards already written with the Vercel address keep working.
+
+Card addresses can be up to 18 characters. An NTAG213 chip holds 144 bytes, so the full link (up to 120
+bytes here) fits with room to spare; NTAG215 and NTAG216 chips hold more.
+
+## 4. Make yourself the owner
+
+1. Sign up on your site with your own email. Until an email sender is connected (step 5 of section 1), use the
+   email address of your Supabase account so the confirmation email arrives, or use **Continue with Google** if
+   you switched it on (step 6). You don't need a card of your own to run the console.
+2. In the SQL editor, run (with your email):
+
+   ```sql
+   insert into public.platform_admins (user_id)
+   select id from auth.users where email = 'you@yourcompany.com';
+   ```
+
+3. Open `/owner` (or **Owner console** on your dashboard, or **Go to the owner console** on the setup page).
+
+The owner console lets you:
+
+- find any member by name, business, email, phone, card address or chip UID;
+- see each member's workspace: status and how many leads, products, wallets and contacts it holds;
+- search **inside every member's workspace at once** (for example, "who received a lead from this phone
+  number?"), or inside one member's workspace;
+- retry a member's setup, and suspend or reactivate a member's card;
+- create and write **pre-written cards** (section 6);
+- run the **card shop**: products, UPI details and orders (section 7).
+
+Every owner action on a member is written to `support_access_log` before it runs: searches inside member
+workspaces, setup retries, suspend and reactivate, and switching or unlinking a member's Velox card. The log keeps
+who did it, when, and what was searched; the console lists it with each member's name.
+
+## 5. What happens when a member signs up
+
+1. They create an account (email and password, or Google) and choose their card address (up to 18 characters).
+2. Their workspace is ready at once: the app creates their card profile in the central project.
+3. If they tapped a new pre-written card before signing up, the dashboard offers to link it with one tap.
+
+Setup is safe to retry. If it fails, the app tries again by itself; after six failed attempts in a row the member
+sees **Try again**, and the owner console shows the error and a **Try setup again** button.
+
+## 6. Pre-written cards
+
+Sell cards that work out of the box: you write them, the buyer only taps and links.
+
+1. **Owner console → Pre-written cards → New batch:** give the batch a name and say how many cards (up to 500 at a
+   time). Each card gets an 8-character code such as `ABCD-2345` and its own link, `<your site>/t/ABCD2345`. Set your
+   card address first (see "Card links and your domain"): written cards keep their link for life.
+2. **Write the cards.** Open the batch on an Android phone in Chrome (over https), press **Start writing** and hold
+   blank cards to the back of the phone one after another: each card is written, read back to check it, and
+   marked as written. On other phones, download the batch's **CSV** and write each `link` with an NFC writing app.
+3. **Print each code** on the card or its sleeve, so buyers can also type it in.
+4. **The buyer taps the card.** A new card opens the activation page: they create an account or sign in, and link
+   the card to their card page with one tap. They can also type the code under **Dashboard → My Velox cards**.
+   After that, a tap opens their card page. A member can link up to 25 cards.
+
+A member who loses a card switches it off under **My Velox cards**. From the batch page you can switch any card off
+or on, or unlink it from its member so it can be linked again.
+
+## 7. Card shop
+
+The shop sells your cards at `/shop`. Buyers pay you directly by UPI: no payment gateway, and no money passes
+through Velox.
+
+1. **Owner console → Card shop & orders → Products:** add each product with its price in rupees, a description
+   and a photo.
+2. **Payments & delivery:** enter your UPI ID, the payee name buyers see in their UPI app, the delivery fee per
+   order and a short delivery note. Tick **Shop is open for orders** and save. The shop opens only with a UPI ID
+   and a payee name.
+3. A buyer chooses cards, signs in, enters a delivery address in India and places the order (numbers start at
+   `VC-1001`). They pay the total to your UPI ID by scanning the QR code or with the button on their phone, then
+   enter the 12-digit UPI reference number (UTR). Each reference number can be used for one order only.
+4. Check the reference in your bank or UPI app, then press **Mark paid**, **Mark shipped** (with the courier and
+   tracking number) and **Mark delivered**. The buyer sees each step on their order page. **Payment not found**
+   sends an order back to waiting for payment. Make refunds from your UPI app.
+
+## 8. Card view counts
+
+**Dashboard → Card activity** shows each member how often their card page was opened: today, the last 7 and 30
+days, a chart of the last 14 days, and how many views came from NFC taps and QR scans. Only daily totals are
+stored, nothing about the visitor. Link previews (WhatsApp and others), search engines, browser prefetches and the
+member's own visits are not counted.
+
+Cards written from **Encode card** carry `?src=nfc` in their link, pre-written cards add it when they open the card
+page, and the dashboard's QR code carries `?src=qr`. Cards written before this was added count as shared-link views.
+
+## 9. Policy pages
+
+Payment providers, app stores and Google's sign-in screen ask for public privacy, terms, refund, shipping and
+contact pages. Add each page under `src/app/<name>/page.tsx`, then set its flag to `true` in
+`src/lib/site/policies.ts`. The site then links it from the home page footer, the sign-in and sign-up pages, and
+the sitemap. Until then, nothing links to it.
+
+## 10. Changing the database later
+
+1. Add a new file to `supabase/migrations/`, named so it sorts after the others, for example
+   `20270115000000_meeting_notes.sql`. Write it so it can run twice (`create table if not exists`,
+   `add column if not exists`, `create or replace function`), and revoke browser access to new tables and functions
+   as the existing files do.
+2. Run it in the SQL editor (or `supabase db push`) before you deploy code that uses it.
+
+## Separate member databases (optional)
+
+Set `TENANT_DATABASE_MODE=dedicated` to give each new member a Supabase project of their own instead. Members who
+joined before keep their data where it is: each member's record says where it lives.
+
+Supabase bills per project, so the cost grows with the number of members: the Pro plan ($25 per month per
+organization, with $10 of compute credit) plus about $10 per month for each member's smallest (Micro) compute, or
+roughly **$25 + $10 × N per month**. The Free plan allows only two active projects. See
+[billing on Supabase](https://supabase.com/docs/guides/platform/billing-on-supabase) and
+[compute costs](https://supabase.com/docs/guides/platform/manage-your-usage/compute). Create the central project
+in an organization on the Pro plan; member projects are created in the same organization.
+
+This mode needs these settings as well:
+
+| Setting | Where to find it |
+| --- | --- |
 | `SUPABASE_ACCESS_TOKEN` | [Account → Access Tokens](https://supabase.com/dashboard/account/tokens) → **Create legacy token** (see below). Or skip it here and paste it on the site's `/setup` page after deploying (see "The easy way" below) |
 | `SUPABASE_ORG_SLUG` | The part after `/org/` in your organization's dashboard address |
 | `TENANT_SECRETS_KEY` | Generate it: `openssl rand -base64 32` |
 | `TENANT_DEFAULT_REGION` | Optional. Region for member databases, default `ap-south-1` (Mumbai) |
-| `NEXT_PUBLIC_SITE_URL` | Optional. Your public site address, used in email links |
 
 Tokens created in the Supabase Dashboard are scoped by default, and a token's permissions are fixed when you create
 it. The token for `SUPABASE_ACCESS_TOKEN` creates a new project for every member, so it must reach projects that do
@@ -154,63 +302,9 @@ the secret key of each member project in Supabase, set a new `TENANT_SECRETS_KEY
 `provisioning_state = 'storing_keys'` in the `tenants` table and press **Continue setup** in the owner console;
 the app fetches and re-encrypts the keys.
 
-Until every setting is present, the site shows a "Platform setup needed" notice listing what is missing (names
-only, never values).
+### What happens when a member signs up in this mode
 
-## 3. Deploy
-
-Deploy the Next.js app as usual (for example on Vercel) with the settings above. The SQL files in
-`supabase/tenant-migrations/` are read at runtime when a member database is created, and the build includes them
-automatically (`next.config.ts`).
-
-On Vercel, set the function region to **Mumbai (bom1)** under **Settings → Functions**, so the server sits next to
-the Supabase projects instead of in the default US region. Changes to settings and environment variables apply
-to the next deployment: after adding one, open **Deployments**, choose **⋯** on the latest one and **Redeploy**.
-
-### Card links and your domain
-
-NFC cards are written with `https://veloxconnect.app/c/<card-address>` (`VELOX_CARD_BASE_URL` in
-`src/lib/validators/velox.ts`). Before you encode real cards, make sure that domain is yours and add it to the
-Vercel project under **Settings → Domains**, so taps reach this site. Then set `NEXT_PUBLIC_SITE_URL`, Supabase's
-Site URL and its Redirect URLs (section 1, step 4) to the same domain. Cards written while the domain isn't
-connected open nothing, and if someone else owns the domain, taps go to their site.
-
-To use another domain, change `VELOX_CARD_BASE_URL` before any cards are written. The link must fit the
-45-byte budget of an NTAG213 chip, so a shorter domain leaves room for longer card addresses: with
-`https://veloxconnect.app/c/` (27 bytes), card addresses can be up to 18 characters.
-
-## 4. Make yourself the owner
-
-1. Sign up on your site with your own email. Until an email sender is connected (step 6 of section 1), use the
-   email address of your Supabase account so the confirmation email arrives, or use **Continue with Google** if
-   you switched it on (step 7). You don't need a card of your own to run the console: on the free Supabase plan,
-   skip **Create my private workspace** so the one free member database stays for a customer.
-2. In the control-plane SQL editor, run (with your email):
-
-   ```sql
-   insert into public.platform_admins (user_id)
-   select id from auth.users where email = 'you@yourcompany.com';
-   ```
-
-3. Open `/owner` (or **Owner console** on your dashboard, or **Go to the owner console** on the setup page).
-
-The owner console lets you:
-
-- find any member by name, business, email, phone, card address, chip UID or project ref;
-- see each member's database: Supabase project link, status, schema version and how many leads, products,
-  wallets and contacts it holds;
-- search **inside every member database at once** (for example, "who received a lead from this phone number?"),
-  or inside one member's database;
-- continue or retry a member's setup, start over with a new project, apply schema updates;
-- suspend and reactivate a member's card.
-
-Every owner action on a member is written to `support_access_log` before it runs: searches inside member
-databases, setup retries, starting over, schema updates, suspend and reactivate. The log keeps who did it, when,
-and what was searched; the console lists it with each member's name.
-
-## 5. What happens when a member signs up
-
-1. They create an account and choose their card address (up to 18 characters so the link fits on an NTAG213).
+1. They create an account and choose their card address.
 2. The app creates their Supabase project through the Management API, waits for it to start (usually one to
    three minutes), applies `supabase/tenant-migrations/*.sql`, stores the project's keys (secret key encrypted),
    and creates their card profile.
@@ -220,7 +314,7 @@ Setup is safe to retry. If Supabase times out after creating the project, the ne
 name instead of creating a second one. After six failed attempts in a row, automatic retries stop and the
 member sees **Try again**; the owner console shows the error and the same controls.
 
-## 6. Changing the member database later
+### Changing member databases in this mode
 
 Member databases are created from `supabase/tenant-migrations/`. To change them:
 
@@ -231,13 +325,18 @@ Member databases are created from `supabase/tenant-migrations/`. To change them:
 
 ## Limits to know about
 
-- **Payments** are a closed-loop wallet: you issue prepaid NFC wallet cards, top them up and charge them at the
-  POS screen. No money moves through a bank or payment gateway; the UPI button on a card only opens the
+- **Wallet payments** are a closed loop: members issue prepaid NFC wallet cards, top them up and charge them at
+  the POS screen. No money moves through a bank or payment gateway; the UPI button on a card only opens the
   visitor's UPI app with the member's UPI ID.
-- **Applying schema updates** is per member from the owner console; there is no "update everyone" button yet.
+- **Shop payments** go by UPI straight to your UPI ID. You confirm each one by hand from its reference number;
+  nothing is checked or refunded automatically.
+- **Web NFC** (writing cards from the browser) works only in Chrome on Android, over https. iPhones and other
+  browsers can read the cards, and can write them with an NFC writing app.
+- **With separate member databases,** schema updates are applied per member from the owner console; there is no
+  "update everyone" button yet.
 - **Dates** are shown in India Standard Time everywhere (`APP_TIME_ZONE` in `src/lib/format.ts`), so pages
   render the same on the server and on members' phones.
 - **Spam protection** on public card forms is a hidden trap field plus a per-server limit of 30 submissions per
   10 minutes per card and IP address. For heavy traffic, add rate limiting at your hosting edge as well.
 - **Emails** from Supabase's built-in sender are limited to about 2 an hour for the whole project, and every
-  sign-up attempt counts, including tests. Connect your own sender (section 1, step 6) before launch.
+  sign-up attempt counts, including tests. Connect your own sender (section 1, step 5) before launch.

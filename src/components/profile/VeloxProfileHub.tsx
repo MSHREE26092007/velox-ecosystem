@@ -39,6 +39,7 @@ import { uploadToSignedTarget } from '@/lib/uploads/signed-upload';
 import {
   ALLOWED_CATALOG_MIME_TYPES,
   buildUpiUri,
+  buildVeloxCardUrl,
   connectionDropSchema,
   extractSocialHandle,
   normalizePhoneForWhatsApp,
@@ -167,7 +168,7 @@ export function VeloxProfileHub({ profile }: VeloxProfileHubProps) {
       profile.email ? `EMAIL:${profile.email}` : '',
       profile.website_url ? `URL:${profile.website_url}` : '',
       profile.location ? `ADR;TYPE=WORK:;;${profile.location};;;;` : '',
-      `NOTE:Velox Connect Profile - https://veloxconnect.app/c/${profile.slug}`,
+      `NOTE:Velox Connect Profile - ${buildVeloxCardUrl(profile.slug)}`,
       'END:VCARD',
     ]
       .filter(Boolean)

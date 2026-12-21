@@ -23,10 +23,12 @@ import {
   writeAndVerifyNtag213Url,
 } from '@/lib/nfc/web-nfc';
 import {
-  buildVeloxCardUrl,
+  buildNfcCardUrl,
+  buildQrCardUrl,
   getUtf8ByteLength,
   NTAG213_MAX_URL_BYTES,
   ntag213SlugSchema,
+  VELOX_CARD_BASE_URL,
 } from '@/lib/validators/velox';
 import { QrCodePanel } from '@/components/ui/QrCodePanel';
 
@@ -101,7 +103,9 @@ export function CardEncoder({ initialCards, isAdmin, offline }: CardEncoderProps
   };
 
   const normalizedSlug = slugInput.trim().toLowerCase();
-  const targetUrl = buildVeloxCardUrl(normalizedSlug);
+  // The chip gets the link marked as an NFC tap; the printed QR code gets the one marked as a scan.
+  const targetUrl = buildNfcCardUrl(normalizedSlug);
+  const qrUrl = buildQrCardUrl(normalizedSlug);
   const urlByteLength = getUtf8ByteLength(targetUrl);
   const slugValidation = ntag213SlugSchema.safeParse(normalizedSlug);
   const byteRatio = Math.min(100, Math.round((urlByteLength / NTAG213_MAX_URL_BYTES) * 100));
@@ -208,7 +212,7 @@ export function CardEncoder({ initialCards, isAdmin, offline }: CardEncoderProps
               Web NFC Encoder & Reverse QR Studio
             </h1>
             <p className="mt-1 text-sm text-zinc-400">
-              Write 45-byte compact URLs, read back hardware <code className="text-emerald-300">card_uid</code>, and export print-ready QR codes.
+              Write compact card links, read back hardware <code className="text-emerald-300">card_uid</code>, and export print-ready QR codes.
             </p>
           </div>
 
@@ -225,7 +229,7 @@ export function CardEncoder({ initialCards, isAdmin, offline }: CardEncoderProps
 
         {offline && (
           <div className="mb-6 rounded-2xl border border-cyan-500/40 bg-cyan-500/10 p-4 text-xs text-cyan-200">
-            <strong className="text-cyan-300">Offline / Setup Mode:</strong> The Velox platform is not configured yet (see <code className="text-white">docs/PLATFORM_SETUP.md</code>). You can still validate the 45-byte NTAG213 slug budget and export 1200px PNG / SVG backup QR codes; configure the platform to link cards to members.
+            <strong className="text-cyan-300">Offline / Setup Mode:</strong> The Velox platform is not configured yet (see <code className="text-white">docs/PLATFORM_SETUP.md</code>). You can still check that the card address fits an NTAG213 chip and export 1200px PNG / SVG backup QR codes; configure the platform to link cards to members.
           </div>
         )}
 
@@ -237,7 +241,7 @@ export function CardEncoder({ initialCards, isAdmin, offline }: CardEncoderProps
                 Web NFC (NDEFReader) is not supported on this browser
               </p>
               <p className="mt-1 text-xs text-amber-200/80">
-                Open this page over HTTPS on <strong>Android Chrome</strong> or <strong>Samsung Internet</strong> (e.g., Samsung Galaxy A35 5G) to write physical NTAG213/NTAG215 chips. You can still validate the 45-byte slug budget and export backup SVG/PNG QR codes here.
+                Open this page over HTTPS on <strong>Android Chrome</strong> or <strong>Samsung Internet</strong> (e.g., Samsung Galaxy A35 5G) to write physical NTAG213/NTAG215 chips. You can still check the card address and export backup SVG/PNG QR codes here.
               </p>
             </div>
           </div>
@@ -281,7 +285,7 @@ export function CardEncoder({ initialCards, isAdmin, offline }: CardEncoderProps
 
               <div className="mt-2 flex flex-col overflow-hidden rounded-xl border border-zinc-700 bg-zinc-950 focus-within:border-emerald-500 sm:flex-row sm:items-center">
                 <span className="shrink-0 border-b border-zinc-800 bg-zinc-900/90 px-3 py-2 font-mono text-xs text-zinc-400 sm:border-b-0 sm:border-r sm:py-3">
-                  https://veloxconnect.app/c/
+                  {VELOX_CARD_BASE_URL}
                 </span>
                 <input
                   type="text"
@@ -412,20 +416,20 @@ export function CardEncoder({ initialCards, isAdmin, offline }: CardEncoderProps
               </span>
               <h2 className="mt-1 text-lg font-bold text-white">Print-Ready Vector &amp; PNG</h2>
               <p className="mt-1 text-xs text-zinc-400">
-                High error-correction (Level H) QR code matching the exact 45-byte NTAG213 link for non-NFC or fallback scans.
+                High error-correction (Level H) QR code with the same card link, for phones without NFC. Scans are counted separately from taps.
               </p>
 
               <div className="mt-6 flex justify-center">
                 {slugValidation.success ? (
                   <QrCodePanel
-                    value={targetUrl}
+                    value={qrUrl}
                     filenamePrefix={`velox-card-${normalizedSlug}`}
                     size={220}
-                    caption={targetUrl}
+                    caption={qrUrl}
                   />
                 ) : (
                   <div className="flex h-56 w-56 items-center justify-center rounded-2xl border border-dashed border-zinc-700 p-4 text-center text-xs text-zinc-500">
-                    Enter a valid slug within the 45-byte NTAG213 budget to render the backup QR.
+                    Enter a valid card address to render the backup QR.
                   </div>
                 )}
               </div>

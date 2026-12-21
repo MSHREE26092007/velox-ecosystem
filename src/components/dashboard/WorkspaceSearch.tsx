@@ -66,7 +66,7 @@ export function WorkspaceSearch() {
   return (
     <section className="rounded-3xl border border-zinc-800/90 bg-zinc-900/70 p-5 shadow-xl sm:p-6">
       <h2 className="text-base font-bold text-white">Search your workspace</h2>
-      <p className="text-xs text-zinc-400">Leads, saved contacts, products, wallets and payments in your own database.</p>
+      <p className="text-xs text-zinc-400">Leads, saved contacts, products, wallets and payments in your workspace.</p>
       <div className="relative mt-4">
         <Search className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-zinc-500" />
         <input
