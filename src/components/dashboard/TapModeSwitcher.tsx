@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   AlertCircle,
@@ -13,7 +13,7 @@ import {
   MessageCircle,
   QrCode,
 } from 'lucide-react';
-import { createClient } from '@/lib/supabase/client';
+import { updateTapModeAction } from '@/app/dashboard/actions';
 import { computeDirectRedirectUrl, tapModeSchema } from '@/lib/validators/velox';
 import type { TapMode, VendorProfile } from '@/types/velox';
 
@@ -36,7 +36,6 @@ const MODE_OPTIONS: Array<{
 ];
 
 export function TapModeSwitcher({ profile, onModeUpdated }: TapModeSwitcherProps) {
-  const supabase = useMemo(() => createClient(), []);
   const [activeMode, setActiveMode] = useState<TapMode>(profile.tap_mode || 'hub');
   const [activeRedirectUrl, setActiveRedirectUrl] = useState<string | null>(
     profile.direct_redirect_url
@@ -65,21 +64,22 @@ export function TapModeSwitcher({ profile, onModeUpdated }: TapModeSwitcherProps
     setSavingMode(nextMode);
     setFeedback(null);
 
-    const { error } = await supabase
-      .from('profiles')
-      .update({
-        tap_mode: nextMode,
-        direct_redirect_url: url,
-      })
-      .eq('id', profile.id);
+    let errorText: string | null = null;
+    try {
+      const result = await updateTapModeAction(nextMode);
+      if (!result.ok) errorText = result.error;
+      else setActiveRedirectUrl(result.data.directRedirectUrl);
+    } catch {
+      errorText = 'Could not reach the server. Please try again.';
+    }
 
     setSavingMode(null);
 
-    if (error) {
+    if (errorText) {
       // Rollback on failure
       setActiveMode(prevMode);
       setActiveRedirectUrl(prevRedirect);
-      setFeedback({ type: 'error', text: `Failed to switch tap mode: ${error.message}` });
+      setFeedback({ type: 'error', text: errorText });
       return;
     }
 

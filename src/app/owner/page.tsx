@@ -1,0 +1,154 @@
+import Link from 'next/link';
+import { ArrowLeft, Search } from 'lucide-react';
+import { StateBadge } from '@/components/owner/StateBadge';
+import { SupportLogList } from '@/components/owner/SupportLogList';
+import { SupportSearch } from '@/components/owner/SupportSearch';
+import { PlatformSetupNotice } from '@/components/ui/AuthShell';
+import { formatDateTime } from '@/lib/format';
+import { countTenantsByState, searchTenants } from '@/lib/platform/control-plane';
+import { getControlPlaneEnv, missingPlatformSettings } from '@/lib/platform/env';
+import { missingPlatformSettingsNow } from '@/lib/platform/platform-settings';
+import { requirePlatformAdmin } from '@/lib/platform/session';
+import { recentSupportAccess } from '@/lib/platform/support';
+import type { ProvisioningState } from '@/types/platform';
+
+export const dynamic = 'force-dynamic';
+export const metadata = { title: 'Owner console | Velox Connect' };
+
+const SUMMARY: Array<{ label: string; states: ProvisioningState[] }> = [
+  { label: 'Active', states: ['active'] },
+  { label: 'Setting up', states: ['pending', 'creating_project', 'waiting_for_project', 'applying_schema', 'storing_keys', 'seeding'] },
+  { label: 'Failed', states: ['failed'] },
+  { label: 'Suspended', states: ['suspended'] },
+];
+
+function formatDate(iso: string) {
+  return `${formatDateTime(iso)} IST`;
+}
+
+export default async function OwnerConsolePage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
+  if (!getControlPlaneEnv()) return <PlatformSetupNotice missing={missingPlatformSettings()} />;
+  await requirePlatformAdmin('/owner');
+  const { q = '' } = await searchParams;
+  const query = q.trim().slice(0, 120);
+
+  const [tenants, counts, accessLog] = await Promise.all([
+    searchTenants(query, 100),
+    countTenantsByState(),
+    recentSupportAccess(10),
+  ]);
+  const missing = await missingPlatformSettingsNow();
+
+  return (
+    <div className="min-h-screen bg-zinc-950 text-zinc-100">
+      <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
+        <Link href="/dashboard" className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-400 hover:text-white">
+          <ArrowLeft className="h-3.5 w-3.5" />
+          Dashboard
+        </Link>
+        <header>
+          <p className="text-xs font-bold uppercase tracking-wider text-sky-300">Velox owner console</p>
+          <h1 className="mt-1 text-2xl font-bold text-white">Members &amp; their databases</h1>
+          <p className="mt-1 text-sm text-zinc-400">
+            Every member has a private Supabase project. Find a member, check their setup, and help them.
+          </p>
+        </header>
+
+        {missing.length > 0 ? (
+          <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 text-xs text-amber-100">
+            <p className="font-bold text-amber-300">Platform settings still missing</p>
+            <p className="mt-1">
+              New members cannot get a database until these are set: <code className="text-white">{missing.join(', ')}</code>
+            </p>
+            {missing.includes('SUPABASE_ACCESS_TOKEN') ? (
+              <p className="mt-2">
+                <Link href="/setup" className="font-semibold text-white underline underline-offset-2">
+                  Connect Supabase
+                </Link>{' '}
+                to add the access token from the site, without changing the hosting settings.
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+
+        <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {SUMMARY.map((item) => (
+            <div key={item.label} className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-4">
+              <p className="text-[11px] uppercase tracking-wider text-zinc-500">{item.label}</p>
+              <p className="mt-1 font-mono text-2xl font-bold text-white">
+                {item.states.reduce((sum, state) => sum + (counts[state] ?? 0), 0)}
+              </p>
+            </div>
+          ))}
+        </section>
+
+        <section className="rounded-3xl border border-zinc-800/90 bg-zinc-900/70 p-5 sm:p-6">
+          <h2 className="text-base font-bold text-white">Find a member</h2>
+          <form className="mt-3 flex flex-col gap-2 sm:flex-row" action="/owner">
+            <div className="relative flex-1">
+              <Search className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-zinc-500" />
+              <input
+                name="q"
+                defaultValue={query}
+                placeholder="Name, business, email, phone, card address, card UID or project ref"
+                className="w-full rounded-xl border border-zinc-800 bg-zinc-950 py-2.5 pl-10 pr-3 text-sm text-zinc-100 outline-none focus:border-emerald-500/70"
+              />
+            </div>
+            <button type="submit" className="rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-bold text-zinc-950 hover:bg-emerald-400">
+              Search
+            </button>
+          </form>
+
+          <div className="mt-5 overflow-x-auto">
+            <table className="w-full min-w-[640px] text-left text-xs">
+              <thead className="text-[11px] uppercase tracking-wider text-zinc-500">
+                <tr>
+                  <th className="py-2 pr-3 font-semibold">Member</th>
+                  <th className="py-2 pr-3 font-semibold">Card</th>
+                  <th className="py-2 pr-3 font-semibold">Database</th>
+                  <th className="py-2 pr-3 font-semibold">Status</th>
+                  <th className="py-2 font-semibold">Joined</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-800">
+                {tenants.map((tenant) => (
+                  <tr key={tenant.id} className="align-top">
+                    <td className="py-2.5 pr-3">
+                      <Link href={`/owner/t/${tenant.id}`} className="font-semibold text-white hover:text-emerald-300">
+                        {tenant.full_name}
+                      </Link>
+                      <p className="text-zinc-500">{[tenant.business_name, tenant.owner_email].filter(Boolean).join(' · ')}</p>
+                    </td>
+                    <td className="py-2.5 pr-3 font-mono text-zinc-300">/c/{tenant.slug}</td>
+                    <td className="py-2.5 pr-3 font-mono text-zinc-400">{tenant.project_ref ?? '—'}</td>
+                    <td className="py-2.5 pr-3">
+                      <StateBadge state={tenant.provisioning_state} />
+                      {tenant.provisioning_error ? (
+                        <p className="mt-1 max-w-xs break-words text-[11px] text-red-300">{tenant.provisioning_error}</p>
+                      ) : null}
+                    </td>
+                    <td className="py-2.5 text-zinc-400">{formatDate(tenant.created_at)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {tenants.length === 0 ? <p className="py-6 text-center text-xs text-zinc-500">No members match.</p> : null}
+          </div>
+        </section>
+
+        <section className="rounded-3xl border border-zinc-800/90 bg-zinc-900/70 p-5 sm:p-6">
+          <h2 className="text-base font-bold text-white">Search inside every member database</h2>
+          <p className="mb-4 mt-1 text-xs text-zinc-400">
+            For support questions like “which member received a lead from this phone number?”.
+          </p>
+          <SupportSearch />
+        </section>
+
+        <section className="rounded-3xl border border-zinc-800/90 bg-zinc-900/70 p-5 sm:p-6">
+          <h2 className="text-base font-bold text-white">Support access log</h2>
+          <SupportLogList entries={accessLog} emptyText="No support access recorded yet." />
+        </section>
+      </div>
+    </div>
+  );
+}

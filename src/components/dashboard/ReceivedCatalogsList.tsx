@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import { formatDateTime } from '@/lib/format';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Building2,
@@ -15,23 +17,21 @@ import {
   RefreshCw,
   Search,
   Trash2,
+  UserCheck,
 } from 'lucide-react';
-import { createClient } from '@/lib/supabase/client';
+import { deleteLeadAction, getLeadFileUrlAction, listLeadsAction } from '@/app/dashboard/actions';
 import { normalizePhoneForWhatsApp } from '@/lib/validators/velox';
 import type { ConnectionLead } from '@/types/velox';
 
 interface ReceivedCatalogsListProps {
-  vendorId: string;
   vendorName?: string;
   initialConnections?: ConnectionLead[];
 }
 
 export function ReceivedCatalogsList({
-  vendorId,
   vendorName = 'Velox Partner',
   initialConnections,
 }: ReceivedCatalogsListProps) {
-  const supabase = useMemo(() => createClient(), []);
   const [connections, setConnections] = useState<ConnectionLead[]>(initialConnections || []);
   const [loading, setLoading] = useState(!initialConnections);
   const [searchQuery, setSearchQuery] = useState('');
@@ -42,18 +42,12 @@ export function ReceivedCatalogsList({
   const fetchConnections = async () => {
     setLoading(true);
     setErrorBanner(null);
-    const { data, error } = await supabase
-      .from('connections')
-      .select(
-        'id, vendor_id, customer_name, customer_phone, customer_email, company_name, catalog_url, catalog_storage_path, notes, created_at'
-      )
-      .eq('vendor_id', vendorId)
-      .order('created_at', { ascending: false });
-
-    if (error) {
-      setErrorBanner(`Unable to load received catalogs: ${error.message}`);
-    } else if (data) {
-      setConnections(data as ConnectionLead[]);
+    try {
+      const result = await listLeadsAction();
+      if (!result.ok) setErrorBanner(`Unable to load received catalogs: ${result.error}`);
+      else setConnections(result.data);
+    } catch {
+      setErrorBanner('Unable to load received catalogs. Check your connection.');
     }
     setLoading(false);
   };
@@ -63,7 +57,7 @@ export function ReceivedCatalogsList({
       fetchConnections();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [vendorId]);
+  }, []);
 
   const filteredConnections = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -82,18 +76,29 @@ export function ReceivedCatalogsList({
     setDownloadingId(lead.id);
     setErrorBanner(null);
 
-    const { data, error } = await supabase.storage
-      .from('received-catalogs')
-      .createSignedUrl(lead.catalog_storage_path, 3600);
+    // Open the tab now (inside the click) so pop-up blockers allow it, then point it at the file.
+    const fileWindow = window.open('about:blank', '_blank');
+    let result: Awaited<ReturnType<typeof getLeadFileUrlAction>>;
+    try {
+      result = await getLeadFileUrlAction(lead.id);
+    } catch {
+      result = { ok: false, error: 'Could not reach the server.' };
+    }
 
     setDownloadingId(null);
 
-    if (error || !data?.signedUrl) {
-      setErrorBanner(error?.message || 'Could not generate download URL for catalog file.');
+    if (!result.ok) {
+      fileWindow?.close();
+      setErrorBanner(result.error || 'Could not generate download URL for catalog file.');
       return;
     }
 
-    window.open(data.signedUrl, '_blank', 'noopener,noreferrer');
+    if (fileWindow) {
+      fileWindow.opener = null;
+      fileWindow.location.href = result.data;
+    } else {
+      window.location.href = result.data;
+    }
   };
 
   const handleDeleteLead = async (lead: ConnectionLead) => {
@@ -104,32 +109,19 @@ export function ReceivedCatalogsList({
     // Optimistic removal
     setConnections((items) => items.filter((item) => item.id !== lead.id));
 
-    if (lead.catalog_storage_path) {
-      await supabase.storage.from('received-catalogs').remove([lead.catalog_storage_path]);
+    let errorText: string | null = null;
+    try {
+      const result = await deleteLeadAction(lead.id);
+      if (!result.ok) errorText = result.error;
+    } catch {
+      errorText = 'Could not reach the server.';
     }
-
-    const { error } = await supabase
-      .from('connections')
-      .delete()
-      .eq('id', lead.id)
-      .eq('vendor_id', vendorId);
 
     setDeletingId(null);
 
-    if (error) {
+    if (errorText) {
       setConnections(prev);
-      setErrorBanner(`Failed to delete lead: ${error.message}`);
-    }
-  };
-
-  const formatTimestamp = (iso: string) => {
-    try {
-      return new Intl.DateTimeFormat('en-IN', {
-        dateStyle: 'medium',
-        timeStyle: 'short',
-      }).format(new Date(iso));
-    } catch {
-      return iso;
+      setErrorBanner(`Failed to delete lead: ${errorText}`);
     }
   };
 
@@ -216,22 +208,31 @@ export function ReceivedCatalogsList({
                             {lead.company_name}
                           </span>
                         )}
+                        {lead.visitor_slug && (
+                          <Link
+                            href={`/c/${lead.visitor_slug}`}
+                            className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300 hover:bg-emerald-500/20"
+                          >
+                            <UserCheck className="h-3 w-3" />
+                            Velox member
+                          </Link>
+                        )}
                       </div>
 
                       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-400">
-                        <span className="inline-flex items-center gap-1">
+                        <a href={`tel:${lead.customer_phone.replace(/[^+\d]/g, '')}`} className="inline-flex items-center gap-1 hover:text-white">
                           <Phone className="h-3.5 w-3.5 text-zinc-500" />
                           {lead.customer_phone}
-                        </span>
+                        </a>
                         {lead.customer_email && (
-                          <span className="inline-flex items-center gap-1">
-                            <Mail className="h-3.5 w-3.5 text-zinc-500" />
+                          <a href={`mailto:${lead.customer_email}`} className="inline-flex items-center gap-1 break-all hover:text-white">
+                            <Mail className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
                             {lead.customer_email}
-                          </span>
+                          </a>
                         )}
                         <span className="inline-flex items-center gap-1">
                           <Clock className="h-3.5 w-3.5 text-zinc-500" />
-                          {formatTimestamp(lead.created_at)}
+                          {formatDateTime(lead.created_at)}
                         </span>
                       </div>
 
