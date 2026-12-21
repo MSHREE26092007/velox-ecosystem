@@ -1,15 +1,14 @@
-// Policy pages are drafts until the owner approves them. A page's link appears in
-// footers, sign-up/sign-in and the sitemap only once it is marked published here
-// (and its page is part of the site).
+// A policy page's link appears in footers, the shop, sign-up/sign-in and the
+// sitemap only while it is marked published here.
 
 export type PolicyPage = 'privacy' | 'terms' | 'refunds' | 'shipping' | 'contact';
 
 const PUBLISHED: Record<PolicyPage, boolean> = {
-  privacy: false,
-  terms: false,
-  refunds: false,
-  shipping: false,
-  contact: false,
+  privacy: true,
+  terms: true,
+  refunds: true,
+  shipping: true,
+  contact: true,
 };
 
 export const POLICY_LINKS: Array<{ page: PolicyPage; href: string; label: string }> = [
