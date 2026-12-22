@@ -208,9 +208,13 @@ export async function updateTenantRecord(id: string, patch: TenantPatch): Promis
 }
 
 /** Columns a conditional update can check. The encrypted key changes on every save, so with the
- * project ref it tells which connection a request read; `usage_checked_at` tells which check was last saved. */
+ * project ref it tells which connection a request read; `usage_checked_at` tells which check was last saved,
+ * and `schema_version` which database version was last recorded (by a check or by installing updates). */
 export type TenantRevision = Partial<
-  Pick<TenantWithSecret, 'provisioning_state' | 'database_owner' | 'project_ref' | 'secret_key_ciphertext' | 'usage_checked_at'>
+  Pick<
+    TenantWithSecret,
+    'provisioning_state' | 'database_owner' | 'project_ref' | 'secret_key_ciphertext' | 'usage_checked_at' | 'schema_version'
+  >
 >;
 
 /**

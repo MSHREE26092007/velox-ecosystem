@@ -180,10 +180,14 @@ export async function withProvisioningLease<T>(tenantId: string, task: (lease: P
  * request holds the member's lease (renewed just before) and only if the project is not in use. If
  * another request holds the lease, the copy stays.
  *
- * A delete that gets no answer may still run in that project later, even after the project is connected
- * again. So it names the exact copy it read, by its updated_at: connecting a project touches the profile
- * first (seedCardProfile), and the member's own edits change updated_at too, so a late delete then finds
- * nothing to remove, and the card and everything under it stay.
+ * Any step here can run late: an answer about the lease can be slow, the request can pause, and a delete
+ * that gets no answer may still run in that project after it is connected again. So:
+ * - the copy's updated_at is read, and the delete names that exact copy. Connecting a project touches the
+ *   profile first (seedCardProfile), and the member's own edits change updated_at too, so a delete that
+ *   runs late finds nothing to remove;
+ * - after the read, the lease must still be this request's, unchanged since it was renewed (no taking it
+ *   back here). Then no other request can have connected the project again before the read, so the read
+ *   saw the old copy and not a card that is back in use.
  */
 export async function removeCardProfileCopy(stale: TenantWithSecret, lease: ProvisioningLease): Promise<void> {
   try {
@@ -198,6 +202,11 @@ export async function removeCardProfileCopy(stale: TenantWithSecret, lease: Prov
     if (readError) throw new Error(readError.message);
     const copy = data as { updated_at: string } | null;
     if (!copy) return;
+    const still = await renewProvisioningLease(lease, LEASE_SECONDS);
+    if (!still || still.project_ref === stale.project_ref) {
+      console.warn(`[velox] left ${stale.id}'s card profile in project ${stale.project_ref}: the lease changed hands during the clean-up`);
+      return;
+    }
     const { error } = await db.from('profiles').delete().eq('id', stale.owner_user_id).eq('updated_at', copy.updated_at);
     if (error) throw new Error(error.message);
   } catch (error) {

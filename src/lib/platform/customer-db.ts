@@ -241,8 +241,8 @@ export async function connectCustomerDatabase(
   // One connection change at a time for each member: saving, removing the card from a replaced project,
   // publishing and switching on all run under the member's provisioning lease. A request that runs past
   // its lease still cannot switch the card on for a project the member no longer uses, frees only its
-  // own lease, and removes an old copy only after taking the lease back, and only the exact copy it
-  // read (removeCardProfileCopy).
+  // own lease, and removes an old copy only if it held the lease from before reading that copy until
+  // after, and only the exact copy it read (removeCardProfileCopy).
   let updated = await withProvisioningLease(tenant.id, async (lease) => {
     let saved: TenantWithSecret | null;
     try {
@@ -308,9 +308,10 @@ function nextCheckTime(lastChecked: string | null): string {
 /**
  * Stores the latest database and file sizes for one member. Never throws when the member's own
  * database is unreachable: that is saved as `database_check_error`. (Shared members are measured in
- * the central project, and an error there is thrown.)
+ * the central project, and an error there is thrown.) If another check or an update install saved
+ * first, the check runs once more (`retry`).
  */
-export async function refreshTenantUsage(tenant: TenantWithSecret): Promise<TenantWithSecret> {
+export async function refreshTenantUsage(tenant: TenantWithSecret, retry = true): Promise<TenantWithSecret> {
   const now = nextCheckTime(tenant.usage_checked_at);
   if (isSharedTenant(tenant)) {
     const { data, error } = await getControlPlaneAdmin().rpc('tenant_file_usage', { p_tenant_id: tenant.id });
@@ -360,13 +361,19 @@ export async function refreshTenantUsage(tenant: TenantWithSecret): Promise<Tena
     console.warn(`[velox] usage check for ${tenant.id} failed:`, error instanceof Error ? error.message : error);
     patch.database_check_error = describeCheckError(null, undefined, customerOwned);
   }
-  // Keep the result only if the member still uses the connection that was checked, and no other check
-  // has saved a result since this one began.
-  return (
-    (await updateTenantRecordIf(tenant.id, { ...connectionOf(tenant), usage_checked_at: tenant.usage_checked_at }, patch)) ??
-    (await getTenantById(tenant.id)) ??
-    tenant
+  // Keep the result only if the member still uses the connection that was checked, and nothing has saved
+  // another check result or database version (Install updates) since this check read the member.
+  const saved = await updateTenantRecordIf(
+    tenant.id,
+    { ...connectionOf(tenant), usage_checked_at: tenant.usage_checked_at, schema_version: tenant.schema_version },
+    patch
   );
+  if (saved) return saved;
+  const latest = (await getTenantById(tenant.id)) ?? tenant;
+  // Something else saved first on the same connection, but this check may have measured later than it did:
+  // measure once more from what is saved now, rather than show a result that may be older.
+  const sameConnection = latest.project_ref === tenant.project_ref && latest.secret_key_ciphertext === tenant.secret_key_ciphertext;
+  return retry && sameConnection ? refreshTenantUsage(latest, false) : latest;
 }
 
 /** The SQL a member's own database still needs: every setup file after `fromVersion` (all files if none). */
