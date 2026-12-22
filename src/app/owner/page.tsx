@@ -1,17 +1,17 @@
 import Link from 'next/link';
-import { ArrowLeft, CreditCard, MessageSquare, Search, ShoppingBag } from 'lucide-react';
+import { ArrowLeft, CreditCard, Database, Download, MessageSquare, Search, ShoppingBag } from 'lucide-react';
 import { StateBadge } from '@/components/owner/StateBadge';
 import { SupportLogList } from '@/components/owner/SupportLogList';
 import { SupportSearch } from '@/components/owner/SupportSearch';
 import { PlatformSetupNotice } from '@/components/ui/AuthShell';
-import { formatDateTime } from '@/lib/format';
+import { formatBytes, formatDateTime, formatDay } from '@/lib/format';
 import { countTenantsByState, searchTenants } from '@/lib/platform/control-plane';
-import { getControlPlaneEnv, missingPlatformSettings } from '@/lib/platform/env';
+import { getControlPlaneEnv, getTenantDatabaseMode, missingPlatformSettings } from '@/lib/platform/env';
 import { missingPlatformSettingsNow } from '@/lib/platform/platform-settings';
 import { requirePlatformAdmin } from '@/lib/platform/session';
 import { recentSupportAccess } from '@/lib/platform/support';
 import { countNewSupportMessages } from '@/lib/platform/support-inbox';
-import type { ProvisioningState } from '@/types/platform';
+import type { ProvisioningState, TenantRecord } from '@/types/platform';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Owner console | Velox Connect' };
@@ -19,12 +19,37 @@ export const metadata = { title: 'Owner console | Velox Connect' };
 const SUMMARY: Array<{ label: string; states: ProvisioningState[] }> = [
   { label: 'Active', states: ['active'] },
   { label: 'Setting up', states: ['pending', 'creating_project', 'waiting_for_project', 'applying_schema', 'storing_keys', 'seeding'] },
+  { label: 'Need a database', states: ['waiting_for_owner'] },
   { label: 'Failed', states: ['failed'] },
   { label: 'Suspended', states: ['suspended'] },
 ];
 
 function formatDate(iso: string) {
   return `${formatDateTime(iso)} IST`;
+}
+
+function DatabaseCell({ tenant }: { tenant: TenantRecord }) {
+  const files = tenant.usage_file_bytes === null ? null : `${formatBytes(tenant.usage_file_bytes)} files`;
+  if (tenant.database_mode === 'shared') {
+    return (
+      <>
+        <p className="text-zinc-300">Shared</p>
+        {files ? <p className="text-[11px] text-zinc-500">{files}</p> : null}
+      </>
+    );
+  }
+  const own = tenant.database_owner === 'customer';
+  if (!tenant.project_ref) {
+    return <p className={own ? 'font-semibold text-amber-300' : 'text-zinc-500'}>{own ? 'Needs their database' : '—'}</p>;
+  }
+  const usage = [tenant.usage_database_bytes === null ? null : `${formatBytes(tenant.usage_database_bytes)} data`, files].filter(Boolean).join(' · ');
+  return (
+    <>
+      <p className="font-mono text-zinc-300">{tenant.project_ref}</p>
+      <p className="text-[11px] text-zinc-500">{[own ? 'Their own account' : 'Velox account', usage].filter(Boolean).join(' · ')}</p>
+      {tenant.database_check_error ? <p className="mt-0.5 max-w-xs text-[11px] text-red-300">{tenant.database_check_error}</p> : null}
+    </>
+  );
 }
 
 export default async function OwnerConsolePage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
@@ -43,6 +68,7 @@ export default async function OwnerConsolePage({ searchParams }: { searchParams:
     }),
   ]);
   const missing = await missingPlatformSettingsNow();
+  const customerMode = getTenantDatabaseMode() === 'customer';
 
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100">
@@ -102,7 +128,32 @@ export default async function OwnerConsolePage({ searchParams }: { searchParams:
           </div>
         ) : null}
 
-        <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {customerMode ? (
+          <section className="rounded-3xl border border-zinc-800/90 bg-zinc-900/70 p-5 sm:p-6">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+              <div className="min-w-0">
+                <h2 className="flex items-center gap-2 text-base font-bold text-white">
+                  <Database className="h-4 w-4 text-emerald-400" />
+                  Members keep their data in their own database
+                </h2>
+                <p className="mt-1 max-w-2xl text-xs leading-relaxed text-zinc-400">
+                  New members wait under “Need a database” until you connect a Supabase project from their own account.
+                  Open the member, follow the four steps there, and paste the project URL and keys. This console keeps only
+                  the member list, card details and storage use.
+                </p>
+              </div>
+              <a
+                href="/owner/customer-db/setup-sql"
+                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:bg-zinc-800"
+              >
+                <Download className="h-4 w-4 text-emerald-400" />
+                Download setup SQL
+              </a>
+            </div>
+          </section>
+        ) : null}
+
+        <section className="grid grid-cols-2 gap-3 sm:grid-cols-5">
           {SUMMARY.map((item) => (
             <div key={item.label} className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-4">
               <p className="text-[11px] uppercase tracking-wider text-zinc-500">{item.label}</p>
@@ -121,7 +172,7 @@ export default async function OwnerConsolePage({ searchParams }: { searchParams:
               <input
                 name="q"
                 defaultValue={query}
-                placeholder="Name, business, email, phone, card address, card UID or project ref"
+                placeholder="Name, business, email, phone, card address, card UID, card model or project ref"
                 className="w-full rounded-xl border border-zinc-800 bg-zinc-950 py-2.5 pl-10 pr-3 text-sm text-zinc-100 outline-none focus:border-emerald-500/70"
               />
             </div>
@@ -131,7 +182,7 @@ export default async function OwnerConsolePage({ searchParams }: { searchParams:
           </form>
 
           <div className="mt-5 overflow-x-auto">
-            <table className="w-full min-w-[640px] text-left text-xs">
+            <table className="w-full min-w-[720px] text-left text-xs">
               <thead className="text-[11px] uppercase tracking-wider text-zinc-500">
                 <tr>
                   <th className="py-2 pr-3 font-semibold">Member</th>
@@ -150,8 +201,17 @@ export default async function OwnerConsolePage({ searchParams }: { searchParams:
                       </Link>
                       <p className="text-zinc-500">{[tenant.business_name, tenant.owner_email].filter(Boolean).join(' · ')}</p>
                     </td>
-                    <td className="py-2.5 pr-3 font-mono text-zinc-300">/c/{tenant.slug}</td>
-                    <td className="py-2.5 pr-3 font-mono text-zinc-400">{tenant.project_ref ?? '—'}</td>
+                    <td className="py-2.5 pr-3">
+                      <p className="font-mono text-zinc-300">/c/{tenant.slug}</p>
+                      {tenant.card_model || tenant.card_given_on ? (
+                        <p className="text-[11px] text-zinc-500">
+                          {[tenant.card_model, tenant.card_given_on ? `given ${formatDay(tenant.card_given_on)}` : null].filter(Boolean).join(' · ')}
+                        </p>
+                      ) : null}
+                    </td>
+                    <td className="py-2.5 pr-3">
+                      <DatabaseCell tenant={tenant} />
+                    </td>
                     <td className="py-2.5 pr-3">
                       <StateBadge state={tenant.provisioning_state} />
                       {tenant.provisioning_error ? (

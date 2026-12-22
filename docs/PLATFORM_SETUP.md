@@ -17,7 +17,9 @@ shop and pre-written cards.
   storage, using one-time upload links issued by the server.
 - Members can download everything in their workspace from **Dashboard → Card → Your data**.
 
-Velox can instead give each member a Supabase project of their own. That costs more and needs more setup; see
+Velox can instead keep each member's data in a Supabase project in the member's own Supabase account, which you
+connect from the owner console; see [Members' own databases](#members-own-databases). Or it can create a project
+for each member in your own account, which costs more; see
 [Separate member databases](#separate-member-databases-optional) at the end.
 
 ## What it costs
@@ -46,6 +48,7 @@ Check the current numbers: [Supabase pricing](https://supabase.com/pricing), [Ve
    | `20261221130000_card_shop.sql` | Shop settings, products and orders |
    | `20261221140000_support_inbox.sql` | Messages from the Contact us page, and the contact details it shows |
    | `20261221150000_card_links_and_entry_check_in.sql` | Links on cards (social media, shop, payments, maps, files), and entry passes and the entry log |
+   | `20261221160000_customer_owned_databases.sql` | Members' own databases: card details, storage use and the connection to each member's project |
 
    Paste a whole file, press **Run** and wait for "Success" before the next one. Every file is safe to run again.
    If the editor warns about destructive operations, that is the `drop policy if exists` and `drop trigger if
@@ -70,6 +73,7 @@ Check the current numbers: [Supabase pricing](https://supabase.com/pricing), [Ve
      coalesce(not has_table_privilege('anon', to_regclass('public.support_messages'), 'select'), false) as messages_private,
      coalesce(not has_table_privilege('anon', to_regclass('public.entry_logs'), 'select'), false) as entry_log_private,
      coalesce(not has_function_privilege('anon', to_regprocedure('public.search_tenants(text, integer)'), 'execute'), false) as member_search_private,
+     coalesce(not has_function_privilege('anon', to_regprocedure('public.tenant_file_usage(uuid)'), 'execute'), false) as storage_use_private,
      coalesce(has_function_privilege('anon', to_regprocedure('public.search_directory(text, integer)'), 'execute'), false) as directory_search_public;
    ```
 3. **Authentication → URL Configuration:**
@@ -173,12 +177,15 @@ The owner console lets you:
 - search **inside every member's workspace at once** (for example, "who received a lead from this phone
   number?"), or inside one member's workspace;
 - retry a member's setup, and suspend or reactivate a member's card;
+- keep your own record of each member's card (model, date given, a private note) and see their storage use;
+- connect a member's own database (see [Members' own databases](#members-own-databases));
 - create and write **pre-written cards** (section 6);
 - run the **card shop**: products, UPI details and orders (section 7);
 - answer **messages** from the Contact us page, and set the contact details it shows (section 9).
 
 Every owner action on a member is written to `support_access_log` before it runs: searches inside member
-workspaces, setup retries, suspend and reactivate, and switching or unlinking a member's Velox card. The log keeps
+workspaces, setup retries, suspend and reactivate, switching or unlinking a member's Velox card, connecting their
+own database, checking storage use and saving card details. The log keeps
 who did it, when, and what was searched; the console lists it with each member's name.
 
 ## 5. What happens when a member signs up
@@ -295,6 +302,61 @@ Card numbers can be copied with special equipment, so don't rely on them alone f
    as the existing files do.
 2. Run it in the SQL editor (or `supabase db push`) before you deploy code that uses it.
 
+## Members' own databases
+
+Set `TENANT_DATABASE_MODE=customer` to keep each new member's card data in a Supabase project in the member's own
+Supabase account. Your central project then keeps only the member list, your card details for each member (card
+model, date given, a private note), their storage use, and the address of their project with its secret key,
+encrypted. Members who joined before keep their data where it is.
+
+This mode also needs `TENANT_SECRETS_KEY` (generate it with `openssl rand -base64 32`). **Back it up:** without it
+the app cannot open members' databases, and every member would have to give you their keys again.
+
+Each member's project is theirs: a Supabase Free project costs them nothing, includes 500 MB of database and 1 GB
+of files, and is paused after a week without activity (their card then shows "temporarily unavailable" until they
+restore it in their Supabase dashboard). The Pro plan (from $25 per month, paid by the member) is never paused and
+has daily backups. Check the current numbers on [Supabase pricing](https://supabase.com/pricing).
+
+### Connecting a new member
+
+1. The member signs up as usual. Their onboarding page says the Velox team is setting up their database, and the
+   owner console counts them under **Need a database**.
+2. The member makes a free account at [supabase.com](https://supabase.com) and creates a project in
+   **South Asia (Mumbai)**. They keep the database password themselves.
+3. They invite you to their organization as a **Developer** (**Organization settings → Team → Invite**).
+   Developers can run SQL and read the project's keys, but cannot delete the project, create projects or change
+   billing. Supabase counts the two free projects per person only in organizations where you are Owner or
+   Administrator, so their project doesn't use up yours. Instead of inviting you, they can also run step 4
+   themselves and send you the address and keys.
+4. Open the member in the owner console and press **Download setup SQL**. Paste all of it into the project's
+   **SQL Editor** and press **Run**; it answers "Success. No rows returned" and is safe to run twice. If the
+   Supabase access token saved on `/setup` belongs to your account and the member invited you, Velox runs it for
+   you in step 5. That automatic install also needs `SUPABASE_ORG_SLUG` (your own organization's slug) in the
+   hosting settings: `/setup` does not accept a token without it. The SQL by hand works without either.
+5. Copy the project URL from the project's **Connect** button, and the publishable key (`sb_publishable_…`)
+   and a secret key (`sb_secret_…`) from **Project Settings → API Keys**, into the member's page and press
+   **Connect and switch on**. The older `anon` and `service_role` keys work too, but Supabase plans to retire them.
+   Velox checks that both keys belong to the project and that the tables are there, stores the secret key
+   encrypted, publishes the member's card and switches them on.
+
+To skip all this for one member, press **Use the shared Velox database instead** on their page while they wait;
+their card goes live at once in your central project. Moving them to their own database later is not available.
+
+If the member creates new keys (for example after a leak), paste them under **Change keys** on their page. The
+project itself can't be changed once the member is live.
+
+### Storage use and updates
+
+Each member's page shows their database and file sizes against the Free plan's limits, with a warning from 80%.
+Press **Check now** to read them again; the members list shows the last reading. The same check reads which
+setup files the member's database has.
+
+When a deploy adds a file to `supabase/tenant-migrations/`, members' own databases need it too. Their page then
+says which updates are missing: press **Install updates** (works when your saved access token can open their
+project), or **Download update SQL**, run it in their SQL Editor and press **Check now**. If a member restores
+their project from an older backup, **Check now** finds the usage report missing and offers every setup file
+again; each one is safe to run twice.
+
 ## Separate member databases (optional)
 
 Set `TENANT_DATABASE_MODE=dedicated` to give each new member a Supabase project of their own instead. Members who
@@ -374,10 +436,17 @@ member sees **Try again**; the owner console shows the error and the same contro
 
 Member databases are created from `supabase/tenant-migrations/`. To change them:
 
-1. Add a new file such as `supabase/tenant-migrations/0003_add_meeting_notes.sql`. Write it so it can run twice
-   (`create table if not exists`, `add column if not exists`, `create or replace function`).
+1. Add a new file such as `supabase/tenant-migrations/0004_add_meeting_notes.sql`. Write it so it can run twice
+   (`create table if not exists`, `add column if not exists`, `create or replace function`), and end it by
+   recording its own name, which is how members' own databases report their version:
+
+   ```sql
+   insert into public.velox_schema_versions (name) values ('0004_add_meeting_notes') on conflict do nothing;
+   notify pgrst, 'reload schema';
+   ```
 2. Deploy. New members get every file automatically.
-3. Existing members show "latest: 0003_..." in the owner console; press **Apply schema updates** for each one.
+3. Existing members show "latest: 0004_..." in the owner console; press **Apply schema updates** for each one
+   (or the update steps in [Storage use and updates](#storage-use-and-updates) for members' own databases).
 
 ## Limits to know about
 
@@ -390,8 +459,10 @@ Member databases are created from `supabase/tenant-migrations/`. To change them:
   iPhones and other browsers can read the cards, and can write them with an NFC writing app such as NFC Tools.
 - **Entry check-in** identifies a card by its chip number, which can be copied; use it where someone watches the
   door or the risk is low. Door locks need their own NFC reader (section 11).
-- **With separate member databases,** schema updates are applied per member from the owner console; there is no
-  "update everyone" button yet.
+- **With separate member databases or members' own databases,** updates are applied per member from the owner
+  console; there is no "update everyone" button yet. Members' own databases may need the update SQL run by hand.
+- **Members' own databases** are connected by hand, and a member's card stops working while their free project is
+  paused. You see this as an error on their page after **Check now**.
 - **Dates** are shown in India Standard Time everywhere (`APP_TIME_ZONE` in `src/lib/format.ts`), so pages
   render the same on the server and on members' phones.
 - **Spam protection** on public card forms is a hidden trap field plus a per-server limit of 30 submissions per

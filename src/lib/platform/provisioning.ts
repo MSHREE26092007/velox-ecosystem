@@ -1,7 +1,12 @@
 import {
   claimProvisioningLease,
+  connectionOf,
   getTenantById,
+  releaseProvisioningLease,
+  renewProvisioningLease,
   updateTenantRecord,
+  updateTenantRecordIf,
+  type ProvisioningLease,
   type TenantPatch,
   type TenantWithSecret,
 } from '@/lib/platform/control-plane';
@@ -14,12 +19,16 @@ import {
   type ManagementApiKey,
   type ManagementClient,
 } from '@/lib/platform/management-api';
-import { getTenantDb, isSharedTenant } from '@/lib/platform/tenant-db';
+import { ActionError } from '@/lib/platform/session';
+import { getTenantDb, isCustomerOwned, isSharedTenant } from '@/lib/platform/tenant-db';
 import { loadTenantMigrations } from '@/lib/platform/tenant-schema';
 import type { ProvisioningState, ProvisioningStatus } from '@/types/platform';
 
 // Shared members (the default) need no project: their card profile is created in
 // the central project and they are active right away.
+//
+// Members with a database of their own account wait in 'waiting_for_owner' until the
+// owner connects it from the owner console (src/lib/platform/customer-db.ts).
 //
 // Dedicated members get their own Supabase project, step by step:
 //   pending -> creating_project -> waiting_for_project -> applying_schema
@@ -27,10 +36,12 @@ import type { ProvisioningState, ProvisioningStatus } from '@/types/platform';
 // Every call does as much as it can within a short time budget and then
 // returns; the onboarding page and the owner console call it again until the
 // workspace is active. A lease in the control plane keeps two requests from
-// running the same customer at once, and every step is safe to repeat.
+// running the same customer at once, and every step is safe to repeat. A request frees only the
+// lease it took, so one that ran past its lease never frees the lease of the request that took over.
 
 export const MAX_AUTOMATIC_ATTEMPTS = 6;
 const LEASE_SECONDS = 60;
+const BUSY = 'This member is busy with another setup step. Try again in a minute.';
 const DEFAULT_BUDGET_MS = 8_000;
 
 const SETUP_ORDER: ProvisioningState[] = [
@@ -61,6 +72,7 @@ export function toProvisioningStatus(tenant: TenantWithSecret): ProvisioningStat
     stalled: tenant.provisioning_attempts >= MAX_AUTOMATIC_ATTEMPTS,
     slug: tenant.slug,
     shared: isSharedTenant(tenant),
+    ownDatabase: isCustomerOwned(tenant),
   };
 }
 
@@ -78,15 +90,37 @@ function requireRef(tenant: TenantWithSecret): string {
   return tenant.project_ref;
 }
 
+/** Whether the saved Supabase access token can manage this project (its owner gave it access). */
+export async function canManageProject(env: ProvisioningEnv, ref: string): Promise<boolean> {
+  try {
+    await createManagementClient(env).getProject(ref);
+    return true;
+  } catch (error) {
+    if (error instanceof ManagementApiError && [401, 403, 404].includes(error.status)) return false;
+    throw error;
+  }
+}
+
 function usableKey(key: ManagementApiKey | undefined): key is ManagementApiKey & { api_key: string } {
   return Boolean(key?.api_key && /^[A-Za-z0-9._-]{20,}$/.test(key.api_key));
 }
 
 type StepResult = { waiting: boolean; patch: TenantPatch };
 
-/** Creates the member's card profile from what they typed at sign-up (safe to repeat). */
-async function seedCardProfile(tenant: TenantWithSecret): Promise<void> {
-  const { error } = await getTenantDb(tenant).from('profiles').upsert(
+/**
+ * Creates the member's card profile from what they typed at sign-up (safe to repeat: a profile that is
+ * already there keeps what it holds). In a member's own database an existing profile is touched first,
+ * which changes its updated_at, so a late removal of an older copy no longer matches it
+ * (removeCardProfileCopy).
+ */
+export async function seedCardProfile(tenant: TenantWithSecret): Promise<void> {
+  const db = getTenantDb(tenant);
+  if (isCustomerOwned(tenant)) {
+    // The profile's update trigger sets updated_at to the database's own time.
+    const touched = await db.from('profiles').update({ updated_at: new Date().toISOString() }).eq('id', tenant.owner_user_id);
+    if (touched.error) throw new Error(`Could not prepare the card profile: ${touched.error.message}`);
+  }
+  const { error } = await db.from('profiles').upsert(
     {
       id: tenant.owner_user_id,
       slug: tenant.slug,
@@ -103,10 +137,88 @@ async function seedCardProfile(tenant: TenantWithSecret): Promise<void> {
   if (error) throw new Error(`Could not prepare the card profile: ${error.message}`);
 }
 
+/** Frees the lease if this request still holds it. Returns the latest record, or null. Never throws. */
+async function releaseLease(lease: ProvisioningLease): Promise<TenantWithSecret | null> {
+  try {
+    return await releaseProvisioningLease(lease);
+  } catch (error) {
+    console.error(`[velox] could not release provisioning lease for ${lease.tenant.id}:`, messageOf(error));
+    return null;
+  }
+}
+
+/**
+ * Makes sure this request holds the member's lease for the next LEASE_SECONDS: renews it, or takes it
+ * again if it ran out and nobody else holds it now. Returns the member's latest record, or null when
+ * another request holds the lease.
+ */
+async function holdLease(lease: ProvisioningLease): Promise<TenantWithSecret | null> {
+  const renewed = await renewProvisioningLease(lease, LEASE_SECONDS);
+  if (renewed) return renewed;
+  const claimed = await claimProvisioningLease(lease.tenant.id, LEASE_SECONDS);
+  if (!claimed) return null;
+  lease.lockedUntil = claimed.lockedUntil;
+  return claimed.tenant;
+}
+
+/**
+ * Runs `task` while holding the member's provisioning lease, so it never overlaps another setup
+ * step for that member (another connection, the member's own setup page, installing updates).
+ */
+export async function withProvisioningLease<T>(tenantId: string, task: (lease: ProvisioningLease) => Promise<T>): Promise<T> {
+  const lease = await claimProvisioningLease(tenantId, LEASE_SECONDS);
+  if (!lease) throw new ActionError(BUSY);
+  try {
+    return await task(lease);
+  } finally {
+    await releaseLease(lease);
+  }
+}
+
+/**
+ * Best effort: deletes the card profile published in a project this member no longer uses, while this
+ * request holds the member's lease (renewed just before) and only if the project is not in use. If
+ * another request holds the lease, the copy stays.
+ *
+ * Any step here can run late: an answer about the lease can be slow, the request can pause, and a delete
+ * that gets no answer may still run in that project after it is connected again. So:
+ * - the copy's updated_at is read, and the delete names that exact copy. Connecting a project touches the
+ *   profile first (seedCardProfile), and the member's own edits change updated_at too, so a delete that
+ *   runs late finds nothing to remove;
+ * - after the read, the lease must still be this request's, unchanged since it was renewed (no taking it
+ *   back here). Then no other request can have connected the project again before the read, so the read
+ *   saw the old copy and not a card that is back in use.
+ */
+export async function removeCardProfileCopy(stale: TenantWithSecret, lease: ProvisioningLease): Promise<void> {
+  try {
+    const current = await holdLease(lease);
+    if (!current) {
+      console.warn(`[velox] left ${stale.id}'s card profile in project ${stale.project_ref}: another setup step holds the lease`);
+      return;
+    }
+    if (current.project_ref === stale.project_ref) return;
+    const db = getTenantDb(stale);
+    const { data, error: readError } = await db.from('profiles').select('updated_at').eq('id', stale.owner_user_id).maybeSingle();
+    if (readError) throw new Error(readError.message);
+    const copy = data as { updated_at: string } | null;
+    if (!copy) return;
+    const still = await renewProvisioningLease(lease, LEASE_SECONDS);
+    if (!still || still.project_ref === stale.project_ref) {
+      console.warn(`[velox] left ${stale.id}'s card profile in project ${stale.project_ref}: the lease changed hands during the clean-up`);
+      return;
+    }
+    const { error } = await db.from('profiles').delete().eq('id', stale.owner_user_id).eq('updated_at', copy.updated_at);
+    if (error) throw new Error(error.message);
+  } catch (error) {
+    console.warn(`[velox] could not remove ${stale.id}'s card profile from project ${stale.project_ref}:`, messageOf(error));
+  }
+}
+
 /** Shared members: create the card profile and go live, no Supabase project needed. */
 async function advanceSharedProvisioning(current: TenantWithSecret): Promise<TenantWithSecret> {
-  let tenant = await claimProvisioningLease(current.id, LEASE_SECONDS);
-  if (!tenant) return current;
+  const lease = await claimProvisioningLease(current.id, LEASE_SECONDS);
+  if (!lease) return current;
+  let tenant = lease.tenant;
   try {
     await seedCardProfile(tenant);
     tenant = await updateTenantRecord(tenant.id, {
@@ -123,16 +235,12 @@ async function advanceSharedProvisioning(current: TenantWithSecret): Promise<Ten
       provisioning_attempts: tenant.provisioning_attempts + 1,
     });
   } finally {
-    try {
-      tenant = await updateTenantRecord(tenant.id, { provisioning_lock_until: null });
-    } catch (error) {
-      console.error(`[velox] could not release provisioning lease for ${tenant.id}:`, messageOf(error));
-    }
+    tenant = (await releaseLease(lease)) ?? tenant;
   }
   return tenant;
 }
 
-async function applyMissingMigrations(api: ManagementClient, ref: string): Promise<string> {
+export async function applyMissingMigrations(api: ManagementClient, ref: string): Promise<string> {
   const migrations = await loadTenantMigrations();
   const applied = new Set((await api.listMigrations(ref)).map((migration) => migration.name).filter(Boolean));
   for (const migration of migrations) {
@@ -262,6 +370,61 @@ async function runStep(tenant: TenantWithSecret, api: ManagementClient, env: Pro
 }
 
 /**
+ * Members with a database of their own: nothing happens until the owner connects it. A connection
+ * that stopped while publishing the card is finished here.
+ */
+async function advanceCustomerOwnedProvisioning(current: TenantWithSecret): Promise<TenantWithSecret> {
+  if (current.provisioning_state === 'pending') {
+    // Only while still pending: a slow request must not undo the owner connecting the member,
+    // or a move to the shared database.
+    return (
+      (await updateTenantRecordIf(
+        current.id,
+        { provisioning_state: 'pending', database_owner: 'customer' },
+        { provisioning_state: 'waiting_for_owner', provisioning_error: null }
+      )) ??
+      (await getTenantById(current.id)) ??
+      current
+    );
+  }
+  if (current.provisioning_state !== 'seeding') return current;
+  const lease = await claimProvisioningLease(current.id, LEASE_SECONDS);
+  if (!lease) return current;
+  const tried = lease.tenant;
+  let tenant = tried;
+  try {
+    // The owner console may have switched on the member, or saved another project, before the lease was taken.
+    if (tried.provisioning_state === 'seeding') {
+      await seedCardProfile(tried);
+      // Switch the card on only while the member still uses the project just published.
+      tenant =
+        (await updateTenantRecordIf(
+          tried.id,
+          { provisioning_state: 'seeding', ...connectionOf(tried) },
+          { provisioning_state: 'active', provisioning_error: null, provisioning_attempts: 0, activated_at: new Date().toISOString() }
+        )) ??
+        (await getTenantById(tried.id)) ??
+        tried;
+      if (tenant.project_ref !== tried.project_ref) await removeCardProfileCopy(tried, lease);
+    }
+  } catch (error) {
+    console.error(`[velox] publishing the card in ${tried.id}'s own database failed:`, messageOf(error));
+    // Count the failure only against the connection that was tried.
+    tenant =
+      (await updateTenantRecordIf(
+        tried.id,
+        { provisioning_state: 'seeding', ...connectionOf(tried) },
+        { provisioning_error: messageOf(error), provisioning_attempts: tried.provisioning_attempts + 1 }
+      )) ??
+      (await getTenantById(tried.id)) ??
+      tried;
+  } finally {
+    tenant = (await releaseLease(lease)) ?? tenant;
+  }
+  return tenant;
+}
+
+/**
  * Moves a customer's workspace setup forward. Returns the latest record.
  * `force` retries even after repeated failures (a person pressed "Try again").
  */
@@ -274,6 +437,7 @@ export async function advanceProvisioning(
   if (isSettled(current)) return current;
   if (!options.force && current.provisioning_attempts >= MAX_AUTOMATIC_ATTEMPTS) return current;
   if (isSharedTenant(current)) return advanceSharedProvisioning(current);
+  if (isCustomerOwned(current)) return advanceCustomerOwnedProvisioning(current);
 
   const env = await loadProvisioningEnv();
   if (!env) {
@@ -283,8 +447,9 @@ export async function advanceProvisioning(
     });
   }
 
-  let tenant = await claimProvisioningLease(tenantId, LEASE_SECONDS);
-  if (!tenant) return current;
+  const lease = await claimProvisioningLease(tenantId, LEASE_SECONDS);
+  if (!lease) return current;
+  let tenant = lease.tenant;
 
   const api = createManagementClient(env);
   const deadline = Date.now() + (options.budgetMs ?? DEFAULT_BUDGET_MS);
@@ -305,11 +470,7 @@ export async function advanceProvisioning(
       provisioning_attempts: tenant.provisioning_attempts + 1,
     });
   } finally {
-    try {
-      tenant = await updateTenantRecord(tenant.id, { provisioning_lock_until: null });
-    } catch (error) {
-      console.error(`[velox] could not release provisioning lease for ${tenant.id}:`, messageOf(error));
-    }
+    tenant = (await releaseLease(lease)) ?? tenant;
   }
   return tenant;
 }
@@ -320,10 +481,27 @@ export async function retryFailedProvisioning(tenantId: string, mode: 'recheck' 
   if (!tenant) throw new Error('Customer not found.');
   if (tenant.provisioning_state === 'active') return tenant;
 
+  if (isCustomerOwned(tenant)) {
+    // Their database is connected by the owner: go back to waiting for it, or finish publishing.
+    // Only while still failed with the same connection, so two quick presses cannot undo a newer step.
+    if (tenant.provisioning_state === 'failed') {
+      await updateTenantRecordIf(
+        tenant.id,
+        { provisioning_state: 'failed', database_owner: 'customer', ...connectionOf(tenant) },
+        { provisioning_state: tenant.secret_key_ciphertext ? 'seeding' : 'waiting_for_owner', provisioning_error: null, provisioning_attempts: 0 }
+      );
+    }
+    return advanceProvisioning(tenant.id, { force: true });
+  }
+
   if (isSharedTenant(tenant)) {
     // No project to re-check or replace: just run the one setup step again.
     if (tenant.provisioning_state === 'failed') {
-      await updateTenantRecord(tenant.id, { provisioning_state: 'pending', provisioning_error: null, provisioning_attempts: 0 });
+      await updateTenantRecordIf(
+        tenant.id,
+        { provisioning_state: 'failed' },
+        { provisioning_state: 'pending', provisioning_error: null, provisioning_attempts: 0 }
+      );
     }
     return advanceProvisioning(tenant.id, { force: true });
   }
@@ -359,19 +537,31 @@ export async function applySchemaUpdates(tenantId: string): Promise<TenantWithSe
   // Shared members' tables are updated with the central project's migrations.
   if (isSharedTenant(current)) return current;
   const env = await loadProvisioningEnv();
-  if (!env) {
-    throw new Error('Connect Supabase on the /setup page (or set SUPABASE_ACCESS_TOKEN) and set SUPABASE_ORG_SLUG to manage customer databases.');
+  const customerOwned = isCustomerOwned(current);
+  const byHand = new ActionError(
+    'Velox cannot install updates in this database by itself. Download the update SQL, run it in the SQL Editor of the member’s Supabase project, then press Check now.'
+  );
+  if (customerOwned && (!env || !current.project_ref || !(await canManageProject(env, current.project_ref).catch(() => false)))) {
+    throw byHand;
   }
-  const tenant = await claimProvisioningLease(tenantId, LEASE_SECONDS);
-  if (!tenant) throw new Error('This customer is busy with another setup step. Try again in a minute.');
+  if (!env) {
+    throw new ActionError('Connect Supabase on the /setup page (or set SUPABASE_ACCESS_TOKEN) and set SUPABASE_ORG_SLUG to manage customer databases.');
+  }
+  const lease = await claimProvisioningLease(tenantId, LEASE_SECONDS);
+  if (!lease) throw new ActionError(BUSY);
+  const tenant = lease.tenant;
   try {
-    if (tenant.provisioning_state !== 'active') {
-      throw new Error('Schema updates apply only to active workspaces. Finish setup first.');
+    // A suspended member's database stays as it was, so it can be updated too.
+    if (tenant.provisioning_state !== 'active' && tenant.provisioning_state !== 'suspended') {
+      throw new ActionError('Updates install only once the member’s setup has finished.');
     }
     const version = await applyMissingMigrations(createManagementClient(env), requireRef(tenant));
-    return await updateTenantRecord(tenant.id, { schema_version: version, provisioning_lock_until: null });
+    return await updateTenantRecord(tenant.id, { schema_version: version });
   } catch (error) {
-    await updateTenantRecord(tenant.id, { provisioning_lock_until: null }).catch(() => undefined);
+    // A member's own project may let the owner read it but not change it through the API.
+    if (customerOwned && error instanceof ManagementApiError && [401, 403, 404].includes(error.status)) throw byHand;
     throw error;
+  } finally {
+    await releaseLease(lease);
   }
 }

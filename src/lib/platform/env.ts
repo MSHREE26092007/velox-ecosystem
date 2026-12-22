@@ -60,10 +60,12 @@ export function getProvisioningEnv(): ProvisioningEnv | null {
 
 /**
  * Where new members' data goes: 'shared' (default) keeps it in the central project, kept apart by
- * tenant_id; 'dedicated' creates a Supabase project per member (needs the Management API settings).
+ * tenant_id; 'dedicated' creates a Supabase project per member (needs the Management API settings);
+ * 'customer' waits for the owner to connect a Supabase project in the member's own account.
  */
-export function getTenantDatabaseMode(): 'shared' | 'dedicated' {
-  return read('TENANT_DATABASE_MODE')?.toLowerCase() === 'dedicated' ? 'dedicated' : 'shared';
+export function getTenantDatabaseMode(): 'shared' | 'dedicated' | 'customer' {
+  const mode = read('TENANT_DATABASE_MODE')?.toLowerCase();
+  return mode === 'dedicated' || mode === 'customer' ? mode : 'shared';
 }
 
 /** Names of the settings that are still missing, for setup screens. Never returns values. */
@@ -73,6 +75,8 @@ export function missingPlatformSettings(): string[] {
   if (getTenantDatabaseMode() === 'dedicated') {
     required.push('SUPABASE_ACCESS_TOKEN', 'SUPABASE_ORG_SLUG', 'TENANT_SECRETS_KEY');
   }
+  // Members' own databases are connected by hand; only their keys need encrypting.
+  if (getTenantDatabaseMode() === 'customer') required.push('TENANT_SECRETS_KEY');
   return required.filter((name) => !read(name));
 }
 

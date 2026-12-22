@@ -10,12 +10,17 @@ const STYLES: Record<ProvisioningState, string> = {
   active: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200',
   failed: 'border-red-500/40 bg-red-500/10 text-red-200',
   suspended: 'border-amber-500/40 bg-amber-500/10 text-amber-200',
+  waiting_for_owner: 'border-amber-500/40 bg-amber-500/10 text-amber-200',
+};
+
+const LABELS: Partial<Record<ProvisioningState, string>> = {
+  waiting_for_owner: 'needs database',
 };
 
 export function StateBadge({ state }: { state: ProvisioningState }) {
   return (
     <span className={`inline-flex shrink-0 rounded-full border px-2.5 py-0.5 font-mono text-[11px] ${STYLES[state]}`}>
-      {state.replace(/_/g, ' ')}
+      {LABELS[state] ?? state.replace(/_/g, ' ')}
     </span>
   );
 }

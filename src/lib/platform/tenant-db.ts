@@ -45,6 +45,11 @@ export function isSharedTenant(tenant: Pick<TenantWithSecret, 'database_mode'>):
   return tenant.database_mode !== 'dedicated';
 }
 
+/** The member's data is in a Supabase project of their own account, connected by the owner. */
+export function isCustomerOwned(tenant: Pick<TenantWithSecret, 'database_owner'>): boolean {
+  return tenant.database_owner === 'customer';
+}
+
 // ---------------------------------------------------------------------------
 // Shared members
 // ---------------------------------------------------------------------------

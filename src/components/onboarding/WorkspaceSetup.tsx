@@ -24,6 +24,17 @@ const SHARED_STEPS: Step[] = [
   { state: 'seeding', label: 'Publishing your card' },
 ];
 
+const OWN_DATABASE_STEPS: Step[] = [
+  { state: 'pending', label: 'Reserving your card address' },
+  { state: 'waiting_for_owner', label: 'The Velox team sets up your own private database' },
+  { state: 'seeding', label: 'Publishing your card' },
+];
+
+function pollDelay(state: ProvisioningState): number {
+  if (state === 'waiting_for_owner') return 15_000;
+  return state === 'waiting_for_project' ? 4000 : 1500;
+}
+
 function stepIndex(steps: Step[], state: ProvisioningState): number {
   if (state === 'active') return steps.length;
   const index = steps.findIndex((step) => step.state === state);
@@ -45,7 +56,7 @@ export function WorkspaceSetup({ initial }: { initial: ProvisioningStatus }) {
     }
     if (halted) return;
     let cancelled = false;
-    const delay = status.state === 'waiting_for_project' ? 4000 : 1500;
+    const delay = pollDelay(status.state);
     const timer = setTimeout(async () => {
       try {
         const result = await pollWorkspaceAction();
@@ -66,7 +77,8 @@ export function WorkspaceSetup({ initial }: { initial: ProvisioningStatus }) {
     };
   }, [status, pollFailures, halted, router]);
 
-  const steps = status.shared ? SHARED_STEPS : DEDICATED_STEPS;
+  const steps = status.shared ? SHARED_STEPS : status.ownDatabase ? OWN_DATABASE_STEPS : DEDICATED_STEPS;
+  const waitingForTeam = status.state === 'waiting_for_owner';
   const current = stepIndex(steps, status.state);
 
   return (
@@ -126,6 +138,12 @@ export function WorkspaceSetup({ initial }: { initial: ProvisioningStatus }) {
             The Velox support team can see this too and will help if it keeps failing.
           </p>
         </div>
+      ) : waitingForTeam ? (
+        <Notice tone="info">
+          Your card data will be kept in a Supabase database of your own. The Velox team prepares it with you and then
+          switches your card on. You can close this page: sign in again later and you will go straight to your dashboard
+          once it is ready.
+        </Notice>
       ) : (
         <p className="text-center text-[11px] text-zinc-500">
           You can keep this page open. We will take you to your dashboard when it is ready.

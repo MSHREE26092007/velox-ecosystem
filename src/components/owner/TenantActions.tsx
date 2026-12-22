@@ -22,12 +22,15 @@ export function TenantActions({
   state,
   schemaOutdated,
   shared = false,
+  customerOwned = false,
 }: {
   tenantId: string;
   state: ProvisioningState;
   schemaOutdated: boolean;
   /** Shared-database member: there is no project to re-check, replace or update. */
   shared?: boolean;
+  /** The member's own database: connected and updated from the database panel instead. */
+  customerOwned?: boolean;
 }) {
   const router = useRouter();
   const [message, setMessage] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
@@ -62,17 +65,17 @@ export function TenantActions({
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap gap-2">
-        {settingUp ? (
+        {settingUp && !(customerOwned && state === 'waiting_for_owner') ? (
           <SecondaryButton pending={running === 'Continue setup'} onClick={() => run('Continue setup', () => ownerContinueSetupAction(tenantId), setupResult)}>
             Continue setup
           </SecondaryButton>
         ) : null}
-        {state === 'failed' && shared ? (
+        {state === 'failed' && (shared || customerOwned) ? (
           <SecondaryButton pending={running === 'Try setup again'} onClick={() => run('Try setup again', () => ownerRetryFailedAction(tenantId, 'recheck'), setupResult)}>
             Try setup again
           </SecondaryButton>
         ) : null}
-        {state === 'failed' && !shared ? (
+        {state === 'failed' && !shared && !customerOwned ? (
           <>
             <SecondaryButton pending={running === 'Re-check project'} onClick={() => run('Re-check project', () => ownerRetryFailedAction(tenantId, 'recheck'), setupResult)}>
               Re-check project
@@ -92,7 +95,7 @@ export function TenantActions({
             </SecondaryButton>
           </>
         ) : null}
-        {state === 'active' && schemaOutdated && !shared ? (
+        {state === 'active' && schemaOutdated && !shared && !customerOwned ? (
           <SecondaryButton pending={running === 'Apply schema updates'} onClick={() => run('Apply schema updates', () => ownerApplySchemaAction(tenantId), (version) => `Schema is up to date (${version ?? 'unknown'}).`)}>
             Apply schema updates
           </SecondaryButton>

@@ -36,7 +36,7 @@ export function getControlPlaneAnon(): SupabaseClient {
 }
 
 export const TENANT_COLUMNS =
-  'id, owner_user_id, owner_email, slug, full_name, business_name, job_title, phone, card_uid, database_mode, project_ref, project_name, project_region, project_status, project_url, publishable_key, schema_version, provisioning_state, provisioning_error, provisioning_attempts, created_at, updated_at, activated_at';
+  'id, owner_user_id, owner_email, slug, full_name, business_name, job_title, phone, card_uid, database_mode, database_owner, project_ref, project_name, project_region, project_status, project_url, publishable_key, schema_version, provisioning_state, provisioning_error, provisioning_attempts, created_at, updated_at, activated_at, card_model, card_given_on, owner_note, usage_database_bytes, usage_file_bytes, usage_file_count, usage_checked_at, database_check_error';
 
 /** Server-only view of a tenant that also carries the encrypted database key. */
 export interface TenantWithSecret extends TenantRecord {
@@ -117,7 +117,8 @@ export async function createTenantRecord(input: {
   jobTitle: string | null;
   phone: string | null;
   region: string;
-  databaseMode: 'shared' | 'dedicated';
+  /** customer: the member's data goes into their own database, which the owner connects later. */
+  databaseMode: 'shared' | 'dedicated' | 'customer';
 }): Promise<TenantWithSecret> {
   const { data, error } = await getControlPlaneAdmin()
     .from('tenants')
@@ -130,7 +131,11 @@ export async function createTenantRecord(input: {
       job_title: input.jobTitle,
       phone: input.phone,
       project_region: input.region,
-      database_mode: input.databaseMode,
+      database_mode: input.databaseMode === 'shared' ? 'shared' : 'dedicated',
+      database_owner: input.databaseMode === 'customer' ? 'customer' : 'velox',
+      // A member with a database of their own waits for the owner from the start, so an interrupted
+      // sign-up still shows under Need a database.
+      ...(input.databaseMode === 'customer' ? { provisioning_state: 'waiting_for_owner' } : {}),
     })
     .select(TENANT_WITH_SECRET_COLUMNS)
     .single();
@@ -167,8 +172,29 @@ export type TenantPatch = Partial<
     | 'provisioning_error'
     | 'provisioning_attempts'
     | 'activated_at'
+    | 'database_mode'
+    | 'database_owner'
+    | 'card_model'
+    | 'card_given_on'
+    | 'owner_note'
+    | 'usage_database_bytes'
+    | 'usage_file_bytes'
+    | 'usage_file_count'
+    | 'usage_checked_at'
+    | 'database_check_error'
   >
 > & { provisioning_lock_until?: string | null };
+
+export const PROJECT_ALREADY_CONNECTED = 'This project is already connected to another member.';
+
+function failTenantUpdate(error: { message: string; code?: string }): never {
+  if (error.code === '23505') {
+    if (error.message.includes('card_uid')) throw new Error('That NFC card is already linked to another customer.');
+    if (error.message.includes('project_ref')) throw new Error(PROJECT_ALREADY_CONNECTED);
+    throw new Error('That card address is already taken.');
+  }
+  fail('Could not update the customer', error);
+}
 
 export async function updateTenantRecord(id: string, patch: TenantPatch): Promise<TenantWithSecret> {
   const { data, error } = await getControlPlaneAdmin()
@@ -177,23 +203,102 @@ export async function updateTenantRecord(id: string, patch: TenantPatch): Promis
     .eq('id', id)
     .select(TENANT_WITH_SECRET_COLUMNS)
     .single();
-  if (error) {
-    if (error.code === '23505') {
-      throw new Error(error.message.includes('card_uid') ? 'That NFC card is already linked to another customer.' : 'That card address is already taken.');
-    }
-    fail('Could not update the customer', error);
-  }
+  if (error) failTenantUpdate(error);
   return data as TenantWithSecret;
 }
 
+/** Columns a conditional update can check. The encrypted key changes on every save, so with the
+ * project ref it tells which connection a request read; `usage_checked_at` tells which check was last saved,
+ * and `schema_version` which database version was last recorded (by a check or by installing updates). */
+export type TenantRevision = Partial<
+  Pick<
+    TenantWithSecret,
+    'provisioning_state' | 'database_owner' | 'project_ref' | 'secret_key_ciphertext' | 'usage_checked_at' | 'schema_version'
+  >
+>;
+
+/**
+ * Updates a customer only while their record still has the `expected` values (null: still empty),
+ * so a slow request never overwrites a newer decision (a suspension, a move to the shared database,
+ * newer keys). Returns null, and changes nothing, when the record no longer matches.
+ */
+export async function updateTenantRecordIf(
+  id: string,
+  expected: TenantRevision,
+  patch: TenantPatch
+): Promise<TenantWithSecret | null> {
+  let query = getControlPlaneAdmin().from('tenants').update(patch).eq('id', id);
+  for (const [column, value] of Object.entries(expected)) {
+    if (value === undefined) continue;
+    query = value === null ? query.is(column, null) : query.eq(column, value);
+  }
+  const { data, error } = await query.select(TENANT_WITH_SECRET_COLUMNS);
+  if (error) failTenantUpdate(error);
+  return ((data ?? []) as TenantWithSecret[])[0] ?? null;
+}
+
+/** The connection a request read: which project, and which saved key. */
+export function connectionOf(tenant: TenantWithSecret): Pick<TenantRevision, 'project_ref' | 'secret_key_ciphertext'> {
+  return { project_ref: tenant.project_ref, secret_key_ciphertext: tenant.secret_key_ciphertext };
+}
+
+/** A provisioning lease held by this request: the customer as claimed, and the lock time it set. */
+export interface ProvisioningLease {
+  tenant: TenantWithSecret;
+  /** Set by each claim or renewal, and later than any earlier lock: it tells this request's lease from the next one's. */
+  lockedUntil: string;
+}
+
+const LEASE_COLUMNS = `${TENANT_WITH_SECRET_COLUMNS}, provisioning_lock_until`;
+
+function leaseFrom(data: unknown): ProvisioningLease | null {
+  const row = ((data ?? []) as Array<TenantWithSecret & { provisioning_lock_until: string }>)[0];
+  if (!row) return null;
+  const { provisioning_lock_until: lockedUntil, ...tenant } = row;
+  return { tenant, lockedUntil };
+}
+
 /** Takes the provisioning lease; returns null when another request holds it. */
-export async function claimProvisioningLease(tenantId: string, leaseSeconds: number): Promise<TenantWithSecret | null> {
+export async function claimProvisioningLease(tenantId: string, leaseSeconds: number): Promise<ProvisioningLease | null> {
   const { data, error } = await getControlPlaneAdmin()
     .rpc('claim_tenant_provisioning', { p_tenant_id: tenantId, p_lease_seconds: leaseSeconds })
-    .select(TENANT_WITH_SECRET_COLUMNS);
+    .select(LEASE_COLUMNS);
   if (error) fail('Could not start workspace setup', error);
-  const rows = (data ?? []) as TenantWithSecret[];
-  return rows[0] ?? null;
+  return leaseFrom(data);
+}
+
+/**
+ * Extends this request's lease to `leaseSeconds` from now, while it is still this request's (also when
+ * it ran out and nobody took it). Returns the member's latest record, or null when the lease moved on.
+ */
+export async function renewProvisioningLease(lease: ProvisioningLease, leaseSeconds: number): Promise<TenantWithSecret | null> {
+  const { data, error } = await getControlPlaneAdmin()
+    .from('tenants')
+    .update({ provisioning_lock_until: new Date(Date.now() + leaseSeconds * 1000).toISOString() })
+    .eq('id', lease.tenant.id)
+    .eq('provisioning_lock_until', lease.lockedUntil)
+    .select(LEASE_COLUMNS);
+  if (error) fail('Could not extend workspace setup', error);
+  const renewed = leaseFrom(data);
+  if (!renewed) return null;
+  lease.lockedUntil = renewed.lockedUntil;
+  return renewed.tenant;
+}
+
+/**
+ * Gives the lease back only while it is still this request's: a request that ran past its lease must
+ * not free the lease of the request that took over. Returns the latest record, or null (nothing
+ * changed) when the lease had already moved on.
+ */
+export async function releaseProvisioningLease(lease: ProvisioningLease): Promise<TenantWithSecret | null> {
+  const { data, error } = await getControlPlaneAdmin()
+    .from('tenants')
+    .update({ provisioning_lock_until: null })
+    .eq('id', lease.tenant.id)
+    .eq('provisioning_lock_until', lease.lockedUntil)
+    .select(TENANT_WITH_SECRET_COLUMNS);
+  if (error) fail('Could not finish workspace setup', error);
+  return ((data ?? []) as TenantWithSecret[])[0] ?? null;
 }
 
 export async function searchTenants(query: string, limit = 50): Promise<TenantRecord[]> {

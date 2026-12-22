@@ -102,13 +102,20 @@ export default function TermsPage() {
             stop features; if we stop the service, we will give you time to download your data.
           </li>
           <li>Do not try to break, overload, copy or misuse the service, or read data that is not yours.</li>
+          <li>
+            Your workspace may be kept in a Supabase project in your own Supabase account, which we set up with you. That project is
+            yours: Supabase’s terms apply to it, and any plan or charges there are between you and Supabase. You let us keep an
+            encrypted access key to it and use it to run your card, dashboard and support. If the project is paused, over its free
+            limits or deleted, your card may not work until it is restored.
+          </li>
         </List>
       </Section>
 
       <Section id="ending" title="8. Ending your account">
         <p>
-          You can stop using Velox Connect at any time. To delete your account and its data, contact us. We may suspend or close
-          accounts that break these terms or the law, or that put others at risk.
+          You can stop using Velox Connect at any time. To delete your account and its data, contact us. If your workspace is in your
+          own Supabase account, we delete the access key we keep; the project and its data stay in your account until you delete
+          them there. We may suspend or close accounts that break these terms or the law, or that put others at risk.
         </p>
       </Section>
 

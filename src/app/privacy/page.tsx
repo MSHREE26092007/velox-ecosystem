@@ -78,8 +78,9 @@ export default function PrivacyPolicyPage() {
             <List>
               <li>Your card is public. Anyone with its link can see everything you put on it.</li>
               <li>
-                Each member’s card, leads, contacts and wallet records are kept apart from every other member’s, in
-                our database in Mumbai, India.
+                Each member’s card, leads, contacts and wallet records are kept in a database in the member’s own
+                Supabase account, which we set up with them. Members without one use our database in Mumbai, India,
+                where their records are kept apart from every other member’s.
               </li>
               <li>We don’t use advertising, analytics or tracking tools, and we don’t sell personal data.</li>
               <li>Our support staff can search inside members’ workspaces to help, and every search is recorded.</li>
@@ -244,20 +245,27 @@ export default function PrivacyPolicyPage() {
                 Accounts: in Supabase’s sign-in service and our database, in Mumbai, India. The database holds the
                 list of members (name, email, business name, job title, phone and card address), directory listings,
                 card orders, Velox card links, card view counts, messages sent to us from the Contact us page, and
-                the record of support staff access.
+                the record of support staff access. For each member it also holds our own record of their card (the
+                card model, the date they got it and a private note), how much storage their workspace uses, and, if
+                their workspace is in their own Supabase account, that project’s address and an access key to it.
               </li>
               <li>
-                Each member’s workspace: in the same database in Mumbai, India, with every record marked with the
-                member it belongs to. It holds their card, products, leads, brochures, saved contacts, wallet records
-                and entry check-in records.
+                Each member’s workspace: in a Supabase project in the member’s own Supabase account, which we set up
+                with them, normally in Mumbai, India. It holds their card, products, leads, brochures, saved contacts,
+                wallet records and entry check-in records. We keep the project’s access key encrypted so that the card
+                and dashboard can work. Supabase’s own terms and privacy policy apply to that account.
+              </li>
+              <li>
+                Members without a database of their own: their workspace is in our database in Mumbai, India, with
+                every record marked with the member it belongs to.
               </li>
               <li>
                 Website: hosted by Vercel, with servers in Mumbai. Pages and public files may be delivered through
                 Vercel’s worldwide network.
               </li>
               <li>
-                Files: photos, product images, catalog PDFs and other files that members share on their card are
-                public files.
+                Files: kept with the member’s workspace. Photos, product images, catalog PDFs and other files that
+                members share on their card are public files.
                 Brochures that visitors send are private, and the member opens them with links that expire after one
                 hour.
               </li>
@@ -271,15 +279,20 @@ export default function PrivacyPolicyPage() {
           <Section id="who-can-see-it" title="6. Who can see your data">
             <List>
               <li>Anyone: your card and its products, and your directory listing if you switch it on.</li>
-              <li>You: everything in your own workspace.</li>
+              <li>
+                You: everything in your own workspace. If it is in your own Supabase account, you can also open and
+                manage it there.
+              </li>
               <li>
                 Our support staff: they read the messages you send us, can see the list of members, and can search
                 inside members’ workspaces
                 (leads, contacts, products and wallet records) to help with support. Every such search is recorded
                 with the staff account, the member (when one member’s workspace is searched), the search words (up to
                 200 characters) and the time. Suspending, reactivating or repairing a member’s workspace is recorded
-                too, and so is switching off or unlinking their Velox cards. Today, only the owner of Velox Connect
-                has this access.
+                too, and so are switching off or unlinking their Velox cards, connecting their own database, checking
+                its storage use and changing their card details. If a member invites us to their Supabase
+                organization, we can also open their project there to install updates. Today, only the owner of
+                Velox Connect has this access.
               </li>
               <li>
                 Our order staff: if you buy cards from our shop, they see your order, contact details, delivery
@@ -315,8 +328,10 @@ export default function PrivacyPolicyPage() {
           <Section id="how-long" title="8. How long we keep data">
             <p>
               Nothing is deleted automatically today. Your data stays until you delete it, or until you ask us to
-              close your account, when we delete your account, card and workspace. We keep card orders for as long
-              as tax and accounting laws require.
+              close your account, when we delete your account, card and workspace. If your workspace is in your own
+              Supabase account, we delete the access key we keep and stop using the project; the project and its data
+              stay in your account until you delete them there. We keep card orders for as long as tax and accounting
+              laws require.
             </p>
           </Section>
 

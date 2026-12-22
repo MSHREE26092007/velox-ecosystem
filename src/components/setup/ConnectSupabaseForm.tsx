@@ -5,7 +5,13 @@ import { useRouter } from 'next/navigation';
 import { connectSupabaseAction } from '@/app/setup/actions';
 import { Field, Notice, PrimaryButton, TextInput } from '@/components/ui/form';
 
-export function ConnectSupabaseForm({ connected }: { connected: boolean }) {
+export function ConnectSupabaseForm({
+  connected,
+  successText = 'Connected. New members now get their own private database automatically.',
+}: {
+  connected: boolean;
+  successText?: string;
+}) {
   const router = useRouter();
   const [token, setToken] = useState('');
   const [message, setMessage] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
@@ -24,7 +30,7 @@ export function ConnectSupabaseForm({ connected }: { connected: boolean }) {
             return;
           }
           setToken('');
-          setMessage({ tone: 'success', text: 'Connected. New members now get their own private database automatically.' });
+          setMessage({ tone: 'success', text: successText });
           router.refresh();
         });
       }}

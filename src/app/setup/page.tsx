@@ -14,6 +14,8 @@ const TOKENS_PAGE = 'https://supabase.com/dashboard/account/tokens';
 // One-time platform setup for dedicated mode (TENANT_DATABASE_MODE=dedicated): the owner
 // pastes the Supabase access token that creates each member's private database. Anyone may submit, but only a token from the Velox Supabase
 // organization is accepted, so only the owner (or their team in Supabase) can set it.
+// With members' own databases (TENANT_DATABASE_MODE=customer) the token is optional: it lets Velox install
+// tables and updates in members' projects whose organizations invited the owner.
 export default async function SetupPage() {
   if (!getControlPlaneEnv()) return <PlatformSetupNotice missing={missingPlatformSettings()} />;
   const footer = (
@@ -38,12 +40,16 @@ export default async function SetupPage() {
   }
 
   const connection = await getSupabaseConnection();
+  const customerMode = getTenantDatabaseMode() === 'customer';
+  const whatItDoes = customerMode
+    ? 'Velox installs the tables and later updates by itself in members’ own projects whose organization invited you.'
+    : 'New members get their own private database automatically.';
 
   if (connection.source === 'hosting') {
     return (
       <AuthShell
         title="Supabase is connected"
-        subtitle="The access token comes from the hosting settings (SUPABASE_ACCESS_TOKEN). New members get their own private database automatically."
+        subtitle={`The access token comes from the hosting settings (SUPABASE_ACCESS_TOKEN). ${whatItDoes}`}
         footer={footer}
       >
         <p className="flex items-center gap-2 text-sm text-emerald-300">
@@ -60,8 +66,10 @@ export default async function SetupPage() {
       title={connected ? 'Supabase is connected' : 'Connect Supabase'}
       subtitle={
         connected
-          ? 'New members get their own private database automatically.'
-          : 'Velox Connect needs one access token from your Supabase account to create a private database for each new member. You only do this once.'
+          ? whatItDoes
+          : customerMode
+            ? 'Optional. Members keep their data in their own Supabase projects. With your access token saved here, Velox installs the tables and later updates in a member’s project by itself once they invite you to their organization. Saving the token also needs SUPABASE_ORG_SLUG (your own Supabase organization) in the hosting settings. Without them, you run the setup SQL by hand.'
+            : 'Velox Connect needs one access token from your Supabase account to create a private database for each new member. You only do this once.'
       }
       footer={footer}
     >
@@ -114,7 +122,7 @@ export default async function SetupPage() {
           </li>
         </ol>
 
-        <ConnectSupabaseForm connected={connected} />
+        <ConnectSupabaseForm connected={connected} successText={customerMode ? `Connected. ${whatItDoes}` : undefined} />
       </div>
     </AuthShell>
   );

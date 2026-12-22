@@ -35,6 +35,14 @@ function describe(entry: SupportAccessEntry, showMember: boolean): ReactNode {
       return showMember ? <>Switched off {member}’s Velox card {entry.query}</> : <>Switched off Velox card {entry.query}</>;
     case 'card_on':
       return showMember ? <>Switched on {member}’s Velox card {entry.query}</> : <>Switched on Velox card {entry.query}</>;
+    case 'database_connect':
+      return showMember ? <>Connection to {member}’s own database (new or changed keys)</> : <>Connection to their own database (new or changed keys)</>;
+    case 'database_shared':
+      return showMember ? <>Moved {member} to the shared database</> : <>Moved to the shared database</>;
+    case 'usage_check':
+      return showMember ? <>Checked {member}’s storage use</> : <>Checked storage use</>;
+    case 'card_details':
+      return showMember ? <>Updated {member}’s card details</> : <>Updated card details</>;
     case 'card_unlink':
       return showMember ? <>Unlinked Velox card {entry.query} from {member}</> : <>Unlinked Velox card {entry.query}</>;
     default:
