@@ -1,0 +1,11 @@
+{
+  "name": "velox-connect-e2e",
+  "private": true,
+  "description": "End-to-end tests for Velox Connect against a local Supabase stand-in. Run them with: bash e2e/run.sh [shared|customer|dedicated]",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "0.6.3"
+  }
+}

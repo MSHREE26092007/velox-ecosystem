@@ -1,0 +1,1371 @@
+// End-to-end walk through Velox Connect in shared-database mode (the default),
+// against the local Supabase stand-in.
+// Usage: bash e2e/run.sh shared   (builds and starts the app on :3000 and the stand-in on :54321)
+import { createRequire } from 'node:module';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import zlib from 'node:zlib';
+
+const require = createRequire(import.meta.url);
+// Playwright comes from e2e/node_modules or a copy already installed on the computer (see e2e/README.md).
+const { chromium } = require('playwright');
+
+const APP = 'http://localhost:3000';
+const MOCK = 'http://localhost:54321';
+const SHOTS = new URL('./.run/shots/', import.meta.url).pathname;
+fs.mkdirSync(SHOTS, { recursive: true });
+
+const A = { name: 'Ananya Sharma', email: 'ananya@shree.example', password: 'Velox-pass-2026', slug: 'ananya', business: 'Shree Groups' };
+const B = { name: 'Rohan Iyer', email: 'rohan@iyer.example', password: 'Rohan-pass-2026', slug: 'rohan-iyer', business: 'Iyer Textiles' };
+const C = { name: 'Meera Nair', email: 'meera@nair.example', password: 'Meera-pass-2026', slug: 'meera', business: 'Nair Foods' };
+const E = { name: 'Esha Kapoor', email: 'esha@kapoor.example', password: 'Esha-pass-2026', slug: 'esha', business: 'Kapoor Prints' };
+// A real phone browser: card views from headless browsers and scripts are not counted.
+const PHONE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
+// Test-only keys come from e2e/run.sh, which makes them once per checkout.
+const MGMT_TOKEN = process.env.MOCK_MGMT_TOKEN;
+assert.ok(MGMT_TOKEN && process.env.MOCK_CP_ANON_KEY, 'Run the suites with e2e/run.sh, which makes the test-only keys.');
+
+// ---------------------------------------------------------------- helpers
+let passed = 0;
+let failed = 0;
+const problems = [];
+async function step(name, fn) {
+  const started = Date.now();
+  try {
+    await fn();
+    passed += 1;
+    console.log(`  ok   ${name} (${Date.now() - started}ms)`);
+  } catch (error) {
+    failed += 1;
+    problems.push(`${name}: ${error.message.split('\n')[0]}`);
+    console.log(`  FAIL ${name}\n       ${error.message.split('\n').slice(0, 4).join('\n       ')}`);
+  }
+}
+
+function crc32(buf) {
+  let crc = 0xffffffff;
+  for (const byte of buf) {
+    let c = (crc ^ byte) & 0xff;
+    for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    crc = (crc >>> 8) ^ c;
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+function pngChunk(type, data) {
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length);
+  const body = Buffer.concat([Buffer.from(type), data]);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(body));
+  return Buffer.concat([len, body, crc]);
+}
+function png(width, height, color) {
+  const raw = Buffer.alloc((width * 3 + 1) * height);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const [r, g, b] = color(x / width, y / height);
+      const o = y * (width * 3 + 1) + 1 + x * 3;
+      raw[o] = r;
+      raw[o + 1] = g;
+      raw[o + 2] = b;
+    }
+  }
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    pngChunk('IHDR', ihdr),
+    pngChunk('IDAT', zlib.deflateSync(raw)),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+const AVATAR = png(160, 160, (x, y) => [16 + 40 * x, 120 + 100 * y, 110 + 60 * x]);
+const PRODUCT_PHOTO = png(240, 180, (x, y) => [230 - 60 * y, 150 + 80 * x, 40]);
+const BROCHURE = Buffer.from(
+  '%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n' +
+    '3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n'
+);
+
+async function mockSql(query, params = [], project = 'cp') {
+  const res = await fetch(`${MOCK}/__mock/sql`, { method: 'POST', body: JSON.stringify({ query, params, project }) });
+  const body = await res.json();
+  if (!res.ok) throw new Error(`mock sql failed: ${body.message}`);
+  return body;
+}
+async function mockState() {
+  return (await fetch(`${MOCK}/__mock/state`)).json();
+}
+
+// CHROMIUM_PATH can point at an installed Chromium when Playwright's own browser download doesn't match it.
+const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
+const browserErrors = [];
+function watch(page, who) {
+  page.on('pageerror', (error) => browserErrors.push(`${who}: ${error.message}`));
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') browserErrors.push(`${who} console: ${msg.text().slice(0, 300)}`);
+  });
+  page.on('dialog', (dialog) => dialog.accept());
+  page.on('response', (response) => {
+    if (response.status() >= 400) browserErrors.push(`${who} HTTP ${response.status()} ${response.url().replace(/token=[^&]+/, 'token=…')}`);
+  });
+  return page;
+}
+async function newPage(who, options = {}) {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 860 }, timezoneId: 'Asia/Kolkata', locale: 'en-IN', ...options });
+  return watch(await context.newPage(), who);
+}
+async function shot(page, name, fullPage = true) {
+  await page.waitForTimeout(350);
+  await page.screenshot({ path: `${SHOTS}${name}.png`, fullPage });
+}
+
+async function signUpAndOnboard(page, person, { phone, onSignupPage = false }) {
+  if (!onSignupPage) await page.goto(`${APP}/signup`);
+  await page.getByLabel('Full name').fill(person.name);
+  await page.getByLabel('Work email').fill(person.email);
+  await page.getByLabel('Password').fill(person.password);
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await page.waitForURL('**/onboarding', { timeout: 20000 });
+  const fullName = page.getByLabel('Your full name');
+  if (!(await fullName.inputValue())) await fullName.fill(person.name);
+  await page.getByLabel('Business name').fill(person.business);
+  await page.getByLabel('Role').fill('Founder');
+  await page.getByLabel('Phone / WhatsApp').fill(phone);
+  await page.getByLabel('Card address').fill(person.slug);
+  await page.waitForTimeout(900);
+  await page.getByRole('button', { name: 'Create my private workspace' }).click();
+}
+
+// ---------------------------------------------------------------- run
+console.log('Velox Connect end-to-end run');
+const pageA = await newPage('A');
+const pageB = await newPage('B');
+const visitor = await newPage('visitor', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+let tenantA;
+let tenantB;
+
+await step('home page shows sign-up, directory and no setup warning', async () => {
+  await pageA.goto(APP);
+  await pageA.getByRole('link', { name: 'Get your Velox card' }).waitFor();
+  assert.equal(await pageA.getByText('Platform setup needed').count(), 0);
+  await shot(pageA, '01-home');
+});
+
+await step('home, sign-up, shop and sitemap link to the five policy pages, which are public and complete', async () => {
+  const page = await newPage('home-links');
+  await page.goto(APP);
+  assert.equal(await page.getByRole('link', { name: 'Shop', exact: true }).first().getAttribute('href'), '/shop');
+  assert.equal(await page.getByRole('link', { name: 'Card shop' }).first().getAttribute('href'), '/shop');
+  const pages = [
+    ['Privacy Policy', '/privacy'],
+    ['Terms', '/terms'],
+    ['Refunds & cancellations', '/refunds'],
+    ['Shipping', '/shipping'],
+    ['Contact us', '/contact'],
+  ];
+  for (const [label, href] of pages) {
+    assert.equal(await page.getByRole('link', { name: label, exact: true }).first().getAttribute('href'), href, `home links ${href}`);
+  }
+  await page.goto(`${APP}/signup`);
+  assert.equal(await page.getByRole('link', { name: 'Privacy Policy' }).getAttribute('href'), '/privacy', 'sign-up links the privacy policy');
+  await page.goto(`${APP}/shop`);
+  const shopLinks = page.getByRole('navigation', { name: 'Shop policies' });
+  assert.equal(await shopLinks.getByRole('link', { name: 'Refunds & cancellations' }).getAttribute('href'), '/refunds');
+  const sitemap = await (await fetch(`${APP}/sitemap.xml`)).text();
+  for (const path of ['/shop', ...pages.map(([, href]) => href)]) assert.ok(sitemap.includes(`${APP}${path}`), `sitemap lists ${path}`);
+  for (const [, path] of pages) {
+    const res = await page.request.get(`${APP}${path}`);
+    assert.equal(res.status(), 200, `${path} is public`);
+    assert.ok(!(await res.text()).includes('noindex'), `${path} can be indexed`);
+    await page.goto(`${APP}${path}`);
+    const text = await page.locator('main').innerText();
+    for (const banned of ['To confirm', 'Draft for review', 'SHREE GROUPS', 'Last updated']) {
+      assert.ok(!text.includes(banned), `${path} still shows "${banned}"`);
+    }
+  }
+  await page.goto(`${APP}/refunds`);
+  await page.getByText('Velox card orders cannot be cancelled or refunded once paid, except in the cases below.').waitFor();
+  await page.goto(`${APP}/shipping`);
+  await page.getByText('Orders usually ship within 1–2 days after we confirm your payment.').waitFor();
+  await page.context().close();
+});
+
+await step('setup page says no token is needed with the shared database', async () => {
+  const setup = await newPage('setup', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await setup.goto(`${APP}/setup`);
+  await setup.getByRole('heading', { name: 'No setup needed' }).waitFor();
+  assert.equal(await setup.getByLabel('Supabase access token').count(), 0, 'no token form');
+  await setup.context().close();
+});
+
+await step('member A signs up and is ready at once in the shared database', async () => {
+  await signUpAndOnboard(pageA, A, { phone: '+91 98765 43210' });
+  await pageA.waitForURL('**/dashboard', { timeout: 30000 });
+  [tenantA] = await mockSql(`select * from public.tenants where slug = $1`, [A.slug]);
+  assert.equal(tenantA.provisioning_state, 'active');
+  assert.equal(tenantA.database_mode, 'shared');
+  assert.equal(tenantA.project_ref, null);
+  assert.equal(tenantA.secret_key_ciphertext, null);
+  assert.equal(tenantA.schema_version, 'shared');
+  const state = await mockState();
+  assert.equal(state.projects.length, 1, 'no Supabase project is created per member');
+  const [profile] = await mockSql(`select slug, full_name, email from public.profiles where tenant_id = $1`, [tenantA.id]);
+  assert.deepEqual(profile, { slug: A.slug, full_name: A.name, email: A.email });
+});
+
+await step('A edits the card: details, photo and catalog PDF', async () => {
+  await pageA.goto(`${APP}/dashboard`);
+  await pageA.getByLabel('Industry').first().fill('NFC hardware & events');
+  await pageA.getByLabel('Short bio').fill('We make smart NFC business cards for founders and event teams.');
+  await pageA.getByLabel('Website').fill('https://shree.example');
+  await pageA.getByLabel('City / location').fill('Ahmedabad, Gujarat');
+  await pageA.getByLabel('UPI ID').fill('ananya@okaxis');
+  await pageA.getByRole('button', { name: 'Save card' }).click();
+  await pageA.getByText('Card saved.').waitFor();
+  await pageA.locator('input[type=file][accept*="image"]').first().setInputFiles({ name: 'ananya.png', mimeType: 'image/png', buffer: AVATAR });
+  await pageA.getByText('Photo updated.').waitFor({ timeout: 20000 });
+  await pageA.locator('input[type=file][accept*="pdf"]').first().setInputFiles({ name: 'Shree Catalog 2027.pdf', mimeType: 'application/pdf', buffer: BROCHURE });
+  await pageA.getByText('Catalog PDF uploaded.').waitFor({ timeout: 20000 });
+  const [profile] = await mockSql(`select industry, location, upi_id, avatar_url, catalog_pdf_url from public.profiles where tenant_id = $1`, [tenantA.id]);
+  assert.equal(profile.upi_id, 'ananya@okaxis');
+  assert.match(profile.avatar_url, new RegExp(`/cp/storage/v1/object/public/public-media/${tenantA.id}/avatar/`));
+  assert.match(profile.catalog_pdf_url, new RegExp(`public-media/${tenantA.id}/catalog/`));
+  const photo = await fetch(profile.avatar_url);
+  assert.equal(photo.status, 200);
+  assert.equal(photo.headers.get('content-type'), 'image/png');
+  await shot(pageA, '03-dashboard-card');
+});
+
+await step('A lists themselves in the founder directory', async () => {
+  await pageA.getByText('List me in the founder directory').click();
+  await pageA.getByLabel('One-line pitch').fill('Smart NFC cards for founders.');
+  await pageA.getByLabel('Tags').fill('nfc, events, b2b');
+  await pageA.getByRole('button', { name: 'Save directory listing' }).click();
+  await pageA.getByText('You are listed in the founder directory.').waitFor();
+  const notListed = await (await fetch(`${APP}/directory?q=rohan`)).text();
+  assert.ok(notListed.includes('No founders match'), 'members who did not opt in are not listed');
+  await pageA.goto(`${APP}/directory?q=nfc ahmedabad`);
+  await pageA.getByRole('heading', { name: A.name }).waitFor();
+  await shot(pageA, '04-directory');
+});
+
+await step('A adds products with photos to the catalog', async () => {
+  await pageA.goto(`${APP}/dashboard?tab=catalog`);
+  await pageA.getByRole('button', { name: 'Add product' }).click();
+  await pageA.getByLabel('Name', { exact: true }).fill('NFC PVC Card (NTAG213)');
+  await pageA.getByLabel('Price (₹)').fill('149');
+  await pageA.getByLabel('Unit').fill('card');
+  await pageA.getByLabel('SKU / code').fill('VX-213');
+  await pageA.getByLabel('Description').fill('Matte PVC card with your link and QR backup.');
+  await pageA.locator('form input[type=file]').setInputFiles({ name: 'pvc-card.png', mimeType: 'image/png', buffer: PRODUCT_PHOTO });
+  await pageA.getByRole('button', { name: 'Save product' }).click();
+  await pageA.getByText('NFC PVC Card (NTAG213) saved.').waitFor({ timeout: 20000 });
+  await pageA.getByRole('button', { name: 'Add product' }).click();
+  await pageA.getByLabel('Name', { exact: true }).fill('Metal NFC Card with a very long name that should wrap neatly on small phone screens');
+  await pageA.getByLabel('Price (₹)').fill('999');
+  await pageA.getByRole('button', { name: 'Save product' }).click();
+  await pageA.getByText('saved.').waitFor({ timeout: 20000 });
+  const products = await mockSql(`select name, price, image_url from public.products where tenant_id = $1 order by price`, [tenantA.id]);
+  assert.equal(products.length, 2);
+  assert.match(products[0].image_url, new RegExp(`public-media/${tenantA.id}/products/`));
+  await shot(pageA, '05-catalog');
+});
+
+await step('visitor taps A\u2019s card on a phone: details, Call, Email, products with photos', async () => {
+  await visitor.goto(`${APP}/c/${A.slug}`);
+  await visitor.getByRole('heading', { name: A.name }).first().waitFor();
+  assert.ok((await visitor.getByRole('link', { name: 'Call' }).getAttribute('href')).startsWith('tel:'));
+  assert.ok((await visitor.getByRole('link', { name: 'Email' }).getAttribute('href')).startsWith(`mailto:${A.email}`));
+  assert.equal(await visitor.getByText('This is your card').count(), 0);
+  const productImages = visitor.locator(`img[src*="/storage/v1/object/public/public-media/${tenantA.id}/products/"]`);
+  assert.ok((await productImages.count()) >= 1, 'product photo shown');
+  const overflow = await visitor.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  assert.ok(overflow <= 1, `page scrolls sideways by ${overflow}px on a phone`);
+  await shot(visitor, '06-card-mobile');
+});
+
+await step('visitor sends their details and a brochure PDF to A', async () => {
+  await visitor.getByRole('button', { name: /Connect Back/ }).click();
+  await visitor.getByPlaceholder('Aarav Sharma').fill('Kabir Mehta');
+  await visitor.getByPlaceholder('+91 98765 43210').fill('+91 99887 76655');
+  await visitor.getByPlaceholder('Acme Packaging Pvt Ltd').fill('Mehta Packaging');
+  await visitor.getByPlaceholder('you@company.com').fill('kabir@mehta.example');
+  await visitor.getByPlaceholder(/Met at booth/).fill('Met at the Ahmedabad founders meetup. Need 500 cards.');
+  await visitor.locator('input[type=file][accept*=".pdf"]').setInputFiles({ name: 'Mehta brochure.pdf', mimeType: 'application/pdf', buffer: BROCHURE });
+  await visitor.getByRole('button', { name: /Submit Connection/ }).click();
+  await visitor.getByText('Catalog & Contact Shared!').waitFor({ timeout: 20000 });
+  await shot(visitor, '07-lead-sent-mobile', false);
+  const leads = await mockSql(`select customer_name, catalog_storage_path, visitor_slug from public.connections where tenant_id = $1`, [tenantA.id]);
+  assert.equal(leads.length, 1);
+  assert.match(leads[0].catalog_storage_path, /^leads\/[0-9a-f-]{36}\/.+\.pdf$/);
+  const state = await mockState();
+  const central = state.projects.find((p) => p.ref === state.controlPlane);
+  assert.ok(central.objects.includes(`received-catalogs/${tenantA.id}/${leads[0].catalog_storage_path}`), 'brochure stored in A\u2019s folder');
+});
+
+await step('member B signs up and sees none of A\u2019s data', async () => {
+  await signUpAndOnboard(pageB, B, { phone: '+91 91234 56789' });
+  await pageB.waitForURL('**/dashboard', { timeout: 30000 });
+  [tenantB] = await mockSql(`select * from public.tenants where slug = $1`, [B.slug]);
+  assert.equal(tenantB.provisioning_state, 'active');
+  assert.equal(tenantB.database_mode, 'shared');
+  const leadsInB = await mockSql(`select count(*)::int as n from public.connections where tenant_id = $1`, [tenantB.id]);
+  assert.equal(leadsInB[0].n, 0);
+  await pageB.goto(`${APP}/dashboard?tab=leads`);
+  await pageB.waitForLoadState('networkidle');
+  assert.equal(await pageB.getByText('Kabir Mehta').count(), 0, 'B\u2019s inbox does not show A\u2019s lead');
+  const exportB = await (await pageB.request.get(`${APP}/dashboard/export`)).json();
+  assert.equal(exportB.leads.length, 0);
+  assert.equal(exportB.products.length, 0);
+  assert.equal(exportB.profile.slug, B.slug);
+});
+
+await step('B saves A\u2019s card to contacts and sends a prefilled intro', async () => {
+  await pageB.goto(`${APP}/c/${A.slug}`);
+  await pageB.getByRole('button', { name: 'Save to my Velox contacts' }).click();
+  await pageB.getByText('Saved to your Velox contacts').waitFor();
+  await pageB.getByRole('button', { name: /Connect Back/ }).click();
+  assert.equal(await pageB.getByPlaceholder('Aarav Sharma').inputValue(), B.name, 'name prefilled for members');
+  await pageB.getByRole('button', { name: /Submit Connection/ }).click();
+  await pageB.getByText('Catalog & Contact Shared!').waitFor({ timeout: 20000 });
+  await pageB.goto(`${APP}/dashboard?tab=contacts`);
+  await pageB.getByText(A.name).first().waitFor();
+  const note = pageB.getByPlaceholder(/Private note/).first();
+  await note.fill('Ask about bulk pricing for the textile fair.');
+  await note.blur();
+  await pageB.waitForTimeout(1200);
+  const saved = await mockSql(`select full_name, slug, notes from public.saved_contacts where tenant_id = $1`, [tenantB.id]);
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].slug, A.slug);
+  assert.equal(saved[0].notes, 'Ask about bulk pricing for the textile fair.');
+  await shot(pageB, '08-contacts');
+});
+
+await step('A sees both leads, opens the brochure, and B is marked as a Velox member', async () => {
+  await pageA.goto(`${APP}/dashboard?tab=leads`);
+  await pageA.getByText('Kabir Mehta').first().waitFor();
+  await pageA.getByText(B.name).first().waitFor();
+  const member = pageA.getByRole('link', { name: /Velox member/ });
+  assert.equal(await member.getAttribute('href'), `/c/${B.slug}`);
+  const signedRequest = pageA.context().waitForEvent('request', {
+    predicate: (request) => request.url().includes('/storage/v1/object/sign/received-catalogs/'),
+    timeout: 15000,
+  });
+  const popupOpened = pageA.context().waitForEvent('page');
+  await pageA.getByRole('button', { name: /Download Brochure/ }).first().click();
+  const [popup, request] = await Promise.all([popupOpened, signedRequest]);
+  const file = await fetch(request.url());
+  assert.equal(file.status, 200);
+  assert.equal(file.headers.get('content-type'), 'application/pdf');
+  await popup.close();
+  await shot(pageA, '09-leads');
+});
+
+await step('wallets: issue a card with ₹500, top up ₹250', async () => {
+  await pageA.goto(`${APP}/dashboard?tab=wallets`);
+  await pageA.getByPlaceholder('04:A1:B2:C3:D4:E5:80').fill('04:a1:b2:c3:d4:e5:80');
+  await pageA.getByPlaceholder('Rohan Verma').fill('Rohan Verma');
+  await pageA.getByPlaceholder('+91 98...').fill('+91 90000 11111');
+  await pageA.locator('form', { has: pageA.getByRole('button', { name: 'Issue' }) }).locator('input[type=number]').fill('500');
+  await pageA.getByRole('button', { name: 'Issue' }).click();
+  await pageA.getByText('₹500.00').first().waitFor({ timeout: 15000 });
+  await pageA.getByRole('button', { name: '+ Top Up' }).click();
+  await pageA.getByPlaceholder('Amount ₹').fill('250');
+  await pageA.getByPlaceholder('Top-up note').fill('Event pass top-up');
+  await pageA.getByRole('button', { name: 'Confirm Credit' }).click();
+  await pageA.getByText('₹750.00').first().waitFor({ timeout: 15000 });
+  const [wallet] = await mockSql(`select card_uid, balance::text as balance from public.wallets where tenant_id = $1`, [tenantA.id]);
+  assert.deepEqual(wallet, { card_uid: '04:A1:B2:C3:D4:E5:80', balance: '750.00' });
+  await shot(pageA, '10-wallets');
+});
+
+await step('POS: charge ₹120 to the card, then refuse an amount above the balance', async () => {
+  await pageA.goto(`${APP}/pos`);
+  await pageA.getByPlaceholder('0.00').fill('120');
+  await pageA.getByPlaceholder('Canteen combo / Event pass').fill('Lunch combo');
+  await pageA.getByRole('button', { name: 'Desktop QA / Manual UID Entry' }).click();
+  await pageA.getByPlaceholder('04:A1:B2:C3:D4:E5:80').fill('04:A1:B2:C3:D4:E5:80');
+  await pageA.getByRole('button', { name: 'Charge', exact: true }).click();
+  await pageA.getByText('Remaining Balance').waitFor({ timeout: 15000 });
+  await pageA.getByText('₹630').first().waitFor();
+  await shot(pageA, '11-pos-success');
+  const [wallet] = await mockSql(`select balance::text as balance from public.wallets where tenant_id = $1`, [tenantA.id]);
+  assert.equal(wallet.balance, '630.00');
+  const ledger = await mockSql(`select type, amount::text as amount from public.wallet_transactions where tenant_id = $1 order by created_at`, [tenantA.id]);
+  assert.deepEqual(ledger.map((row) => row.type), ['TOPUP', 'TOPUP', 'SPEND']);
+});
+
+await step('POS refuses a charge larger than the balance', async () => {
+  await pageA.goto(`${APP}/pos`);
+  await pageA.getByPlaceholder('0.00').fill('5000');
+  await pageA.getByRole('button', { name: 'Desktop QA / Manual UID Entry' }).click();
+  await pageA.getByPlaceholder('04:A1:B2:C3:D4:E5:80').fill('04:A1:B2:C3:D4:E5:80');
+  await pageA.getByRole('button', { name: 'Charge', exact: true }).click();
+  await pageA.getByText(/insufficient/i).first().waitFor({ timeout: 15000 });
+  const [wallet] = await mockSql(`select balance::text as balance from public.wallets where tenant_id = $1`, [tenantA.id]);
+  assert.equal(wallet.balance, '630.00', 'balance unchanged');
+});
+
+await step('A searches their own workspace (lead, wallet card, product)', async () => {
+  await pageA.goto(`${APP}/dashboard?tab=search`);
+  const box = pageA.getByPlaceholder('Try a name, company, phone, product or card UID');
+  await box.fill('Kabir');
+  await pageA.getByText('Mehta Packaging').first().waitFor({ timeout: 10000 });
+  await box.fill('04:A1');
+  await pageA.getByText('Rohan Verma').first().waitFor({ timeout: 10000 });
+  await box.fill('NTAG213');
+  await pageA.getByText('VX-213').first().waitFor({ timeout: 10000 });
+  await box.fill('bulk pricing');
+  await pageA.getByText('Nothing matches every word of “bulk pricing”.').waitFor({ timeout: 10000 });
+  await shot(pageA, '12-search');
+});
+
+await step('card encoder page loads for A on a phone', async () => {
+  const phone = await newPage('A-phone', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, storageState: await pageA.context().storageState() });
+  await phone.goto(`${APP}/admin/encode`);
+  await phone.getByText(`/c/${A.slug}`).first().waitFor();
+  const overflow = await phone.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  assert.ok(overflow <= 1, `encoder scrolls sideways by ${overflow}px`);
+  // Cards must point at this site (NEXT_PUBLIC_SITE_URL), never at a domain that is not connected.
+  const html = await phone.content();
+  assert.ok(html.includes(`${APP}/c/`), 'encoder shows the site address as the card link');
+  assert.ok(!html.includes('veloxconnect.app'), 'encoder never mentions veloxconnect.app');
+  await shot(phone, '13-encoder-mobile');
+  await phone.context().close();
+});
+
+await step('saved contact file and tap-mode text use the site address', async () => {
+  const visitor = await newPage('vcard-visitor');
+  await visitor.goto(`${APP}/c/${A.slug}`);
+  const saveLink = visitor.getByRole('link', { name: /save contact/i }).first();
+  assert.equal(await saveLink.getAttribute('href'), `/c/${A.slug}/vcard`);
+  const [download] = await Promise.all([visitor.waitForEvent('download'), saveLink.click()]);
+  assert.equal(download.suggestedFilename(), `${A.slug}.vcf`);
+  const vcf = fs.readFileSync(await download.path(), 'utf8');
+  assert.ok(vcf.includes(`Velox Connect card: ${APP}/c/${A.slug}`), 'vCard note links to this site');
+  assert.ok(vcf.includes(`URL:${APP}/c/${A.slug}\r\n`), 'vCard keeps the card link');
+  for (const line of ['BEGIN:VCARD', 'VERSION:3.0', `FN:${A.name}`, 'N:Sharma;Ananya;;;', `ORG:${A.business}`, 'URL;TYPE=WORK:https://shree.example/', 'END:VCARD']) {
+    assert.ok(vcf.includes(`${line}\r\n`), `vCard has ${line}`);
+  }
+  await visitor.context().close();
+  await pageA.goto(`${APP}/dashboard`);
+  const dash = await pageA.content();
+  assert.ok(!dash.includes('veloxconnect.app'), 'dashboard never mentions veloxconnect.app');
+});
+
+await step('card stats: phone taps, QR scans and shared-link views are counted; previews, prefetches and the owner are not', async () => {
+  const before = await mockSql(`select coalesce(sum(views),0)::int as views from public.card_view_stats where tenant_id = $1`, [tenantA.id]);
+  assert.equal(before[0].views, 0, 'headless browsers, scripts and the owner were not counted so far');
+  const phone = await newPage('stats-phone', { userAgent: PHONE_UA, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  for (const suffix of ['?src=nfc', '?src=qr', '']) {
+    await phone.goto(`${APP}/c/${A.slug}${suffix}`);
+    await phone.getByRole('heading', { name: A.name }).first().waitFor();
+  }
+  await phone.context().close();
+  // Not people: a WhatsApp link preview, a browser prefetch, a script.
+  await fetch(`${APP}/c/${A.slug}`, { headers: { 'user-agent': 'WhatsApp/2.24.1.6 A' } });
+  await fetch(`${APP}/c/${A.slug}?src=nfc`, { headers: { 'user-agent': PHONE_UA, 'sec-purpose': 'prefetch' } });
+  await fetch(`${APP}/c/${A.slug}?src=nfc`, { headers: { 'user-agent': 'curl/8.5.0' } });
+  // The owner opening their own card.
+  const own = await newPage('A-own-card', { userAgent: PHONE_UA, storageState: await pageA.context().storageState() });
+  await own.goto(`${APP}/c/${A.slug}?src=nfc`);
+  await own.getByRole('heading', { name: A.name }).first().waitFor();
+  await own.context().close();
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  const rows = await mockSql(`select day::text as day, views, nfc_taps, qr_scans from public.card_view_stats where tenant_id = $1`, [tenantA.id]);
+  assert.equal(rows.length, 1);
+  assert.deepEqual({ views: rows[0].views, nfc: rows[0].nfc_taps, qr: rows[0].qr_scans }, { views: 3, nfc: 1, qr: 1 });
+  const today = new Date(Date.now() + 330 * 60 * 1000).toISOString().slice(0, 10);
+  assert.equal(rows[0].day, today, 'counted on today’s date in India');
+  // B's numbers are separate.
+  const otherRows = await mockSql(`select count(*)::int as n from public.card_view_stats where tenant_id = $1`, [tenantB.id]);
+  assert.equal(otherRows[0].n, 0);
+
+  await pageA.goto(`${APP}/dashboard`);
+  const panel = pageA.locator('section', { has: pageA.getByRole('heading', { name: 'Card activity' }) });
+  await panel.waitFor();
+  await panel.getByText('Last 30 days: 1 NFC tap · 1 QR scan · 1 from shared links').waitFor();
+  assert.match(await panel.getByText('Views today').locator('..').innerText(), /Views today\s*3$/);
+  await pageA.getByText(`${APP}/c/${A.slug}?src=qr`).first().waitFor();
+  await shot(pageA, '13b-card-stats');
+});
+
+await step('data export returns the member\u2019s own records', async () => {
+  const res = await pageA.request.get(`${APP}/dashboard/export`);
+  assert.equal(res.status(), 200);
+  assert.match(res.headers()['content-disposition'], /attachment; filename="velox-ananya-\d{4}-\d{2}-\d{2}\.json"/);
+  const data = await res.json();
+  assert.equal(data.leads.length, 2);
+  assert.equal(data.products.length, 2);
+  assert.equal(data.wallets.length, 1);
+  assert.equal('database_project' in data, false);
+});
+
+await step('isolation: browser keys and member sign-ins cannot read member tables', async () => {
+  const cp = `${MOCK}/cp`;
+  const cpAnon = process.env.MOCK_CP_ANON_KEY;
+  const anon = { apikey: cpAnon, Authorization: `Bearer ${cpAnon}` };
+  for (const table of ['profiles', 'connections', 'products', 'saved_contacts', 'wallets', 'wallet_transactions', 'tenants', 'entry_passes', 'entry_logs']) {
+    const res = await fetch(`${cp}/rest/v1/${table}?select=*`, { headers: anon });
+    assert.ok([401, 403].includes(res.status), `browser key reads ${table}: HTTP ${res.status}`);
+  }
+  const rpc = await fetch(`${cp}/rest/v1/rpc/search_workspace`, {
+    method: 'POST',
+    headers: { ...anon, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ p_tenant_id: tenantA.id, p_query: 'kabir' }),
+  });
+  assert.ok([401, 403, 404].includes(rpc.status), `browser key calls search: HTTP ${rpc.status}`);
+  const sign = await fetch(`${cp}/storage/v1/object/sign/received-catalogs/${tenantA.id}/x.pdf`, {
+    method: 'POST',
+    headers: { ...anon, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ expiresIn: 60 }),
+  });
+  assert.ok(sign.status >= 400, 'browser key cannot sign brochure downloads');
+  // B's own sign-in token cannot read A's rows either.
+  const parts = (await pageB.context().cookies())
+    .filter((c) => /^sb-.*-auth-token(\.\d+)?$/.test(c.name))
+    .sort((x, y) => x.name.localeCompare(y.name, 'en', { numeric: true }));
+  assert.ok(parts.length, 'B has a session cookie');
+  let raw = parts.map((c) => decodeURIComponent(c.value)).join('');
+  if (raw.startsWith('base64-')) raw = Buffer.from(raw.slice(7), 'base64url').toString('utf8');
+  const accessToken = JSON.parse(raw).access_token;
+  assert.ok(accessToken, 'B has an access token');
+  for (const table of ['profiles', 'connections', 'saved_contacts']) {
+    const res = await fetch(`${cp}/rest/v1/${table}?select=*`, { headers: { apikey: cpAnon, Authorization: `Bearer ${accessToken}` } });
+    assert.ok([401, 403].includes(res.status), `member token reads ${table}: HTTP ${res.status}`);
+  }
+});
+
+await step('owner console: admin sees members, searches every database, suspends and reactivates', async () => {
+  const owner = pageA;
+  assert.equal((await owner.request.get(`${APP}/owner`)).status(), 404, 'not an admin yet');
+  await mockSql(`insert into public.platform_admins (user_id) values ($1) on conflict do nothing`, [tenantA.owner_user_id]);
+  await owner.goto(`${APP}/owner`);
+  await owner.getByRole('heading', { name: 'Members & their workspaces' }).waitFor();
+  await owner.getByRole('link', { name: B.name }).waitFor();
+  await owner.getByPlaceholder(/Phone, email, name or card UID/).fill('99887 76655');
+  await owner.getByRole('button', { name: 'Search all workspaces' }).click();
+  await owner.getByText('Kabir Mehta').first().waitFor({ timeout: 15000 });
+  await shot(owner, '14-owner-console');
+  await owner.goto(`${APP}/owner?q=iyer`);
+  await owner.getByRole('link', { name: B.name }).click();
+  await owner.waitForURL(`**/owner/t/${tenantB.id}`);
+  await owner.getByText('0 leads · 0 products · 0 wallets · 1 saved contact').waitFor();
+  await owner.getByPlaceholder(/Lead, phone, wallet UID/).fill('Ananya');
+  await owner.getByRole('button', { name: 'Search this workspace' }).click();
+  await owner.getByText('Shree Groups').first().waitFor({ timeout: 15000 });
+  await owner.getByRole('button', { name: 'Suspend card' }).click();
+  await owner.getByRole('button', { name: 'Reactivate card' }).waitFor({ timeout: 15000 });
+  await owner.getByText('Card suspended.').waitFor();
+  await owner.getByText('Searched this workspace for “Ananya”').waitFor();
+  const suspendedCard = await fetch(`${APP}/c/${B.slug}`);
+  assert.ok((await suspendedCard.text()).includes('This card is paused'), 'suspended card explains it is paused');
+  await pageB.goto(`${APP}/dashboard`);
+  await pageB.waitForURL('**/onboarding');
+  await pageB.getByText('Your Velox card is paused').waitFor();
+  await shot(pageB, '16-member-paused', false);
+  await shot(owner, '15-owner-member');
+  await owner.getByRole('button', { name: 'Reactivate card' }).click();
+  await owner.getByRole('button', { name: 'Suspend card' }).waitFor({ timeout: 15000 });
+  const log = await mockSql(`select action from public.support_access_log order by id`);
+  assert.deepEqual(log.map((row) => row.action), ['deep_search', 'tenant_search', 'suspend', 'reactivate']);
+  await owner.goto(`${APP}/owner`);
+  const logSection = owner.locator('section', { has: owner.getByRole('heading', { name: 'Support access log' }) });
+  await logSection.getByText('Searched every member workspace for “99887 76655”').waitFor();
+  for (const text of [`Searched ${B.name}’s workspace for “Ananya”`, `Suspended ${B.name}’s card`, `Reactivated ${B.name}’s card`]) {
+    assert.equal(await logSection.locator('li', { hasText: text }).count(), 1, `log line: ${text}`);
+  }
+  assert.equal(await logSection.getByRole('link', { name: B.name }).first().getAttribute('href'), `/owner/t/${tenantB.id}`);
+  assert.equal((await pageB.request.get(`${APP}/owner`)).status(), 404, 'members cannot open the owner console');
+});
+
+await step('a failed first try during setup is retried by itself', async () => {
+  await fetch(`${MOCK}/__mock/faults`, { method: 'POST', body: JSON.stringify({ method: 'POST', pattern: '^/cp/rest/v1/profiles$', status: 503, mode: 'before', times: 1 }) });
+  const pageC = await newPage('C');
+  await signUpAndOnboard(pageC, C, { phone: '+91 95555 00000' });
+  await pageC.waitForURL('**/dashboard', { timeout: 60000 });
+  const [tenantC] = await mockSql(`select provisioning_state, provisioning_error, provisioning_attempts from public.tenants where slug = $1`, [C.slug]);
+  assert.deepEqual(tenantC, { provisioning_state: 'active', provisioning_error: null, provisioning_attempts: 0 });
+  const faults = await (await fetch(`${MOCK}/__mock/faults`, { method: 'DELETE' })).json();
+  assert.equal(faults.length, 0);
+  await pageC.context().close();
+});
+
+await step('owner retries a failed setup with one button (no project buttons for shared members)', async () => {
+  const [c] = await mockSql(`select id from public.tenants where slug = $1`, [C.slug]);
+  await mockSql(`update public.tenants set provisioning_state = 'failed', provisioning_error = 'test failure' where slug = $1`, [C.slug]);
+  await pageA.goto(`${APP}/owner/t/${c.id}`);
+  await pageA.getByText('Shared Velox database (kept apart by member)').waitFor();
+  assert.equal(await pageA.getByRole('button', { name: 'Start over with a new project' }).count(), 0);
+  assert.equal(await pageA.getByRole('button', { name: 'Re-check project' }).count(), 0);
+  await pageA.getByRole('button', { name: 'Try setup again' }).click();
+  await pageA.getByText('Setup finished. The workspace is active.').waitFor({ timeout: 20000 });
+  const [after] = await mockSql(`select provisioning_state, provisioning_error from public.tenants where slug = $1`, [C.slug]);
+  assert.deepEqual(after, { provisioning_state: 'active', provisioning_error: null });
+  const card = await fetch(`${APP}/c/${C.slug}`);
+  assert.equal(card.status, 200);
+  assert.ok((await card.text()).includes(C.name), 'card works after the retry');
+  const [last] = await mockSql(`select action, tenant_id from public.support_access_log order by id desc limit 1`);
+  assert.deepEqual(last, { action: 'setup_recheck', tenant_id: c.id });
+});
+
+await step('password reset by email link, then sign in with the new password', async () => {
+  await pageB.goto(`${APP}/dashboard`);
+  await pageB.getByRole('button', { name: 'Sign out' }).click();
+  await pageB.waitForURL('**/login');
+  await pageB.goto(`${APP}/forgot-password`);
+  await pageB.getByLabel('Email').fill(B.email);
+  await pageB.getByRole('button', { name: 'Send reset link' }).click();
+  await pageB.getByRole('status').first().waitFor();
+  const outbox = await (await fetch(`${MOCK}/__mock/outbox`)).json();
+  const mail = outbox.filter((m) => m.to === B.email && m.kind === 'recovery').pop();
+  assert.ok(mail, 'reset email sent');
+  await pageB.goto(mail.link);
+  await pageB.waitForURL('**/reset-password', { timeout: 15000 });
+  await pageB.getByLabel(/^New password/).fill('Rohan-new-pass-2027');
+  await pageB.getByLabel(/^Repeat new password/).fill('Rohan-new-pass-2027');
+  await pageB.getByRole('button', { name: 'Save new password' }).click();
+  await pageB.waitForURL('**/dashboard', { timeout: 15000 });
+  await pageB.getByRole('button', { name: 'Sign out' }).click();
+  await pageB.waitForURL('**/login');
+  await pageB.getByLabel('Email').fill(B.email);
+  await pageB.getByLabel('Password').fill(B.password);
+  await pageB.getByRole('button', { name: 'Sign in' }).click();
+  await pageB.getByText('Email or password is incorrect.').waitFor();
+  await pageB.getByLabel('Password').fill('Rohan-new-pass-2027');
+  await pageB.getByRole('button', { name: 'Sign in' }).click();
+  await pageB.waitForURL('**/dashboard', { timeout: 15000 });
+});
+
+await step('password reset link opened in another browser (as from a phone email app) works once, then sign in with the new password', async () => {
+  // The live reset email links straight to the site with the token hash, the way the live template does.
+  await pageB.goto(`${APP}/dashboard`);
+  await pageB.getByRole('button', { name: 'Sign out' }).click();
+  await pageB.waitForURL('**/login');
+  await pageB.goto(`${APP}/forgot-password`);
+  await pageB.getByLabel('Email').fill(B.email);
+  await pageB.getByRole('button', { name: 'Send reset link' }).click();
+  await pageB.getByRole('status').first().waitFor();
+  const outbox = await (await fetch(`${MOCK}/__mock/outbox`)).json();
+  const mail = outbox.filter((m) => m.to === B.email && m.kind === 'recovery').pop();
+  assert.ok(mail?.tokenHash, 'reset email has a token hash');
+  const link = `${APP}/auth/callback?token_hash=${mail.tokenHash}&type=recovery&next=/reset-password`;
+  // A separate browser with no cookies from the one that asked.
+  const mailApp = await newPage('B-mail-app', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await mailApp.goto(link);
+  await mailApp.waitForURL('**/reset-password', { timeout: 15000 });
+  await mailApp.getByLabel(/^New password/).fill('Rohan-mail-app-2027');
+  await mailApp.getByLabel(/^Repeat new password/).fill('Rohan-mail-app-2027');
+  await mailApp.getByRole('button', { name: 'Save new password' }).click();
+  await mailApp.waitForURL('**/dashboard', { timeout: 15000 });
+  await mailApp.context().close();
+  // The same link a second time is refused.
+  const again = await newPage('B-link-again');
+  await again.goto(link);
+  await again.waitForURL(/\/login\?notice=link-expired/, { timeout: 15000 });
+  await again.context().close();
+  // A made-up token hash is refused the same way.
+  const fake = await fetch(`${APP}/auth/callback?token_hash=${'0'.repeat(56)}&type=recovery&next=/reset-password`, { redirect: 'manual' });
+  assert.equal(fake.status, 307);
+  assert.match(fake.headers.get('location') ?? '', /\/login\?notice=link-expired&next=%2Freset-password$/);
+  // Only the new password signs in.
+  await pageB.goto(`${APP}/login`);
+  await pageB.getByLabel('Email').fill(B.email);
+  await pageB.getByLabel('Password').fill('Rohan-new-pass-2027');
+  await pageB.getByRole('button', { name: 'Sign in' }).click();
+  await pageB.getByText('Email or password is incorrect.').waitFor();
+  await pageB.getByLabel('Password').fill('Rohan-mail-app-2027');
+  await pageB.getByRole('button', { name: 'Sign in' }).click();
+  await pageB.waitForURL('**/dashboard', { timeout: 15000 });
+});
+
+await step('Google sign-in: a new member continues with Google, lands on setup with their name filled in; an owner without a card reaches the console', async () => {
+  const pageD = await newPage('D', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await pageD.goto(`${APP}/signup`);
+  await pageD.getByRole('button', { name: 'Continue with Google' }).click();
+  await pageD.waitForURL('**/onboarding', { timeout: 20000 });
+  assert.equal(await pageD.getByLabel('Your full name').inputValue(), 'Meera Nair');
+  await shot(pageD, 'google-onboarding');
+  // Coming back later through the sign-in page reuses the same account.
+  await pageD.context().clearCookies();
+  await pageD.goto(`${APP}/login`);
+  await pageD.getByRole('button', { name: 'Continue with Google' }).click();
+  await pageD.waitForURL('**/onboarding', { timeout: 20000 });
+  const [row] = await mockSql(`select count(*)::int as n from auth.users where email = $1`, ['meera.google@nair.example']);
+  assert.equal(row.n, 1);
+
+  // An owner without a card of their own reaches the owner console from the setup page.
+  await mockSql(`insert into public.platform_admins (user_id) select id from auth.users where email = $1`, ['meera.google@nair.example']);
+  await pageD.reload();
+  await pageD.getByRole('link', { name: 'Go to the owner console' }).click();
+  await pageD.waitForURL('**/owner');
+  await pageD.getByText(A.business).first().waitFor();
+});
+
+await step('Google sign-in: cancelling, or an expired email link, returns to sign-in with a clear message', async () => {
+  const pageE = await newPage('E');
+  await pageE.goto(`${APP}/auth/callback?error=access_denied&error_description=The+user+cancelled&next=%2Fonboarding`);
+  await pageE.waitForURL('**/login?**');
+  await pageE.getByText('Sign-in was cancelled or did not finish. Please try again.').waitFor();
+  await pageE.goto(`${APP}/auth/callback?error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid+or+has+expired&next=%2Fonboarding`);
+  await pageE.getByText('That link has expired or was opened on another device.', { exact: false }).waitFor();
+});
+
+let cardCodes = [];
+const fmt = (code) => `${code.slice(0, 4)}-${code.slice(4)}`;
+const onPath = (path, query = {}) => (url) => url.pathname === path && Object.entries(query).every(([key, value]) => url.searchParams.get(key) === value);
+
+await step('pre-written cards: the owner creates a batch, sees it, and downloads it as CSV', async () => {
+  await pageA.goto(`${APP}/owner`);
+  await pageA.getByRole('link', { name: /Pre-written cards/ }).click();
+  await pageA.waitForURL(onPath('/owner/cards'));
+  await pageA.getByLabel('Batch name').fill('Launch batch');
+  await pageA.getByLabel('How many').fill('3');
+  await pageA.getByRole('button', { name: 'Create card codes' }).click();
+  await pageA.waitForURL(onPath('/owner/cards', { batch: 'Launch batch' }), { timeout: 15000 });
+  cardCodes = (await mockSql(`select code from public.card_codes where batch = $1 order by code`, ['Launch batch'])).map((row) => row.code);
+  assert.equal(cardCodes.length, 3);
+  for (const code of cardCodes) assert.match(code, /^[A-HJKMNP-Z2-9]{8}$/);
+  const codesTable = pageA.locator('table').last();
+  for (const code of cardCodes) await codesTable.getByText(fmt(code), { exact: true }).waitFor();
+  assert.equal(await codesTable.getByText('Not written', { exact: true }).count(), 3);
+  await pageA.getByText('3 cards left to write').waitFor();
+
+  const csv = await pageA.request.get(`${APP}/owner/cards/export?batch=${encodeURIComponent('Launch batch')}`);
+  assert.equal(csv.status(), 200);
+  assert.match(csv.headers()['content-type'], /^text\/csv/);
+  assert.match(csv.headers()['content-disposition'], /filename="velox-cards-Launch-batch\.csv"/);
+  const lines = (await csv.text()).trim().split('\r\n');
+  assert.equal(lines.length, 4);
+  assert.equal(lines[0], '"code","printed_code","link","status","member","chip_uid"');
+  for (const code of cardCodes) {
+    assert.ok(lines.some((line) => line.startsWith(`"${code}","${fmt(code)}","${APP}/t/${code}","new"`)), `CSV row for ${code}`);
+  }
+  assert.ok(Buffer.byteLength(`${APP}/t/${cardCodes[0]}`) <= 120, 'card link fits an NTAG213 chip');
+  assert.equal((await pageB.request.get(`${APP}/owner/cards/export?batch=x`)).status(), 404, 'members cannot download card codes');
+  assert.equal((await pageB.request.get(`${APP}/owner/cards`)).status(), 404, 'members cannot open the card codes page');
+
+  // Writing needs Web NFC on an Android phone; stand in for the "written" save it makes.
+  await mockSql(`update public.card_codes set written_at = now(), chip_uid = '04:AB:CD:EF:12:34:80' where code = $1`, [cardCodes[0]]);
+  await pageA.reload();
+  await pageA.locator('table').last().getByText('Written, not linked', { exact: true }).waitFor();
+  await pageA.getByText('2 cards left to write').waitFor();
+  await shot(pageA, '17-owner-cards');
+});
+
+await step('pre-written cards: a newcomer taps a new card, signs up, sets up, and links it in one tap', async () => {
+  const pageE = await newPage('E-phone', { userAgent: PHONE_UA, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await pageE.goto(`${APP}/t/${cardCodes[0]}`);
+  await pageE.waitForURL(onPath('/activate', { code: cardCodes[0] }));
+  await pageE.getByRole('heading', { name: 'Your new Velox card is ready' }).waitFor();
+  await pageE.getByText(fmt(cardCodes[0]), { exact: true }).waitFor();
+  await shot(pageE, '18-activate-new-card');
+  const cookie = (await pageE.context().cookies()).find((c) => c.name === 'velox_pending_card');
+  assert.equal(cookie?.value, cardCodes[0]);
+  assert.equal(cookie.httpOnly, true);
+  await pageE.getByRole('button', { name: 'Create my free account' }).click();
+  await pageE.waitForURL(onPath('/signup'));
+  await signUpAndOnboard(pageE, E, { phone: '+91 93333 44444', onSignupPage: true });
+  await pageE.waitForURL('**/dashboard', { timeout: 30000 });
+  await pageE.getByText(`You tapped a new Velox card (${fmt(cardCodes[0])}).`).waitFor();
+  await pageE.getByRole('button', { name: 'Link this card', exact: true }).click();
+  await pageE.getByText('Card linked. A tap on it now opens your card page.').waitFor({ timeout: 15000 });
+  await pageE.locator('#my-cards').getByText(fmt(cardCodes[0]), { exact: true }).waitFor({ timeout: 15000 });
+  await pageE.waitForTimeout(1000);
+  await pageE.getByText('Card linked. A tap on it now opens your card page.').waitFor();
+  const [row] = await mockSql(`select t.slug, c.claimed_at is not null as claimed from public.card_codes c join public.tenants t on t.id = c.tenant_id where c.code = $1`, [cardCodes[0]]);
+  assert.deepEqual(row, { slug: E.slug, claimed: true });
+  assert.equal((await pageE.context().cookies()).some((c) => c.name === 'velox_pending_card'), false, 'the tapped card is forgotten once linked');
+  await shot(pageE, '19-card-linked-mobile');
+  await pageE.context().close();
+
+  // The card now opens E's card page, and the tap is counted as an NFC tap.
+  const tapper = await newPage('tapper', { userAgent: PHONE_UA, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await tapper.goto(`${APP}/t/${cardCodes[0]}`);
+  await tapper.waitForURL(onPath(`/c/${E.slug}`, { src: 'nfc' }));
+  await tapper.getByRole('heading', { name: E.name }).first().waitFor();
+  await tapper.context().close();
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  const [stats] = await mockSql(
+    `select s.views, s.nfc_taps from public.card_view_stats s join public.tenants t on t.id = s.tenant_id where t.slug = $1`,
+    [E.slug]
+  );
+  assert.deepEqual(stats, { views: 1, nfc_taps: 1 });
+});
+
+await step('pre-written cards: a member links one from the tap page and one by its printed code; other people’s cards are refused', async () => {
+  await pageB.goto(`${APP}/t/${cardCodes[1]}`);
+  await pageB.waitForURL(onPath('/activate', { code: cardCodes[1] }));
+  await pageB.getByRole('heading', { name: 'Your new Velox card is ready' }).waitFor();
+  await pageB.getByText(`It will open ${APP}/c/${B.slug}`).waitFor();
+  await pageB.getByRole('button', { name: 'Link this card to my page' }).click();
+  await pageB.waitForURL(onPath('/dashboard', { card: 'claimed' }), { timeout: 15000 });
+  await pageB.getByText('Card linked. A tap on it now opens your card page.').waitFor();
+  const cards = pageB.locator('#my-cards');
+  await cards.getByText(fmt(cardCodes[1]), { exact: true }).waitFor();
+
+  const box = cards.getByPlaceholder('Card code, e.g. ABCD-2345');
+  await box.fill(fmt(cardCodes[0]));
+  await cards.getByRole('button', { name: 'Link a card' }).click();
+  await cards.getByText('This card is already linked to another member.', { exact: false }).waitFor({ timeout: 15000 });
+  await box.fill('ZZZZ-2222');
+  await cards.getByRole('button', { name: 'Link a card' }).click();
+  await cards.getByText('We could not find that card code.', { exact: false }).waitFor({ timeout: 15000 });
+  await box.fill(fmt(cardCodes[2]).toLowerCase());
+  await cards.getByRole('button', { name: 'Link a card' }).click();
+  await cards.getByText(fmt(cardCodes[2]), { exact: true }).waitFor({ timeout: 15000 });
+  const mine = await mockSql(`select code from public.card_codes where tenant_id = $1 order by code`, [tenantB.id]);
+  assert.deepEqual(mine.map((r) => r.code), [cardCodes[1], cardCodes[2]].sort());
+  await shot(pageB, '20-my-cards');
+});
+
+await step('pre-written cards: a lost card switched off stops opening the page; the owner can unlink and switch cards', async () => {
+  const row = pageB.locator('#my-cards li', { hasText: fmt(cardCodes[2]) });
+  await row.getByRole('button', { name: 'Switch off' }).click();
+  await row.getByRole('button', { name: 'Switch on' }).waitFor({ timeout: 15000 });
+  const [off] = await mockSql(`select disabled_at is not null as off from public.card_codes where code = $1`, [cardCodes[2]]);
+  assert.equal(off.off, true);
+
+  const stranger = await newPage('stranger', { userAgent: PHONE_UA, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await stranger.goto(`${APP}/t/${cardCodes[2]}`);
+  await stranger.getByRole('heading', { name: 'This card is switched off' }).waitFor();
+  assert.equal((await stranger.context().cookies()).some((c) => c.name === 'velox_pending_card'), false, 'a switched-off card is not remembered');
+  await stranger.goto(`${APP}/activate?code=${cardCodes[0]}`);
+  await stranger.getByRole('heading', { name: 'This card is already linked' }).waitFor();
+  await stranger.getByText(`belongs to ${E.name}`, { exact: false }).waitFor();
+  await stranger.goto(`${APP}/t/ZZZZ2222`);
+  await stranger.getByRole('heading', { name: 'Card not found' }).waitFor();
+  await stranger.goto(`${APP}/t/hello`);
+  await stranger.waitForURL(onPath('/activate'));
+  await stranger.getByRole('heading', { name: 'Activate your Velox card' }).waitFor();
+  await stranger.getByLabel(/Card code/).fill(fmt(cardCodes[1]).toLowerCase());
+  await stranger.getByRole('button', { name: 'Continue' }).click();
+  await stranger.getByRole('heading', { name: 'This card is already linked' }).waitFor();
+
+  // Owner: the batch shows who has each card; unlink one, switch the lost one back on.
+  await pageA.goto(`${APP}/owner/cards?batch=${encodeURIComponent('Launch batch')}`);
+  const table = pageA.locator('table').last();
+  const rowOf = (code) => table.locator('tr', { hasText: fmt(code) });
+  await rowOf(cardCodes[0]).getByText(E.name).waitFor();
+  await rowOf(cardCodes[1]).getByText('Linked', { exact: true }).waitFor();
+  await rowOf(cardCodes[2]).getByText('Switched off', { exact: true }).waitFor();
+  await rowOf(cardCodes[1]).getByRole('button', { name: 'Unlink' }).click();
+  await rowOf(cardCodes[1]).getByText('Not written', { exact: true }).waitFor({ timeout: 15000 });
+  await rowOf(cardCodes[2]).getByRole('button', { name: 'Switch on' }).click();
+  await rowOf(cardCodes[2]).getByText('Linked', { exact: true }).waitFor({ timeout: 15000 });
+  await shot(pageA, '21-owner-cards-linked');
+
+  await stranger.goto(`${APP}/t/${cardCodes[1]}`);
+  await stranger.getByRole('heading', { name: 'Your new Velox card is ready' }).waitFor();
+  await stranger.goto(`${APP}/t/${cardCodes[2]}`);
+  await stranger.waitForURL(onPath(`/c/${B.slug}`, { src: 'nfc' }));
+  await stranger.context().close();
+  const log = await mockSql(`select action, query, tenant_id from public.support_access_log where action like 'card%' order by id`);
+  assert.deepEqual(log, [
+    { action: 'card_unlink', query: fmt(cardCodes[1]), tenant_id: tenantB.id },
+    { action: 'card_on', query: fmt(cardCodes[2]), tenant_id: tenantB.id },
+  ]);
+  await pageA.goto(`${APP}/owner`);
+  const logSection = pageA.locator('section', { has: pageA.getByRole('heading', { name: 'Support access log' }) });
+  await logSection.getByText(`Unlinked Velox card ${fmt(cardCodes[1])} from ${B.name}`).waitFor();
+});
+
+let firstOrderId;
+let productId;
+await step('card shop: closed at first; the owner cannot open it without a UPI ID, then adds a product and opens it', async () => {
+  const shopper = await newPage('shopper', { userAgent: PHONE_UA, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await shopper.goto(`${APP}/shop`);
+  await shopper.getByText('The shop is closed right now').waitFor();
+
+  await pageA.goto(`${APP}/owner`);
+  await pageA.getByRole('link', { name: /Card shop & orders/ }).click();
+  await pageA.waitForURL(onPath('/owner/shop'));
+  await pageA.getByText('The shop is closed', { exact: false }).first().waitFor();
+  await pageA.getByLabel('Shop is open for orders').check();
+  await pageA.getByRole('button', { name: 'Save shop settings' }).click();
+  await pageA.getByText('Add the UPI ID and the payee name before opening the shop.').waitFor({ timeout: 15000 });
+
+  await pageA.getByRole('button', { name: 'Add product' }).click();
+  await pageA.getByLabel('Product name').fill('Velox PVC NFC card');
+  await pageA.getByLabel('Price (₹)').fill('299');
+  await pageA.getByLabel('Description').fill('Matte black PVC card with your name printed.\nWorks with every NFC phone.');
+  await pageA.locator('input[type=file][accept*="image/png"]').setInputFiles({ name: 'pvc card.png', mimeType: 'image/png', buffer: PRODUCT_PHOTO });
+  await pageA.getByRole('button', { name: 'Save product' }).click();
+  await pageA.getByText('₹299.00 · In the shop').waitFor({ timeout: 20000 });
+  const [product] = await mockSql(`select id, price::text as price, image_url, is_active from public.shop_products`);
+  productId = product.id;
+  assert.equal(product.price, '299.00');
+  assert.equal(product.is_active, true);
+  assert.match(product.image_url, /\/storage\/v1\/object\/public\/public-media\/shop\/[0-9a-f-]{36}-pvc-card\.png$/);
+  assert.equal((await fetch(product.image_url)).status, 200, 'product photo is served');
+
+  await pageA.getByLabel('UPI ID for payments').fill('velox@okaxis');
+  await pageA.getByLabel('Payee name').fill('SHREE GROUPS');
+  await pageA.getByLabel('Delivery fee (₹ per order)').fill('50');
+  await pageA.getByLabel('Delivery note (shown in the shop)').fill('Ships in 3–5 working days across India.');
+  await pageA.getByLabel('Shop is open for orders').check();
+  await pageA.getByRole('button', { name: 'Save shop settings' }).click();
+  await pageA.getByText('Shop settings saved.').waitFor({ timeout: 15000 });
+  await pageA.getByText('The shop is taking orders.').waitFor();
+  const [settings] = await mockSql(`select is_open, upi_id, payee_name, delivery_fee::text as fee from public.shop_settings`);
+  assert.deepEqual(settings, { is_open: true, upi_id: 'velox@okaxis', payee_name: 'SHREE GROUPS', fee: '50.00' });
+  await shot(pageA, '22-owner-shop');
+
+  await shopper.goto(`${APP}/shop`);
+  await shopper.getByRole('heading', { name: 'Velox PVC NFC card' }).waitFor();
+  await shopper.getByText('Ships in 3–5 working days across India.').waitFor();
+  const overflow = await shopper.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  assert.ok(overflow <= 1, `shop scrolls sideways by ${overflow}px on a phone`);
+  await shot(shopper, '23-shop-mobile');
+  // Checkout needs an account, and comes back to the order after sign-in.
+  await shopper.getByRole('button', { name: 'One more Velox PVC NFC card' }).click();
+  await shopper.getByRole('link', { name: 'Checkout' }).click();
+  await shopper.waitForURL((url) => url.pathname === '/login' && (url.searchParams.get('next') ?? '').startsWith('/shop/checkout?items='));
+  await shopper.context().close();
+});
+
+await step('card shop: a member orders 2 cards, pays by UPI and enters the reference number', async () => {
+  await pageB.goto(`${APP}/shop`);
+  const more = pageB.getByRole('button', { name: 'One more Velox PVC NFC card' });
+  await more.click();
+  await more.click();
+  await pageB.getByText('Items: ₹598.00').waitFor();
+  await pageB.getByRole('link', { name: 'Checkout' }).click();
+  await pageB.waitForURL(onPath('/shop/checkout', { items: `${productId}:2` }));
+  await pageB.getByText('₹648.00').first().waitFor();
+  assert.equal(await pageB.getByLabel('Your name').inputValue(), B.name, 'name filled in from the member');
+  assert.equal(await pageB.getByLabel('Phone (for delivery)').inputValue(), '+91 91234 56789');
+  await pageB.getByLabel('Address line 1').fill('12, Textile Market Road');
+  await pageB.getByLabel('Address line 2 (optional)').fill('Near Ring Road');
+  await pageB.getByLabel('City').fill('Surat');
+  await pageB.getByLabel('State').selectOption('Gujarat');
+  await pageB.getByLabel('PIN code').fill('395002');
+  await pageB.getByLabel('Note for us (optional)').fill('Print “Rohan Iyer” on both cards.');
+  await pageB.getByText('Paid orders cannot be cancelled or refunded, except when a card arrives damaged', { exact: false }).waitFor();
+  await shot(pageB, '24-checkout');
+  await pageB.getByRole('button', { name: 'Place order and pay by UPI' }).click();
+  await pageB.waitForURL(/\/shop\/orders\/[0-9a-f-]{36}$/, { timeout: 20000 });
+  firstOrderId = new URL(pageB.url()).pathname.split('/').pop();
+  await pageB.getByRole('heading', { name: 'Order VC-1001' }).waitFor();
+  await pageB.getByText('Waiting for payment').first().waitFor();
+  await pageB.getByText('to SHREE GROUPS (velox@okaxis)', { exact: false }).waitFor();
+  const upi = await pageB.locator('a[href^="upi://pay"]').getAttribute('href');
+  const params = new URL(upi.replace('upi://pay', 'https://x/pay')).searchParams;
+  assert.deepEqual(
+    { pa: params.get('pa'), pn: params.get('pn'), am: params.get('am'), cu: params.get('cu'), tn: params.get('tn') },
+    { pa: 'velox@okaxis', pn: 'SHREE GROUPS', am: '648.00', cu: 'INR', tn: 'VC-1001' }
+  );
+  await shot(pageB, '25-order-pay');
+  const [order] = await mockSql(
+    `select order_number, status, subtotal::text as subtotal, delivery_fee::text as fee, total::text as total, items, ship_state, ship_pincode
+       from public.shop_orders where id = $1`,
+    [firstOrderId]
+  );
+  assert.equal(order.order_number, 'VC-1001');
+  assert.equal(order.status, 'awaiting_payment');
+  assert.deepEqual({ subtotal: order.subtotal, fee: order.fee, total: order.total }, { subtotal: '598.00', fee: '50.00', total: '648.00' });
+  assert.equal(order.items.length, 1);
+  assert.deepEqual(
+    { name: order.items[0].name, quantity: order.items[0].quantity, unit: Number(order.items[0].unit_price), line: Number(order.items[0].line_total) },
+    { name: 'Velox PVC NFC card', quantity: 2, unit: 299, line: 598 }
+  );
+
+  await pageB.getByLabel('UPI reference number (UTR)').fill('12345678901');
+  await pageB.getByRole('button', { name: 'I have paid' }).click();
+  await pageB.getByText('The UPI reference number has 12 digits.', { exact: false }).waitFor({ timeout: 15000 });
+  await pageB.getByLabel('UPI reference number (UTR)').fill('4321 0987 6543');
+  await pageB.getByRole('button', { name: 'I have paid' }).click();
+  await pageB.getByText('Payment being checked').first().waitFor({ timeout: 15000 });
+  await pageB.getByText('We are checking payment reference 432109876543', { exact: false }).waitFor();
+  const [paid] = await mockSql(`select status, payment_reference from public.shop_orders where id = $1`, [firstOrderId]);
+  assert.deepEqual(paid, { status: 'payment_submitted', payment_reference: '432109876543' });
+  assert.equal((await pageA.request.get(`${APP}/shop/orders/${firstOrderId}`)).status(), 404, 'nobody else can open the order');
+});
+
+await step('card shop: a reused UPI reference is refused; an unpaid order can be cancelled', async () => {
+  await pageB.goto(`${APP}/shop/checkout?items=${productId}:1`);
+  await pageB.getByLabel('Address line 1').fill('12, Textile Market Road');
+  await pageB.getByLabel('City').fill('Surat');
+  await pageB.getByLabel('State').selectOption('Gujarat');
+  await pageB.getByLabel('PIN code').fill('395002');
+  await pageB.getByRole('button', { name: 'Place order and pay by UPI' }).click();
+  await pageB.getByRole('heading', { name: 'Order VC-1002' }).waitFor({ timeout: 20000 });
+  await pageB.getByLabel('UPI reference number (UTR)').fill('432109876543');
+  await pageB.getByRole('button', { name: 'I have paid' }).click();
+  await pageB.getByText('This UPI reference number is already used for another order.', { exact: false }).waitFor({ timeout: 15000 });
+  await pageB.getByRole('button', { name: 'Cancel this order' }).click();
+  await pageB.getByText('This order was cancelled.').waitFor({ timeout: 15000 });
+  await pageB.goto(`${APP}/shop/orders`);
+  await pageB.getByText('VC-1001').first().waitFor();
+  await pageB.getByText('VC-1002').first().waitFor();
+  // Prices come from the server, never from the address bar.
+  await pageB.goto(`${APP}/shop/checkout?items=00000000-0000-4000-8000-000000000000:1`);
+  await pageB.getByText('An item in your order is no longer for sale.', { exact: false }).waitFor();
+});
+
+await step('card shop: the owner checks the payment, ships with tracking, and the buyer sees each step', async () => {
+  await pageA.goto(`${APP}/owner/shop`);
+  const orderCard = pageA.locator('li', { hasText: 'VC-1001' });
+  await orderCard.getByText('432109876543').waitFor();
+  await orderCard.getByText('Surat', { exact: false }).first().waitFor();
+  await pageA.locator('li', { hasText: 'VC-1002' }).getByText('Cancelled').first().waitFor();
+  await shot(pageA, '26-owner-orders');
+  await orderCard.getByRole('button', { name: 'Mark paid' }).click();
+  await orderCard.getByRole('button', { name: 'Mark shipped' }).waitFor({ timeout: 15000 });
+  await pageB.goto(`${APP}/shop/orders/${firstOrderId}`);
+  await pageB.getByText('Payment received. We are preparing your cards.').waitFor();
+  await orderCard.getByLabel('Courier and tracking number').fill('DTDC D12345678');
+  await orderCard.getByRole('button', { name: 'Mark shipped' }).click();
+  await orderCard.getByRole('button', { name: 'Mark delivered' }).waitFor({ timeout: 15000 });
+  await pageB.reload();
+  await pageB.getByText('Your cards are on the way.').waitFor();
+  await pageB.getByText('Delivery details: DTDC D12345678').waitFor();
+  await orderCard.getByRole('button', { name: 'Mark delivered' }).click();
+  await pageA.waitForTimeout(1500);
+  const [done] = await mockSql(
+    `select status, tracking_note, paid_at is not null as paid, shipped_at is not null as shipped, delivered_at is not null as delivered
+       from public.shop_orders where id = $1`,
+    [firstOrderId]
+  );
+  assert.deepEqual(done, { status: 'delivered', tracking_note: 'DTDC D12345678', paid: true, shipped: true, delivered: true });
+  await pageB.reload();
+  await pageB.getByText('Delivered. Tap your new card on your phone to link it to your card page.').waitFor();
+  await shot(pageB, '27-order-delivered');
+  // An order that is not paid yet cannot jump to shipped.
+  const [wrong] = await mockSql(`select status from public.shop_orders where order_number = 'VC-1002'`);
+  assert.equal(wrong.status, 'cancelled');
+});
+
+await step('Contact us: a visitor sends a message on a phone; a bot filling the hidden field is dropped', async () => {
+  const guest = await newPage('contact-guest', { userAgent: PHONE_UA, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await guest.goto(`${APP}/contact`);
+  await guest.getByRole('heading', { name: 'Contact us', level: 1 }).waitFor();
+  await guest.getByLabel('What is it about?').selectOption('order');
+  await guest.getByLabel('Your name').fill('Kabir Shah');
+  await guest.getByLabel('Order number, if any').fill('vc 1001');
+  await guest.getByLabel('Your message').fill('My cards have not arrived yet. Can you check the courier?');
+  // Without an email address or phone number there is no way to reply.
+  await guest.getByRole('button', { name: 'Send message' }).click();
+  await guest.getByText('Give an email address or a phone number so we can reply.').waitFor({ timeout: 15000 });
+  await guest.getByLabel('Phone or WhatsApp').fill('98765 43210');
+  await guest.getByRole('button', { name: 'Send message' }).click();
+  await guest.getByText('Thank you. Your message has reached us', { exact: false }).waitFor({ timeout: 15000 });
+  assert.equal(await guest.getByLabel('Your message').inputValue(), '', 'the form is cleared');
+  const overflow = await guest.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  assert.ok(overflow <= 1, `contact page scrolls sideways by ${overflow}px on a phone`);
+  await shot(guest, '28-contact-mobile');
+  const saved = await mockSql(`select topic, name, email, phone, order_number, status, user_id from public.support_messages`);
+  assert.deepEqual(saved, [{ topic: 'order', name: 'Kabir Shah', email: null, phone: '98765 43210', order_number: 'VC-1001', status: 'new', user_id: null }]);
+
+  await guest.getByLabel('What is it about?').selectOption('other');
+  await guest.getByLabel('Your name').fill('Spam Bot');
+  await guest.getByLabel('Email').fill('bot@spam.example');
+  await guest.getByLabel('Your message').fill('Buy cheap followers now, best prices!');
+  await guest.locator('input[name=website]').evaluate((input) => { input.value = 'https://spam.example'; });
+  await guest.getByRole('button', { name: 'Send message' }).click();
+  await guest.getByText('Thank you. Your message has reached us', { exact: false }).waitFor({ timeout: 15000 });
+  assert.equal((await mockSql(`select count(*)::int as n from public.support_messages`))[0].n, 1, 'the bot message was not saved');
+  await guest.context().close();
+});
+
+await step('Support inbox: the owner sees the message, marks it done, and fills in the contact details shown on Contact us', async () => {
+  await pageA.goto(`${APP}/owner`);
+  const inboxLink = pageA.getByRole('link', { name: /Support inbox/ });
+  await inboxLink.getByText('1 new').waitFor();
+  await inboxLink.click();
+  await pageA.waitForURL(onPath('/owner/support'));
+  await pageA.getByText('Add these before you open the card shop').waitFor();
+  const item = pageA.locator('li', { hasText: 'Kabir Shah' });
+  await item.getByText('An order from the card shop', { exact: false }).waitFor();
+  await item.getByText('Order VC-1001', { exact: false }).waitFor();
+  assert.equal(await item.getByRole('link', { name: 'WhatsApp' }).getAttribute('href'), 'https://wa.me/919876543210');
+  assert.equal(await item.getByRole('link', { name: '98765 43210' }).getAttribute('href'), 'tel:9876543210');
+  await shot(pageA, '29-owner-support');
+  await item.getByRole('button', { name: 'Mark as done' }).click();
+  await pageA.getByText('No new messages.').waitFor({ timeout: 15000 });
+  await pageA.getByRole('link', { name: 'Done', exact: true }).click();
+  await pageA.locator('li', { hasText: 'Kabir Shah' }).getByRole('button', { name: 'Move back to new' }).waitFor({ timeout: 15000 });
+  const [message] = await mockSql(`select status, done_at is not null as stamped from public.support_messages`);
+  assert.deepEqual(message, { status: 'done', stamped: true });
+
+  await pageA.getByLabel('Support email').fill('help@velox.example');
+  await pageA.getByLabel('Support phone or WhatsApp').fill('+91 98200 12345');
+  await pageA.getByLabel('Support hours').fill('Mon–Sat, 10 am–6 pm IST');
+  await pageA.getByLabel('Person who handles complaints').fill('Ananya Sharma');
+  await pageA.getByLabel('Business address').fill('12 MG Road, Ahmedabad, Gujarat 380001');
+  await pageA.getByRole('button', { name: 'Save contact details' }).click();
+  await pageA.getByText('Saved. The Contact us page shows these details now.').waitFor({ timeout: 15000 });
+  await pageA.getByText('Add these before you open the card shop').waitFor({ state: 'detached', timeout: 15000 });
+
+  const reader = await newPage('contact-after');
+  await reader.goto(`${APP}/contact`);
+  for (const text of ['Address: 12 MG Road, Ahmedabad, Gujarat 380001', 'Hours: Mon–Sat, 10 am–6 pm IST', 'Grievance Officer, Ananya Sharma']) {
+    await reader.getByText(text, { exact: false }).first().waitFor();
+  }
+  assert.equal(await reader.getByRole('link', { name: 'help@velox.example' }).first().getAttribute('href'), 'mailto:help@velox.example');
+  assert.equal(await reader.getByRole('link', { name: '+91 98200 12345' }).getAttribute('href'), 'tel:+919820012345');
+  await shot(reader, '30-contact-filled');
+  await reader.context().close();
+
+  await pageA.goto(`${APP}/owner/shop`);
+  await pageA.getByText('The shop is taking orders.').waitFor();
+  assert.equal(await pageA.getByText('Before you open the shop').count(), 0, 'the shop reminder is gone');
+  // Only the owner can change these details or read messages.
+  assert.equal((await pageB.request.get(`${APP}/owner/support`)).status(), 404, 'members cannot open the Support page');
+});
+
+// ---------------------------------------------------------------- card links, Direct link mode, check-in
+const indiaDay = (offsetDays = 0) => new Date(Date.now() + 330 * 60 * 1000 + offsetDays * 86_400_000).toISOString().slice(0, 10);
+
+await step('links: A adds social media, a store, a payment page and a map; bad links are explained; order can change', async () => {
+  await pageA.goto(`${APP}/dashboard`);
+  const editor = pageA.getByTestId('links-editor');
+  await editor.getByRole('button', { name: 'Facebook', exact: true }).click();
+  await pageA.getByLabel('Link 1 address').fill('facebook.com/shreegroups');
+  await editor.getByRole('button', { name: 'Online store', exact: true }).click();
+  await pageA.getByLabel('Link 2 address').fill('https://shree.example/shop');
+  await editor.getByRole('button', { name: 'Pay online', exact: true }).click();
+  await pageA.getByLabel('Link 3 address').fill('https://razorpay.me/@shreegroups');
+  await editor.getByRole('button', { name: 'Other link', exact: true }).click();
+  await pageA.getByLabel('Link 4 address').fill('javascript:alert(1)');
+  await pageA.getByRole('button', { name: 'Save card' }).click();
+  await pageA.getByText('Link 4: Links must be web addresses, like https://facebook.com/yourpage.').waitFor();
+  await pageA.getByLabel('Link 4 address').fill('https://maps.app.goo.gl/abc123');
+  await editor.getByRole('button', { name: 'YouTube', exact: true }).click();
+  await pageA.getByRole('button', { name: 'Save card' }).click();
+  await pageA.getByText('Link 5 (“YouTube”): paste its address, or remove it.').waitFor();
+  await pageA.getByLabel('Remove link 5').click();
+  await pageA.getByLabel('Move link 2 up').click();
+  await pageA.getByRole('button', { name: 'Save card' }).click();
+  await pageA.getByText('Card saved. Taps show the new details right away.').waitFor({ timeout: 15000 });
+  const [row] = await mockSql(`select links from public.profiles where tenant_id = $1`, [tenantA.id]);
+  assert.deepEqual(
+    row.links.map((link) => [link.label, link.url]),
+    [
+      ['Online store', 'https://shree.example/shop'],
+      ['Facebook', 'https://facebook.com/shreegroups'],
+      ['Pay online', 'https://razorpay.me/@shreegroups'],
+      ['Find us on the map', 'https://maps.app.goo.gl/abc123'],
+    ]
+  );
+  await shot(pageA, '31-links-editor');
+});
+
+await step('links: A shares a PDF price list straight from the editor', async () => {
+  await pageA.getByTestId('link-file-input').setInputFiles({ name: 'Price_list-2027.pdf', mimeType: 'application/pdf', buffer: BROCHURE });
+  await pageA.getByText('“Price list 2027” is on your card now.', { exact: false }).waitFor({ timeout: 20000 });
+  await pageA.getByLabel('Link 5 name').waitFor();
+  assert.equal(await pageA.getByLabel('Link 5 name').inputValue(), 'Price list 2027');
+  const [row] = await mockSql(`select links from public.profiles where tenant_id = $1`, [tenantA.id]);
+  assert.equal(row.links.length, 5);
+  assert.match(row.links[4].url, new RegExp(`/cp/storage/v1/object/public/public-media/${tenantA.id}/files/[0-9a-f-]{36}-Price_list-2027\\.pdf$`));
+  const file = await fetch(row.links[4].url);
+  assert.equal(file.status, 200);
+  assert.equal(file.headers.get('content-type'), 'application/pdf');
+  // Only PDFs and pictures can be shared.
+  await pageA.getByTestId('link-file-input').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') });
+  await pageA.getByText('Share a PDF or a photo (PNG, JPEG or WEBP).').waitFor();
+});
+
+await step('links: a visitor on a phone sees every link with its icon, opening in a new tab; Save Contact includes them', async () => {
+  await visitor.goto(`${APP}/c/${A.slug}`);
+  const list = visitor.getByTestId('card-links');
+  await list.waitFor();
+  const links = await list.locator('a').evaluateAll((anchors) =>
+    anchors.map((a) => ({ text: a.innerText.split('\n')[0], href: a.getAttribute('href'), target: a.target, rel: a.rel }))
+  );
+  assert.deepEqual(links.map((link) => link.text), ['Online store', 'Facebook', 'Pay online', 'Find us on the map', 'Price list 2027']);
+  assert.equal(links[1].href, 'https://facebook.com/shreegroups');
+  assert.ok(links.every((link) => link.target === '_blank' && link.rel.includes('noopener')), 'links open safely in a new tab');
+  const overflow = await visitor.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  assert.ok(overflow <= 1, `card page scrolls sideways by ${overflow}px`);
+  await list.scrollIntoViewIfNeeded();
+  await shot(visitor, '32-card-links-mobile');
+
+  const res = await fetch(`${APP}/c/${A.slug}/vcard`);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('content-type'), 'text/vcard; charset=utf-8');
+  assert.equal(res.headers.get('content-disposition'), `attachment; filename="${A.slug}.vcf"`);
+  const vcf = await res.text();
+  for (const line of ['URL:https://shree.example/shop', 'URL:https://facebook.com/shreegroups', 'TEL;TYPE=CELL,VOICE:+919876543210']) {
+    assert.ok(vcf.includes(`${line}\r\n`), `vCard has ${line}`);
+  }
+  assert.equal((await fetch(`${APP}/c/nobody-here/vcard`)).status, 404);
+});
+
+await step('Direct link mode: A picks the online store, a tap opens it, and removing that link brings back the full card', async () => {
+  await pageA.goto(`${APP}/dashboard`);
+  await pageA.getByRole('button', { name: 'Direct link', exact: true }).click();
+  const picker = pageA.getByTestId('direct-link-picker');
+  await picker.waitFor();
+  assert.deepEqual(
+    await picker.locator('button span.font-bold').allInnerTexts(),
+    ['Website', 'Online store', 'Facebook', 'Pay online', 'Find us on the map', 'Price list 2027']
+  );
+  await picker.getByRole('button', { name: /Online store/ }).click();
+  await pageA.getByText('Taps now open “Online store” directly. Your card does not need rewriting.').waitFor({ timeout: 15000 });
+  let [profile] = await mockSql(`select tap_mode, direct_redirect_url from public.profiles where tenant_id = $1`, [tenantA.id]);
+  assert.deepEqual(profile, { tap_mode: 'link', direct_redirect_url: 'https://shree.example/shop' });
+  const tap = await fetch(`${APP}/c/${A.slug}?src=nfc`, { redirect: 'manual', headers: { 'user-agent': PHONE_UA } });
+  assert.equal(tap.status, 307);
+  assert.equal(tap.headers.get('location'), 'https://shree.example/shop');
+  await shot(pageA, '33-direct-link-mode');
+
+  // Remove the store link and the shared file; the file is deleted from storage too.
+  const [before] = await mockSql(`select links from public.profiles where tenant_id = $1`, [tenantA.id]);
+  const fileUrl = before.links[4].url;
+  await pageA.reload();
+  await pageA.getByLabel('Remove link 5').click();
+  await pageA.getByLabel('Remove link 1').click();
+  await pageA.getByRole('button', { name: 'Save card' }).click();
+  await pageA.getByText('Card saved. Taps open your full card again, because the link your tap mode used is no longer on it.').waitFor({ timeout: 15000 });
+  [profile] = await mockSql(`select tap_mode, direct_redirect_url, jsonb_array_length(links) as n from public.profiles where tenant_id = $1`, [tenantA.id]);
+  assert.deepEqual(profile, { tap_mode: 'hub', direct_redirect_url: null, n: 3 });
+  assert.ok((await fetch(fileUrl)).status >= 400, 'the removed file is gone from storage');
+  const page = await fetch(`${APP}/c/${A.slug}`, { redirect: 'manual' });
+  assert.equal(page.status, 200, 'taps open the full card again');
+  await pageA.getByRole('button', { name: 'Hub Mode' }).waitFor();
+});
+
+await step('check-in: A adds passes from typed card numbers in any format; a card can only have one pass', async () => {
+  await pageA.goto(`${APP}/dashboard`);
+  await pageA.getByRole('link', { name: 'Entry check-in' }).click();
+  await pageA.waitForURL('**/checkin');
+  await pageA.getByRole('heading', { name: A.business }).waitFor();
+  await pageA.getByRole('button', { name: 'Passes (0)' }).click();
+  await pageA.getByText('No passes yet.', { exact: false }).waitFor();
+  await pageA.getByRole('button', { name: 'Add a pass' }).click();
+  const form = pageA.getByTestId('pass-form');
+  const fill = async (name, card, { phone = '', plan = '', last = '' } = {}) => {
+    await form.getByLabel('Name', { exact: true }).fill(name);
+    await form.getByLabel('Phone (optional)').fill(phone);
+    await form.getByLabel('Plan or role (optional)').fill(plan);
+    await form.getByLabel('Last day').fill(last);
+    await form.getByLabel('Card number').fill(card);
+    await form.getByRole('button', { name: 'Save pass' }).click();
+  };
+  await fill('Ravi Kumar', '04 a2 3b 4c 5d 6e 7f', { phone: '+91 98765 11111', plan: 'Monthly member', last: indiaDay(30) });
+  await pageA.getByText('Pass saved for Ravi Kumar.', { exact: false }).waitFor({ timeout: 15000 });
+  await fill('Sita Rao', 'aabbccdd11223344', { plan: 'Staff', last: indiaDay(-1) });
+  await pageA.getByText('Pass saved for Sita Rao.', { exact: false }).waitFor({ timeout: 15000 });
+  await fill('Kiran Das', '04:11:22:33:44:55:66');
+  await pageA.getByText('Pass saved for Kiran Das.', { exact: false }).waitFor({ timeout: 15000 });
+  await fill('Someone Else', '04A23B4C5D6E7F');
+  await pageA.getByText('This card already has a pass, for Ravi Kumar.').waitFor({ timeout: 15000 });
+  await fill('No Card', 'hello!');
+  await pageA.getByText('Card numbers look like 04:A2:3B:4C:5D:6E:7F.', { exact: false }).waitFor();
+  await form.getByRole('button', { name: 'Close' }).click();
+
+  const kiran = pageA.getByTestId('pass-list').locator('li', { hasText: 'Kiran Das' });
+  await kiran.getByRole('button', { name: 'Pause' }).click();
+  await kiran.getByRole('button', { name: 'Let in again' }).waitFor({ timeout: 15000 });
+  await pageA.getByText('3 passes, 1 let in today.').waitFor();
+  const passes = await mockSql(
+    `select holder_name, card_uid, plan, valid_until::text as valid_until, is_active from public.entry_passes where tenant_id = $1 order by holder_name`,
+    [tenantA.id]
+  );
+  assert.deepEqual(passes, [
+    { holder_name: 'Kiran Das', card_uid: '04:11:22:33:44:55:66', plan: null, valid_until: null, is_active: false },
+    { holder_name: 'Ravi Kumar', card_uid: '04:A2:3B:4C:5D:6E:7F', plan: 'Monthly member', valid_until: indiaDay(30), is_active: true },
+    { holder_name: 'Sita Rao', card_uid: 'AA:BB:CC:DD:11:22:33:44', plan: 'Staff', valid_until: indiaDay(-1), is_active: true },
+  ]);
+  await shot(pageA, '34-checkin-passes');
+});
+
+await step('check-in: valid, unknown, ended and paused cards get the right answer, and each tap is logged', async () => {
+  await pageA.getByRole('button', { name: 'Check in', exact: true }).click();
+  await pageA.getByText('Tapping cards works in', { exact: false }).waitFor();
+  assert.equal(await pageA.getByRole('button', { name: 'Start check-in' }).isDisabled(), true, 'no NFC in a desktop browser');
+  const typed = pageA.getByLabel('Card number');
+  const check = async (card, text) => {
+    await typed.fill(card);
+    await pageA.getByRole('button', { name: 'Check card' }).click();
+    await pageA.getByTestId('station-panel').getByText(text, { exact: false }).waitFor({ timeout: 15000 });
+  };
+  await check('04:a2:3b:4c:5d:6e:7f', 'Welcome, Ravi Kumar');
+  await pageA.waitForFunction(() => document.querySelector('[data-testid="today-count"]')?.textContent?.trim() === '1', null, { timeout: 15000 });
+  await shot(pageA, '35-checkin-allowed');
+  await check('99:88:77:66', 'This card is not on your pass list.');
+  await shot(pageA, '36-checkin-denied');
+  await check('AA BB CC DD 11 22 33 44', 'Sita Rao’s pass ended on');
+  await check('04:11:22:33:44:55:66', 'Kiran Das’s pass is paused.');
+  await check('04A23B4C5D6E7F', 'Welcome, Ravi Kumar');
+  await pageA.waitForFunction(() => document.querySelector('[data-testid="today-count"]')?.textContent?.trim() === '2', null, { timeout: 15000 });
+  const logs = await mockSql(`select holder_name, allowed, reason from public.entry_logs where tenant_id = $1 order by created_at`, [tenantA.id]);
+  assert.deepEqual(logs.map((log) => [log.holder_name, log.allowed, log.reason]), [
+    ['Ravi Kumar', true, 'ok'],
+    [null, false, 'unknown'],
+    ['Sita Rao', false, 'expired'],
+    ['Kiran Das', false, 'paused'],
+    ['Ravi Kumar', true, 'ok'],
+  ]);
+
+  // An unknown card can be given a pass straight from the answer.
+  await check('99:88:77:66', 'This card is not on your pass list.');
+  await pageA.getByRole('button', { name: 'Give this card a pass' }).click();
+  assert.equal(await pageA.getByTestId('pass-form').getByLabel('Card number').inputValue(), '99:88:77:66');
+  await pageA.getByTestId('pass-form').getByRole('button', { name: 'Close' }).click();
+});
+
+await step('check-in: the entry log filters, downloads as CSV, and is in the data export; other members see nothing', async () => {
+  await pageA.getByRole('button', { name: 'Entry log' }).click();
+  const list = pageA.getByTestId('entry-list');
+  await list.waitFor();
+  assert.equal(await list.locator('li').count(), 6);
+  await pageA.getByRole('button', { name: 'Turned away' }).click();
+  await pageA.waitForTimeout(200);
+  assert.equal(await list.locator('li').count(), 4);
+  await pageA.getByRole('button', { name: 'Let in', exact: true }).click();
+  await pageA.waitForTimeout(200);
+  assert.equal(await list.locator('li').count(), 2);
+  await shot(pageA, '37-checkin-log');
+
+  const csv = await pageA.request.get(`${APP}/checkin/export`);
+  assert.equal(csv.status(), 200);
+  assert.equal(csv.headers()['content-type'], 'text/csv; charset=utf-8');
+  const lines = (await csv.text()).trim().split('\r\n');
+  assert.equal(lines.length, 7);
+  assert.equal(lines[0], '"date","time","name","card_number","let_in","result"');
+  assert.ok(lines.some((line) => line.includes('"Ravi Kumar","04:A2:3B:4C:5D:6E:7F","yes","Let in"')));
+
+  const data = await (await pageA.request.get(`${APP}/dashboard/export`)).json();
+  assert.equal(data.entry_passes.length, 3);
+  assert.equal(data.entry_log.length, 6);
+  assert.equal(data.profile.links.length, 3);
+
+  await pageB.goto(`${APP}/checkin`);
+  await pageB.getByRole('button', { name: 'Passes (0)' }).waitFor();
+  await pageB.getByLabel('Card number').fill('04:A2:3B:4C:5D:6E:7F');
+  await pageB.getByRole('button', { name: 'Check card' }).click();
+  await pageB.getByTestId('station-panel').getByText('This card is not on your pass list.').waitFor({ timeout: 15000 });
+  const bLogs = await mockSql(`select count(*)::int as n from public.entry_logs where tenant_id = $1`, [tenantB.id]);
+  assert.equal(bLogs[0].n, 1);
+  assert.equal((await fetch(`${APP}/checkin/export`)).status, 401, 'signed-out visitors cannot download entries');
+});
+
+await step('check-in and the links editor fit a phone screen', async () => {
+  const phone = await newPage('A-checkin-phone', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, storageState: await pageA.context().storageState() });
+  for (const path of ['/checkin', '/dashboard']) {
+    await phone.goto(`${APP}${path}`);
+    await phone.waitForLoadState('networkidle');
+    const overflow = await phone.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    assert.ok(overflow <= 1, `${path} scrolls sideways by ${overflow}px on a phone`);
+  }
+  await phone.goto(`${APP}/checkin`);
+  await shot(phone, '38-checkin-mobile');
+  await phone.getByRole('button', { name: /Passes/ }).click();
+  await shot(phone, '39-checkin-passes-mobile');
+  await phone.context().close();
+});
+
+await browser.close();
+console.log(`\n${passed} passed, ${failed} failed`);
+if (problems.length) console.log(problems.map((p) => ` - ${p}`).join('\n'));
+if (browserErrors.length) {
+  console.log('\nBrowser errors (these fail the run):');
+  for (const error of [...new Set(browserErrors)].slice(0, 30)) console.log(` - ${error}`);
+}
+process.exitCode = failed || browserErrors.length ? 1 : 0;
