@@ -1,7 +1,7 @@
 'use server';
 
 import { runAction } from '@/lib/platform/action-result';
-import { createTenantRecord, getTenantForOwner, isSlugTaken } from '@/lib/platform/control-plane';
+import { createTenantRecord, getTenantForOwner, isPlatformAdmin, isSlugTaken } from '@/lib/platform/control-plane';
 import { DEFAULT_TENANT_REGION, getProvisioningBase, getTenantDatabaseMode } from '@/lib/platform/env';
 import { advanceProvisioning, toProvisioningStatus } from '@/lib/platform/provisioning';
 import { ActionError, actionUser } from '@/lib/platform/session';
@@ -37,10 +37,20 @@ export async function createWorkspaceAction(input: unknown): Promise<ActionResul
       jobTitle: values.job_title || null,
       phone: values.phone || null,
       region: getProvisioningBase()?.region ?? DEFAULT_TENANT_REGION,
-      databaseMode: getTenantDatabaseMode(),
+      databaseMode: await databaseModeFor(user.id),
     });
     return toProvisioningStatus(await advanceProvisioning(tenant.id));
   });
+}
+
+/**
+ * Members' cards go where TENANT_DATABASE_MODE says. A Velox owner's own card is Velox's own data,
+ * so it always uses the shared database and works at once, with no member database to set up.
+ */
+async function databaseModeFor(userId: string): Promise<'shared' | 'dedicated' | 'customer'> {
+  const mode = getTenantDatabaseMode();
+  if (mode === 'shared') return mode;
+  return (await isPlatformAdmin(userId)) ? 'shared' : mode;
 }
 
 /** Called by the onboarding screen every few seconds until the workspace is ready. */
