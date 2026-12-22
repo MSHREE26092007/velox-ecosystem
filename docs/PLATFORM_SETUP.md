@@ -469,3 +469,8 @@ Member databases are created from `supabase/tenant-migrations/`. To change them:
   10 minutes per card and IP address. For heavy traffic, add rate limiting at your hosting edge as well.
 - **Emails** from Supabase's built-in sender are limited to about 2 an hour for the whole project, and every
   sign-up attempt counts, including tests. Connect your own sender (section 1, step 5) before launch.
+
+## Testing changes
+
+The end-to-end tests in `e2e/` use the whole app in a browser against a local stand-in for Supabase, so they
+never touch your live project. See [e2e/README.md](../e2e/README.md) for how to run them.
