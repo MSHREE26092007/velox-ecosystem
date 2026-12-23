@@ -3,11 +3,14 @@
 # It builds the app with test settings, starts the stand-in on :54321 and the app on :3000,
 # runs the suite in headless Chromium, then stops both. Logs and screenshots go in e2e/.run.
 #
-# Usage: bash e2e/run.sh [shared|customer|dedicated]
+# Usage: bash e2e/run.sh [shared|customer|dedicated|home]
 #   SKIP_BUILD=1 bash e2e/run.sh customer   reuses the last test build when only the tests changed
 set -u
 MODE=${1:-shared}
-case "$MODE" in shared | customer | dedicated) ;; *) echo "usage: bash e2e/run.sh [shared|customer|dedicated]"; exit 2 ;; esac
+case "$MODE" in shared | customer | dedicated | home) ;; *) echo "usage: bash e2e/run.sh [shared|customer|dedicated|home]"; exit 2 ;; esac
+# The home suite (home page and NFC cursor) runs on the shared database.
+DB_MODE=$MODE
+[ "$MODE" = home ] && DB_MODE=shared
 
 E2E=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(dirname "$E2E")
@@ -116,7 +119,7 @@ wait_for() { # wait_for <name> <log name> <curl arguments...>: until it answers 
   exit 1
 }
 
-export TENANT_DATABASE_MODE=$MODE
+export TENANT_DATABASE_MODE=$DB_MODE
 cd "$E2E"
 start mock env MOCK_GOOGLE=1 node "$E2E/mock-supabase.mjs" "$ROOT"
 MOCK_PID=$!
@@ -127,7 +130,7 @@ start app node "$NEXT" start -p 3000
 APP_PID=$!
 wait_for app app http://localhost:3000/login
 
-echo "suite: $MODE.mjs (database mode: $MODE)"
+echo "suite: $MODE.mjs (database mode: $DB_MODE)"
 cd "$E2E"
 if command -v timeout > /dev/null; then
   timeout 1500 node "$E2E/$MODE.mjs"

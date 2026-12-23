@@ -13,45 +13,23 @@ import {
   Cpu,
   UserCheck,
   Users,
+  type LucideIcon,
 } from 'lucide-react';
+import { HOME_FEATURES, type FeatureId } from '@/lib/home/features';
 import { getControlPlaneEnv, missingPlatformSettings } from '@/lib/platform/env';
 import { getSessionUser } from '@/lib/platform/session';
 import { publishedPolicyLinks } from '@/lib/site/policies';
 
 export const dynamic = 'force-dynamic';
 
-const FEATURES = [
-  {
-    icon: Nfc,
-    title: 'One tap, full introduction',
-    desc: 'Tap the card on any phone to open your profile, save your contact, call, email or WhatsApp you. No app needed.',
-  },
-  {
-    icon: FileText,
-    title: 'Catalogs & product photos',
-    desc: 'Share your catalog PDF and a product list with photos and prices. Visitors can build a quote and send it to you.',
-  },
-  {
-    icon: Inbox,
-    title: 'Receive their details too',
-    desc: 'People you meet can send back their name, phone, email and brochure. It lands in your leads inbox.',
-  },
-  {
-    icon: CreditCard,
-    title: 'Velox Pay wallets',
-    desc: 'Issue prepaid NFC wallet cards for events and stalls, top them up and take payments with the POS screen.',
-  },
-  {
-    icon: Database,
-    title: 'Your own private workspace',
-    desc: 'Your leads, contacts and payments are kept apart from every other member’s, and you can download a full copy any time.',
-  },
-  {
-    icon: Search,
-    title: 'Search everything',
-    desc: 'Find founders in the directory and search your own leads, saved contacts, products and payments in one box.',
-  },
-];
+const FEATURE_ICONS: Record<FeatureId, LucideIcon> = {
+  contact: Nfc,
+  catalog: FileText,
+  leads: Inbox,
+  pay: CreditCard,
+  workspace: Database,
+  search: Search,
+};
 
 const MEMBER_LINKS = [
   { href: '/dashboard', title: 'Dashboard', desc: 'Edit your card, catalog, leads, contacts and wallets.', icon: LayoutDashboard },
@@ -66,8 +44,8 @@ export default async function HomePage() {
 
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100">
-      <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
-        <nav className="flex flex-wrap items-center justify-between gap-3">
+      <nav className="z-40 border-b border-zinc-800/60 bg-zinc-950/75 backdrop-blur-md sm:sticky sm:top-0">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:h-16 sm:flex-nowrap sm:px-6 sm:py-0 lg:px-8">
           <Link href="/" className="flex items-center gap-2 text-sm font-bold text-white">
             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400">
               <Nfc className="h-5 w-5" />
@@ -91,64 +69,117 @@ export default async function HomePage() {
               </Link>
             )}
           </div>
-        </nav>
+        </div>
+      </nav>
 
-        <header className="border-b border-zinc-800/80 pb-10 pt-10">
-          <div className="inline-flex items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-1 text-xs font-semibold text-emerald-300">
-            <ShieldCheck className="h-3.5 w-3.5" />
-            SHREE GROUPS • VELOX ECOSYSTEM
+      {/* The story: the hero, then one step per feature. On phones the hero comes first and the steps follow (order-2). */}
+      <div className="relative flex flex-col">
+        <section
+          data-story-anchor="hero"
+          className="pointer-events-none relative z-10 lg:flex lg:min-h-[calc(100svh-4rem)] lg:items-center"
+        >
+          <div className="mx-auto w-full max-w-6xl px-4 pb-10 pt-10 sm:px-6 lg:px-8 lg:py-16">
+            <div className="pointer-events-auto max-w-2xl lg:w-1/2 lg:max-w-none lg:pr-8">
+              <div className="inline-flex items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-1 text-xs font-semibold text-emerald-300">
+                <ShieldCheck className="h-3.5 w-3.5" />
+                SHREE GROUPS • VELOX ECOSYSTEM
+              </div>
+              <h1 className="mt-4 max-w-3xl text-3xl font-extrabold tracking-tight text-white sm:text-5xl">
+                The NFC business card for founders and business owners
+              </h1>
+              <p className="mt-3 max-w-2xl text-sm leading-relaxed text-zinc-400 sm:text-base">
+                One tap shares your details, catalog and payment options. The card itself stores only a short link, and everything
+                else lives in your private workspace in the cloud.
+              </p>
+              <div className="mt-6 flex flex-wrap gap-3">
+                <Link
+                  href={user ? '/dashboard' : '/signup'}
+                  className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-5 py-3 text-sm font-bold text-zinc-950 hover:bg-emerald-400"
+                >
+                  {user ? 'Open your dashboard' : 'Get your Velox card'}
+                  <ArrowRight className="h-4 w-4" />
+                </Link>
+                <Link
+                  href="/directory"
+                  className="inline-flex items-center gap-2 rounded-xl border border-zinc-700 px-5 py-3 text-sm font-semibold text-zinc-200 hover:border-emerald-500/50 hover:text-white"
+                >
+                  <Users className="h-4 w-4" />
+                  Browse founders
+                </Link>
+              </div>
+
+              {!configured ? (
+                <div className="mt-6 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 text-xs text-amber-200">
+                  <p className="font-bold text-amber-300">Platform setup needed</p>
+                  <p className="mt-1 text-amber-200/80">
+                    Add these settings to <code className="text-white">.env.local</code> or your hosting settings, then follow{' '}
+                    <code className="text-white">docs/PLATFORM_SETUP.md</code>:{' '}
+                    <code className="text-white">{missingPlatformSettings().join(', ')}</code>
+                  </p>
+                </div>
+              ) : null}
+            </div>
           </div>
-          <h1 className="mt-4 max-w-3xl text-3xl font-extrabold tracking-tight text-white sm:text-5xl">
-            The NFC business card for founders and business owners
-          </h1>
-          <p className="mt-3 max-w-2xl text-sm leading-relaxed text-zinc-400 sm:text-base">
-            One tap shares your details, catalog and payment options. The card itself stores only a short link, and everything
-            else lives in your private workspace in the cloud.
-          </p>
-          <div className="mt-6 flex flex-wrap gap-3">
+        </section>
+
+        {HOME_FEATURES.map((feature, index) => {
+          const Icon = FEATURE_ICONS[feature.id];
+          return (
+            <article
+              key={feature.id}
+              data-story-anchor={feature.id}
+              className="pointer-events-none relative z-10 order-2 flex min-h-[85svh] items-center lg:min-h-svh"
+            >
+              <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8">
+                <div className="lg:w-1/2 lg:pr-8">
+                  <div
+                    data-story-card
+                    className="pointer-events-auto max-w-md rounded-3xl border border-zinc-800/90 bg-zinc-900/60 p-6 sm:p-7"
+                  >
+                    <div className="flex items-center gap-3">
+                      <span className="font-mono text-xs font-bold tracking-[0.2em] text-emerald-400">
+                        {String(index + 1).padStart(2, '0')}
+                      </span>
+                      <span className="h-px flex-1 bg-gradient-to-r from-emerald-500/40 to-transparent" />
+                      <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-400">
+                        <Icon className="h-5 w-5" />
+                      </span>
+                    </div>
+                    <h2 className="mt-4 text-2xl font-bold tracking-tight text-white sm:text-3xl">{feature.title}</h2>
+                    <p className="mt-2 text-sm leading-relaxed text-zinc-400 sm:text-base">{feature.line}</p>
+                  </div>
+                </div>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+
+      <section className="border-y border-zinc-800/80 bg-gradient-to-b from-zinc-950 via-emerald-950/25 to-zinc-950">
+        <div className="mx-auto max-w-6xl px-4 py-16 text-center sm:px-6 sm:py-20 lg:px-8">
+          <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-400">
+            <Nfc className="h-6 w-6" />
+          </span>
+          <h2 className="mt-5 text-3xl font-extrabold tracking-tight text-white sm:text-4xl">Ready for your first tap?</h2>
+          <div className="mt-7 flex flex-wrap justify-center gap-3">
             <Link
               href={user ? '/dashboard' : '/signup'}
               className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-5 py-3 text-sm font-bold text-zinc-950 hover:bg-emerald-400"
             >
-              {user ? 'Open your dashboard' : 'Get your Velox card'}
+              {user ? 'Open your dashboard' : 'Create your account'}
               <ArrowRight className="h-4 w-4" />
             </Link>
             <Link
-              href="/directory"
+              href="/shop"
               className="inline-flex items-center gap-2 rounded-xl border border-zinc-700 px-5 py-3 text-sm font-semibold text-zinc-200 hover:border-emerald-500/50 hover:text-white"
             >
-              <Users className="h-4 w-4" />
-              Browse founders
+              Visit the card shop
             </Link>
           </div>
+        </div>
+      </section>
 
-          {!configured ? (
-            <div className="mt-6 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 text-xs text-amber-200">
-              <p className="font-bold text-amber-300">Platform setup needed</p>
-              <p className="mt-1 text-amber-200/80">
-                Add these settings to <code className="text-white">.env.local</code> or your hosting settings, then follow{' '}
-                <code className="text-white">docs/PLATFORM_SETUP.md</code>:{' '}
-                <code className="text-white">{missingPlatformSettings().join(', ')}</code>
-              </p>
-            </div>
-          ) : null}
-        </header>
-
-        <section className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {FEATURES.map((feature) => {
-            const Icon = feature.icon;
-            return (
-              <div key={feature.title} className="rounded-3xl border border-zinc-800/90 bg-zinc-900/60 p-5">
-                <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-400">
-                  <Icon className="h-5 w-5" />
-                </div>
-                <h2 className="mt-3 text-base font-bold text-white">{feature.title}</h2>
-                <p className="mt-1 text-xs leading-relaxed text-zinc-400">{feature.desc}</p>
-              </div>
-            );
-          })}
-        </section>
-
+      <div className="mx-auto max-w-5xl px-4 pb-8 sm:px-6 sm:pb-10 lg:px-8">
         <section className="mt-10">
           <h2 className="text-sm font-bold uppercase tracking-wider text-zinc-500">For members</h2>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
