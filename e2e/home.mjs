@@ -152,6 +152,54 @@ await step('home: on narrow phones the story text sits on solid panels and nothi
   }
 });
 
+await step('home: the 3D scene draws its first frame (or falls back as too slow) and loads nothing from other sites', async () => {
+  const outside = [];
+  // The app and the local Supabase stand-in (MOCK) are this site's own; anything else is another website.
+  page.on('request', (r) => {
+    if (![APP, MOCK, 'data:', 'blob:'].some((own) => r.url().startsWith(own))) outside.push(r.url());
+  });
+  await page.goto(APP);
+  await page.locator('[data-home-stage][data-first-frame="1"]').waitFor({ timeout: 30000 });
+  const stage = page.locator('[data-home-stage]');
+  const state = await stage.getAttribute('data-state');
+  assert.ok(state === '3d' || (state === 'still' && (await stage.getAttribute('data-fallback')) === 'slow'), `stage is ${state}`);
+  assert.deepEqual(outside, []);
+  await shot(page, 'home-3d-desktop', false);
+});
+
+await step('home: without WebGL the still phone shows the profile', async () => {
+  const flat = await newPage('no-webgl');
+  await flat.addInitScript(() => {
+    const get = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (type, ...rest) {
+      return /webgl/.test(type) ? null : get.call(this, type, ...rest);
+    };
+  });
+  await flat.goto(APP);
+  await flat.locator('[data-home-stage][data-state="still"][data-fallback="no-webgl"]').waitFor();
+  assert.equal(await flat.locator('[data-still-screen]').getAttribute('data-screen'), 'profile');
+  await flat.context().close();
+});
+
+await step('home: going to the shop and back 17 times starts the 3D each time, with no lost-context warnings', async () => {
+  const trip = await newPage('round-trip');
+  const warnings = [];
+  trip.on('console', (m) => {
+    if (/too many active webgl contexts|context lost/i.test(m.text())) warnings.push(m.text());
+  });
+  await trip.goto(APP);
+  for (let i = 0; i < 17; i += 1) {
+    await trip.locator('[data-home-stage][data-first-frame="1"]').waitFor({ timeout: 30000 });
+    await trip.getByRole('link', { name: 'Shop', exact: true }).first().click();
+    await trip.waitForURL('**/shop');
+    await trip.goBack();
+    await trip.waitForURL(`${APP}/`);
+  }
+  await trip.locator('[data-home-stage][data-first-frame="1"]').waitFor({ timeout: 30000 });
+  assert.deepEqual(warnings, []);
+  await trip.context().close();
+});
+
 await browser.close();
 console.log(`\n${passed} passed, ${failed} failed`);
 if (problems.length) console.log(problems.map((p) => ` - ${p}`).join('\n'));
