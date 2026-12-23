@@ -15,6 +15,7 @@ import {
   Users,
   type LucideIcon,
 } from 'lucide-react';
+import HomeStory from '@/components/home/HomeStory';
 import { HOME_FEATURES, type FeatureId } from '@/lib/home/features';
 import { getControlPlaneEnv, missingPlatformSettings } from '@/lib/platform/env';
 import { getSessionUser } from '@/lib/platform/session';
@@ -72,8 +73,8 @@ export default async function HomePage() {
         </div>
       </nav>
 
-      {/* The story: the hero, then one step per feature. On phones the hero comes first and the steps follow (order-2). */}
-      <div className="relative flex flex-col">
+      {/* The story: the hero, then one step per feature. On phones the stage sits between the hero and the steps (order-2). */}
+      <HomeStory>
         <section
           data-story-anchor="hero"
           className="pointer-events-none relative z-10 lg:flex lg:min-h-[calc(100svh-4rem)] lg:items-center"
@@ -134,7 +135,7 @@ export default async function HomePage() {
                 <div className="lg:w-1/2 lg:pr-8">
                   <div
                     data-story-card
-                    className="pointer-events-auto max-w-md rounded-3xl border border-zinc-800/90 bg-zinc-900/60 p-6 sm:p-7"
+                    className="pointer-events-auto max-w-md rounded-3xl border border-zinc-800/90 bg-zinc-950/80 p-6 backdrop-blur-md sm:p-7 lg:bg-zinc-900/60 lg:backdrop-blur-none"
                   >
                     <div className="flex items-center gap-3">
                       <span className="font-mono text-xs font-bold tracking-[0.2em] text-emerald-400">
@@ -153,7 +154,7 @@ export default async function HomePage() {
             </article>
           );
         })}
-      </div>
+      </HomeStory>
 
       <section className="border-y border-zinc-800/80 bg-gradient-to-b from-zinc-950 via-emerald-950/25 to-zinc-950">
         <div className="mx-auto max-w-6xl px-4 py-16 text-center sm:px-6 sm:py-20 lg:px-8">

@@ -54,6 +54,41 @@ async function shot(page, name, fullPage = true) {
   await page.screenshot({ path: `${SHOTS}${name}.png`, fullPage });
 }
 
+// Counts pixels with alpha above 0 inside `box` on the canvas that matches `selector`. By default `box` is in CSS
+// pixels of the viewport (scaled to the canvas's own pixels, which suits the full-screen effects canvas); with
+// `canvasPixels: true` it is in the canvas's own pixels (which suits the 600 × 1300 still screen).
+async function litPixels(page, selector, box, { canvasPixels = false } = {}) {
+  return page.locator(selector).first().evaluate(
+    (canvas, { box, canvasPixels }) => {
+      let { x, y, width, height } = box;
+      if (!canvasPixels) {
+        const rect = canvas.getBoundingClientRect();
+        const sx = canvas.width / rect.width;
+        const sy = canvas.height / rect.height;
+        x = (x - rect.left) * sx;
+        y = (y - rect.top) * sy;
+        width *= sx;
+        height *= sy;
+      }
+      const left = Math.max(0, Math.floor(x));
+      const top = Math.max(0, Math.floor(y));
+      const w = Math.min(canvas.width, Math.ceil(x + width)) - left;
+      const h = Math.min(canvas.height, Math.ceil(y + height)) - top;
+      if (w <= 0 || h <= 0) return 0;
+      const scratch = document.createElement('canvas');
+      scratch.width = w;
+      scratch.height = h;
+      const ctx = scratch.getContext('2d');
+      ctx.drawImage(canvas, left, top, w, h, 0, 0, w, h);
+      const data = ctx.getImageData(0, 0, w, h).data;
+      let lit = 0;
+      for (let i = 3; i < data.length; i += 4) if (data[i] > 0) lit += 1;
+      return lit;
+    },
+    { box, canvasPixels },
+  );
+}
+
 // ---------------------------------------------------------------- run
 console.log('Velox Connect home page and NFC cursor');
 const page = await newPage('desktop');
@@ -83,6 +118,38 @@ await step('home: six story steps in order, a closing band, the member links and
   assert.equal(await page.getByRole('link', { name: 'Velox Pay POS' }).getAttribute('href'), '/pos');
   await page.getByText('Velox Gravity CLI & Session Proxy').waitFor();
   assert.equal(await page.locator('pre', { hasText: 'npm run proxy   # terminal 1 (port 8080)' }).count(), 1);
+});
+
+await step('home: reduce motion shows the still phone, and its screen follows the story', async () => {
+  const calm = await newPage('reduced', { reducedMotion: 'reduce' });
+  await calm.goto(APP);
+  await calm.locator('[data-home-stage][data-state="still"][data-fallback="reduced-motion"]').waitFor();
+  assert.equal(await calm.locator('[data-still-screen]').getAttribute('data-screen'), 'profile');
+  assert.ok((await litPixels(calm, '[data-still-screen]', { x: 0, y: 0, width: 600, height: 1300 }, { canvasPixels: true })) > 10000);
+  for (const id of ['contact', 'catalog', 'leads', 'pay', 'workspace', 'search']) {
+    await calm.locator(`[data-story-anchor="${id}"]`).evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    await calm.locator(`[data-home-stage][data-step="${id}"]`).waitFor();
+    await calm.locator(`[data-still-screen][data-screen="${id}"]`).waitFor();
+  }
+  await calm.context().close();
+});
+
+await step('home: on narrow phones the story text sits on solid panels and nothing scrolls sideways', async () => {
+  for (const viewport of [{ width: 360, height: 740 }, { width: 390, height: 844 }]) {
+    const phone = await newPage(`phone-${viewport.width}`, { viewport, isMobile: true, hasTouch: true });
+    await phone.goto(APP);
+    const overflow = await phone.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    assert.ok(overflow <= 1, `scrolls sideways by ${overflow}px at ${viewport.width}px`);
+    const alphas = await phone.locator('[data-story-card]').evaluateAll((els) =>
+      els.map((el) => {
+        const m = getComputedStyle(el).backgroundColor.match(/[\d.]+/g).map(Number);
+        return m.length === 4 ? m[3] : 1;
+      }),
+    );
+    assert.ok(alphas.length === 6 && alphas.every((a) => a >= 0.7), `story panels are see-through: ${alphas}`);
+    await shot(phone, `home-phone-${viewport.width}`);
+    await phone.context().close();
+  }
 });
 
 await browser.close();
