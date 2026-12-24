@@ -70,6 +70,16 @@ export async function signInAction(input: { email: string; password: string; nex
   return result;
 }
 
+/** The sign-in form, sent with or without JavaScript. A failed try gives the email back, never the password. */
+export async function signInFormAction(
+  _previous: { error: string; email: string } | null,
+  form: FormData
+): Promise<{ error: string; email: string } | null> {
+  const email = String(form.get('email') ?? '');
+  const result = await signInAction({ email, password: String(form.get('password') ?? ''), next: String(form.get('next') ?? '') });
+  return result.ok ? null : { error: result.error, email };
+}
+
 export async function signUpAction(input: {
   email: string;
   password: string;

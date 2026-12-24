@@ -55,7 +55,7 @@ const linkClass = 'mt-4 inline-flex items-center gap-1.5 text-sm font-semibold t
 
 /**
  * What a buyer asks before the last call to action: what the card costs, how it works, and whether it will work for
- * them. The price is the shop's lowest; while the shop is closed (`offer` is null) no price is shown.
+ * them. The price is the shop's lowest; while the shop shows no cards (`offer` is null) no price is shown.
  */
 export default function BuyerBlocks({ offer }: { offer: ShopOffer | null }) {
   return (

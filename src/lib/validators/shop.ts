@@ -89,7 +89,12 @@ export const shopSettingsSchema = z.object({
     .optional()
     .transform((value) => (value ? value : null))
     .refine((value) => value === null || value.length >= 2, 'Enter the name shown in UPI apps.'),
-  delivery_fee: z.coerce.number().min(0, 'Delivery fee cannot be negative.').max(10000),
+  delivery_fee: z.coerce
+    .number()
+    .min(0, 'Delivery fee cannot be negative.')
+    .max(10000)
+    // The database keeps two decimals.
+    .refine((value) => Math.abs(value * 100 - Math.round(value * 100)) < 1e-6, 'Enter the delivery fee in rupees and paise, like 49.50.'),
   delivery_note: optional(300),
 });
 export type ShopSettingsInput = z.input<typeof shopSettingsSchema>;

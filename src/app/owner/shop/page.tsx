@@ -16,9 +16,9 @@ export const metadata = { title: 'Card shop | Velox owner console' };
 
 export default async function OwnerShopPage({ searchParams }: { searchParams: Promise<{ status?: string }> }) {
   if (!getControlPlaneEnv()) return <PlatformSetupNotice missing={missingPlatformSettings()} />;
-  await requirePlatformAdmin('/owner/shop');
   const { status: rawStatus } = await searchParams;
   const status = ORDER_STATUSES.find((value) => value === rawStatus) as OrderStatus | undefined;
+  await requirePlatformAdmin(status ? `/owner/shop?status=${status}` : '/owner/shop');
   const [settings, products, orders, contact, sales] = await Promise.all([
     getShopSettings(),
     listShopProducts({ activeOnly: false }),
@@ -30,7 +30,8 @@ export default async function OwnerShopPage({ searchParams }: { searchParams: Pr
     }),
   ]);
   const missingDetails = missingSellerDetails(contact);
-  const accepting = shopAcceptsOrders(settings) && products.some((product) => product.is_active);
+  const published = settings.is_open && products.some((product) => product.is_active);
+  const accepting = published && shopAcceptsOrders(settings);
 
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100">
@@ -40,8 +41,14 @@ export default async function OwnerShopPage({ searchParams }: { searchParams: Pr
           <div>
             <p className="text-xs font-bold uppercase tracking-wider text-sky-300">Velox owner console</p>
             <h1 className="mt-1 text-2xl font-bold text-white">Card shop</h1>
-            <p className="mt-1 text-sm text-zinc-400">
-              {accepting ? 'The shop is taking orders.' : 'The shop is closed: add products, your UPI ID and payee name, then open it.'}
+            <p role="status" className={accepting ? 'mt-1 text-sm text-emerald-300' : 'mt-1 text-sm text-amber-200'}>
+              {accepting
+                ? 'The shop is taking orders.'
+                : published
+                  ? 'The shop is open for enquiries. Save your UPI details to accept payments.'
+                  : settings.is_open
+                    ? 'The shop has no cards to show. Add a product and tick “Show in the shop”.'
+                    : 'The shop is closed. Open it to show your cards.'}
             </p>
           </div>
           <Link href="/shop" className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-300 hover:text-emerald-200">
@@ -50,9 +57,22 @@ export default async function OwnerShopPage({ searchParams }: { searchParams: Pr
           </Link>
         </header>
 
+        {!accepting ? (
+          <p className="text-sm text-zinc-300">
+            <a className="font-semibold text-emerald-300 hover:underline" href="#payments">
+              Go to payments &amp; delivery
+            </a>
+            , or read card enquiries in the{' '}
+            <Link className="font-semibold text-emerald-300 hover:underline" href="/owner/support">
+              support inbox
+            </Link>
+            .
+          </p>
+        ) : null}
+
         {missingDetails.length ? (
           <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 text-xs text-amber-100">
-            <p className="font-bold text-amber-300">Before you open the shop</p>
+            <p className="font-bold text-amber-300">Seller contact details</p>
             <p className="mt-1">
               Add your {missingDetails.join(', ')} on the{' '}
               <Link href="/owner/support" className="font-semibold text-white underline underline-offset-2">
@@ -130,7 +150,7 @@ export default async function OwnerShopPage({ searchParams }: { searchParams: Pr
           <ShopProductsAdmin products={products} />
         </section>
 
-        <section className="rounded-3xl border border-zinc-800/90 bg-zinc-900/70 p-5 sm:p-6">
+        <section id="payments" className="scroll-mt-4 rounded-3xl border border-zinc-800/90 bg-zinc-900/70 p-5 sm:p-6">
           <h2 className="mb-4 text-base font-bold text-white">Payments &amp; delivery</h2>
           <ShopSettingsForm settings={settings} />
         </section>

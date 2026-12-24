@@ -878,18 +878,21 @@ await step('pre-written cards: a lost card switched off stops opening the page; 
 
 let firstOrderId;
 let productId;
-await step('card shop: closed at first; the owner cannot open it without a UPI ID, then adds a product and opens it', async () => {
+await step('card shop: publish a catalog for enquiries and enable checkout by saving the UPI details', async () => {
   const shopper = await newPage('shopper', { userAgent: PHONE_UA, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   await shopper.goto(`${APP}/shop`);
-  await shopper.getByText('The shop is closed right now').waitFor();
+  await shopper.getByRole('heading', { name: 'Request a card quote' }).waitFor();
 
   await pageA.goto(`${APP}/owner`);
   await pageA.getByRole('link', { name: /Card shop & orders/ }).click();
   await pageA.waitForURL(onPath('/owner/shop'));
   await pageA.getByText('The shop is closed', { exact: false }).first().waitFor();
-  await pageA.getByLabel('Shop is open for orders').check();
+  await pageA.getByLabel('UPI ID for payments').fill('velox@okaxis');
+  await pageA.getByLabel('Shop is open').check();
   await pageA.getByRole('button', { name: 'Save shop settings' }).click();
-  await pageA.getByText('Add the UPI ID and the payee name before opening the shop.').waitFor({ timeout: 15000 });
+  await pageA.getByText('Enter both the UPI ID and payee name, or leave both blank for enquiries only.').waitFor({ timeout: 15000 });
+  assert.equal(await pageA.locator('input[name=upi_id]').inputValue(), 'velox@okaxis', 'incomplete edits survive validation');
+  await pageA.getByLabel('UPI ID for payments').fill('');
 
   await pageA.getByRole('button', { name: 'Add product' }).click();
   await pageA.getByLabel('Product name').fill('Velox PVC NFC card');
@@ -905,16 +908,29 @@ await step('card shop: closed at first; the owner cannot open it without a UPI I
   assert.match(product.image_url, /\/storage\/v1\/object\/public\/public-media\/shop\/[0-9a-f-]{36}-pvc-card\.png$/);
   assert.equal((await fetch(product.image_url)).status, 200, 'product photo is served');
 
+  await pageA.getByRole('button', { name: 'Save shop settings' }).click();
+  await pageA.getByText('The shop is open for enquiries.', { exact: false }).waitFor();
+  await shopper.goto(APP + '/shop');
+  await shopper.getByText('Free delivery').waitFor();
+  await shopper.getByRole('button', { name: 'One more Velox PVC NFC card' }).click();
+  await shopper.getByRole('button', { name: 'Enquire now' }).click();
+  await shopper.getByText('1 × Velox PVC NFC card').waitFor();
+  assert.equal(await shopper.getByRole('link', { name: 'Checkout' }).count(), 0);
+  await pageB.goto(APP + '/shop/checkout?items=' + productId + ':1');
+  await pageB.getByText('The shop is not taking orders right now.', { exact: false }).waitFor();
   await pageA.getByLabel('UPI ID for payments').fill('velox@okaxis');
   await pageA.getByLabel('Payee name').fill('SHREE GROUPS');
   await pageA.getByLabel('Delivery fee (₹ per order)').fill('50');
   await pageA.getByLabel('Delivery note (shown in the shop)').fill('Ships in 3–5 working days across India.');
-  await pageA.getByLabel('Shop is open for orders').check();
+  await pageA.getByLabel('Shop is open').check();
   await pageA.getByRole('button', { name: 'Save shop settings' }).click();
   await pageA.getByText('Shop settings saved.').waitFor({ timeout: 15000 });
   await pageA.getByText('The shop is taking orders.').waitFor();
   const [settings] = await mockSql(`select is_open, upi_id, payee_name, delivery_fee::text as fee from public.shop_settings`);
   assert.deepEqual(settings, { is_open: true, upi_id: 'velox@okaxis', payee_name: 'SHREE GROUPS', fee: '50.00' });
+  await pageA.reload();
+  assert.equal(await pageA.locator('input[name=upi_id]').inputValue(), 'velox@okaxis');
+  assert.equal(await pageA.locator('input[name=payee_name]').inputValue(), 'SHREE GROUPS');
   await shot(pageA, '22-owner-shop');
 
   await shopper.goto(`${APP}/shop`);
@@ -1142,7 +1158,7 @@ await step('Support inbox: the owner sees the message, marks it done, and fills 
 
   await pageA.goto(`${APP}/owner/shop`);
   await pageA.getByText('The shop is taking orders.').waitFor();
-  assert.equal(await pageA.getByText('Before you open the shop').count(), 0, 'the shop reminder is gone');
+  assert.equal(await pageA.getByText('Seller contact details').count(), 0, 'the shop reminder is gone');
   // Only the owner can change these details or read messages.
   assert.equal((await pageB.request.get(`${APP}/owner/support`)).status(), 404, 'members cannot open the Support page');
 });
@@ -1649,6 +1665,110 @@ await step('card writer: an owner\u2019s own card is chosen first; an owner with
   await ownerD.getByRole('link', { name: 'Make my card' }).click();
   await ownerD.waitForURL('**/onboarding', { timeout: 15000 });
   await ownerD.context().close();
+});
+
+await step('closed checkout sends card enquiries to the owner inbox without creating an order', async () => {
+  await pageA.goto(APP + '/owner/shop');
+  await pageA.getByLabel('Shop is open').uncheck();
+  await pageA.getByRole('button', { name: 'Save shop settings' }).click();
+  await pageA.getByText('Shop settings saved.').waitFor();
+  const before = await mockSql('select count(*) as n from public.shop_orders');
+  const guest = await newPage('quote', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await guest.goto(APP + '/shop');
+  await guest.getByLabel('Your name').fill('Quote buyer');
+  await guest.getByLabel('Email', { exact: true }).fill('cards@example.com');
+  await guest.getByLabel('What cards do you need?').fill('I need twenty cards for my team.');
+  await guest.getByRole('button', { name: 'Request quote' }).click();
+  await guest.getByText('Your quote request reached Velox.', { exact: false }).waitFor();
+  await pageA.goto(APP + '/owner/support');
+  await pageA.getByText('Card quote request — I need twenty cards for my team.').waitFor();
+  assert.deepEqual(await mockSql('select count(*) as n from public.shop_orders'), before);
+  await guest.context().close();
+});
+
+await step('enquiries include selected quantities and leave payments and orders untouched', async () => {
+  const before = await mockSql('select count(*) as n from public.shop_orders');
+  await pageA.goto(APP + '/owner/shop');
+  await pageA.getByLabel('UPI ID for payments').fill('');
+  await pageA.getByLabel('Payee name').fill('');
+  await pageA.getByLabel('Delivery fee (₹ per order)').fill('0');
+  await pageA.getByLabel('Shop is open').check();
+  await pageA.getByRole('button', { name: 'Save shop settings' }).click();
+  await pageA.getByText('The shop is open for enquiries.', { exact: false }).waitFor();
+  const guest = await newPage('free-delivery', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  // Cards on show for enquiries lead buyers from the home page to the shop too.
+  await guest.goto(APP);
+  const card = guest.getByRole('region', { name: 'The card' });
+  await card.getByText('From ₹299', { exact: true }).waitFor();
+  assert.equal(await card.getByRole('link', { name: 'See the card shop' }).getAttribute('href'), '/shop');
+  await guest.goto(APP + '/shop');
+  const steps = guest.locator('section', { has: guest.getByRole('heading', { name: 'How ordering works', level: 2 }) }).locator('ol > li');
+  assert.equal(await steps.count(), 4);
+  assert.ok(!/pay by UPI/i.test(await guest.locator('body').innerText()), 'the shop offers UPI while it cannot take payments');
+  const wide = await guest.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  assert.ok(wide <= 1, `the shop scrolls sideways by ${wide}px on a phone`);
+  const more = guest.getByRole('button', { name: 'One more Velox PVC NFC card' });
+  await more.click();
+  await guest.getByRole('button', { name: 'Enquire now' }).click();
+  await more.click();
+  await guest.getByText('2 × Velox PVC NFC card').waitFor();
+  await shot(guest, '46-shop-enquiry');
+  await guest.getByLabel('Your name').fill('Visitor');
+  await guest.getByLabel('Email', { exact: true }).fill('visitor@example.com');
+  await guest.getByRole('button', { name: 'Send enquiry' }).click();
+  await guest.getByText('Your enquiry reached Velox.', { exact: false }).waitFor();
+  await pageA.goto(APP + '/owner/support');
+  await pageA.getByText('Card quote request — 2 × Velox PVC NFC card').waitFor();
+  assert.deepEqual(await mockSql('select count(*) as n from public.shop_orders'), before);
+  await guest.context().close();
+});
+
+await step('owner signs in and saves payment settings without client JavaScript, and an older tab cannot overwrite the payee', async () => {
+  const owner = await newPage('owner-server-forms', { javaScriptEnabled: false, viewport: { width: 390, height: 844 } });
+  await owner.goto(APP + '/owner/shop');
+  await owner.getByText('Sign in with your Velox owner account', {exact:false}).waitFor();
+  assert.equal(new URL(owner.url()).searchParams.get('next'), '/owner/shop');
+  await owner.getByLabel('Email', {exact:true}).fill(A.email);
+  await owner.getByLabel('Password', {exact:true}).fill('not the password');
+  await owner.getByRole('button', { name: 'Sign in', exact:true }).click();
+  await owner.getByText('Email or password is incorrect.').waitFor();
+  assert.equal(await owner.getByLabel('Email', {exact:true}).inputValue(), A.email, 'the email is kept after a failed sign-in');
+  assert.equal(await owner.getByLabel('Password', {exact:true}).inputValue(), '', 'the password never comes back');
+  await owner.getByLabel('Password', {exact:true}).fill(A.password);
+  await owner.getByRole('button', { name: 'Sign in', exact:true }).click();
+  await owner.waitForURL(onPath('/owner/shop'));
+  await pageA.goto(APP + '/owner/shop');
+  // A mistake keeps what was typed, though the whole page is drawn again.
+  await owner.locator('input[name=upi_id]').fill('merchant@testing');
+  await owner.locator('input[name=payee_name]').fill('');
+  await owner.locator('input[name=delivery_note]').fill('Ships from Chennai');
+  await owner.getByRole('button', {name:'Save shop settings'}).click();
+  await owner.getByText('Enter both the UPI ID and payee name', {exact:false}).waitFor();
+  assert.equal(await owner.locator('input[name=upi_id]').inputValue(), 'merchant@testing');
+  assert.equal(await owner.locator('input[name=delivery_note]').inputValue(), 'Ships from Chennai');
+  await owner.locator('input[name=payee_name]').fill('DEMO MERCHANT');
+  await owner.getByRole('button', {name:'Save shop settings'}).click();
+  await owner.getByText('Shop settings saved.').waitFor();
+  assert.equal(new URL(owner.url()).search, '');
+  await owner.reload();
+  assert.equal(await owner.locator('input[name=upi_id]').inputValue(), 'merchant@testing');
+  await owner.getByText('The shop is taking orders.').waitFor();
+  await pageA.locator('input[name=upi_id]').fill('stale@testing');
+  await pageA.locator('input[name=payee_name]').fill('STALE FORM');
+  // The fields are locked while saving, so nothing typed meanwhile can be lost.
+  const slowly = async (route) => {
+    if (route.request().method() === 'POST') await new Promise((resolve) => setTimeout(resolve, 1500));
+    await route.continue();
+  };
+  await pageA.route('**/owner/shop', slowly);
+  await pageA.getByRole('button', {name:'Save shop settings'}).click();
+  await pageA.getByRole('button', {name:'Saving…'}).waitFor();
+  assert.ok(await pageA.locator('input[name=upi_id]').isDisabled(), 'the fields can be edited while saving');
+  await pageA.getByText('Shop settings changed in another tab.', {exact:false}).waitFor();
+  await pageA.unroute('**/owner/shop', slowly);
+  const [settings] = await mockSql('select upi_id, payee_name from public.shop_settings');
+  assert.deepEqual(settings, {upi_id:'merchant@testing',payee_name:'DEMO MERCHANT'});
+  await owner.context().close();
 });
 
 await browser.close();

@@ -77,6 +77,13 @@ export const supportMessageSchema = z
     path: ['email'],
   });
 
+/** A card enquiry from the shop: marked as one in the inbox, and long enough even when it is only "1 × NFC". */
+export const shopEnquirySchema = z
+  .object({ message: z.string().trim().min(1, 'Tell us which cards you need.') })
+  .passthrough()
+  .transform((value) => ({ ...value, topic: 'order', order_number: '', message: `Card quote request — ${value.message}` }))
+  .pipe(supportMessageSchema);
+
 export type SupportMessageInput = z.input<typeof supportMessageSchema>;
 
 /** The card a company asks about on the team quote form. */

@@ -15,6 +15,18 @@ export interface ShopSettings {
   updated_at: string;
 }
 
+/** The settings form as it was typed. */
+export interface ShopSettingsFields {
+  version: string;
+  is_open: boolean;
+  upi_id: string;
+  payee_name: string;
+  delivery_fee: string;
+  delivery_note: string;
+}
+
+export type ShopSettingsResult = { ok: true; data: ShopSettings } | { ok: false; error: string; submitted: ShopSettingsFields };
+
 export interface ShopProduct {
   id: string;
   name: string;
@@ -90,15 +102,21 @@ function toOrder(row: Record<string, unknown>): ShopOrder {
   };
 }
 
+const SETTINGS_COLUMNS = 'is_open, upi_id, payee_name, delivery_fee, delivery_note, updated_at';
+/** The version of settings that were never saved. */
+const NEVER_SAVED = new Date(0).toISOString();
+
+const toSettings = (row: ShopSettings): ShopSettings => ({ ...row, delivery_fee: money(row.delivery_fee) });
+
 export async function getShopSettings(): Promise<ShopSettings> {
   const { data, error } = await getControlPlaneAdmin()
     .from('shop_settings')
-    .select('is_open, upi_id, payee_name, delivery_fee, delivery_note, updated_at')
+    .select(SETTINGS_COLUMNS)
     .eq('id', true)
     .maybeSingle();
   if (error) throw new Error(`Could not load the shop settings: ${error.message}`);
-  if (!data) return { is_open: false, upi_id: null, payee_name: null, delivery_fee: 0, delivery_note: null, updated_at: new Date(0).toISOString() };
-  return { ...(data as ShopSettings), delivery_fee: money(data.delivery_fee) };
+  if (!data) return { is_open: false, upi_id: null, payee_name: null, delivery_fee: 0, delivery_note: null, updated_at: NEVER_SAVED };
+  return toSettings(data);
 }
 
 /** The shop takes orders only when it is open and has somewhere for payments to go. */
@@ -108,11 +126,11 @@ export function shopAcceptsOrders(settings: ShopSettings): boolean {
 
 export type ShopOffer = { name: string; price: number; image_url: string | null };
 
-/** The cheapest card on sale, or null while the shop takes no orders. A shop problem never breaks the page asking. */
+/** The cheapest card in the shop, or null while the shop shows no cards. A shop problem never breaks the page asking. */
 export async function getShopOffer(): Promise<ShopOffer | null> {
   try {
     const [settings, products] = await Promise.all([getShopSettings(), listShopProducts({ activeOnly: true })]);
-    if (!shopAcceptsOrders(settings) || !products.length) return null;
+    if (!settings.is_open || !products.length) return null;
     const { name, price, image_url } = products.reduce((lowest, product) => (product.price < lowest.price ? product : lowest));
     return { name, price, image_url };
   } catch (error) {
@@ -121,10 +139,15 @@ export async function getShopOffer(): Promise<ShopOffer | null> {
   }
 }
 
-export async function saveShopSettings(values: Omit<ShopSettings, 'updated_at'>): Promise<ShopSettings> {
-  const { error } = await getControlPlaneAdmin().from('shop_settings').upsert({ id: true, ...values }, { onConflict: 'id' });
-  if (error) throw new Error(`Could not save the shop settings: ${error.message}`);
-  return getShopSettings();
+/** An older tab must never silently replace the payment details saved since it was opened. */
+export async function saveShopSettings(values: Omit<ShopSettings, 'updated_at'>, version: string): Promise<ShopSettings> {
+  const table = getControlPlaneAdmin().from('shop_settings');
+  const write =
+    version === NEVER_SAVED ? table.insert({ id: true, ...values }) : table.update(values).eq('id', true).eq('updated_at', version);
+  const { data, error } = await write.select(SETTINGS_COLUMNS).maybeSingle();
+  if (error && error.code !== '23505') throw new Error(`Could not save the shop settings: ${error.message}`);
+  if (!data) throw new ActionError('Shop settings changed in another tab. Reload this page before saving again.');
+  return toSettings(data);
 }
 
 export async function listShopProducts(options: { activeOnly: boolean }): Promise<ShopProduct[]> {

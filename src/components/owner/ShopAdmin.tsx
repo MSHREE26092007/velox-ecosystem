@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useActionState, useEffect, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { ImagePlus, Pencil, Plus } from 'lucide-react';
 import {
@@ -10,58 +10,106 @@ import {
   ownerUpdateOrderAction,
 } from '@/app/owner/shop-actions';
 import { Field, Notice, PrimaryButton, SecondaryButton, TextInput } from '@/components/ui/form';
-import type { ShopProduct, ShopSettings } from '@/lib/platform/shop';
+import type { ShopProduct, ShopSettings, ShopSettingsFields } from '@/lib/platform/shop';
 import { uploadToSignedTarget } from '@/lib/uploads/signed-upload';
 import { formatRupees, ORDER_STATUS_LABEL, OWNER_NEXT_STATUSES, type OrderStatus } from '@/lib/validators/shop';
 
 type Message = { tone: 'success' | 'error'; text: string } | null;
 
+const settingsFields = (settings: ShopSettings): ShopSettingsFields => ({
+  version: settings.updated_at,
+  is_open: settings.is_open,
+  upi_id: settings.upi_id ?? '',
+  payee_name: settings.payee_name ?? '',
+  delivery_fee: String(settings.delivery_fee),
+  delivery_note: settings.delivery_note ?? '',
+});
+
+/** Works without JavaScript too: the server saves the form and draws the page again with the result. */
 export function ShopSettingsForm({ settings }: { settings: ShopSettings }) {
-  const router = useRouter();
-  const [message, setMessage] = useState<Message>(null);
-  const [pending, startTransition] = useTransition();
+  const [result, save, pending] = useActionState(ownerSaveShopSettingsAction, null);
+  const [draft, setDraft] = useState(() => (result && !result.ok ? result.submitted : settingsFields(settings)));
+  const [edited, setEdited] = useState(false);
+  const change = (fields: Partial<ShopSettingsFields>) => {
+    setDraft((current) => ({ ...current, ...fields }));
+    setEdited(true);
+  };
+
+  useEffect(() => {
+    if (result?.ok) setDraft(settingsFields(result.data));
+    setEdited(false);
+  }, [result]);
 
   return (
-    <form
-      className="space-y-4"
-      onSubmit={(event) => {
-        event.preventDefault();
-        const form = new FormData(event.currentTarget);
-        setMessage(null);
-        startTransition(async () => {
-          const result = await ownerSaveShopSettingsAction({
-            is_open: form.get('is_open') === 'on',
-            upi_id: String(form.get('upi_id') ?? ''),
-            payee_name: String(form.get('payee_name') ?? ''),
-            delivery_fee: Number(form.get('delivery_fee') ?? 0),
-            delivery_note: String(form.get('delivery_note') ?? ''),
-          });
-          setMessage(result.ok ? { tone: 'success', text: 'Shop settings saved.' } : { tone: 'error', text: result.error });
-          router.refresh();
-        });
-      }}
-    >
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="UPI ID for payments" hint="Payments go straight to this UPI ID.">
-          <TextInput name="upi_id" defaultValue={settings.upi_id ?? ''} placeholder="yourbusiness@okaxis" maxLength={80} />
-        </Field>
-        <Field label="Payee name" hint="The name buyers see in their UPI app.">
-          <TextInput name="payee_name" defaultValue={settings.payee_name ?? ''} placeholder="SHREE GROUPS" maxLength={60} />
-        </Field>
-        <Field label="Delivery fee (₹ per order)">
-          <TextInput name="delivery_fee" type="number" min={0} max={10000} step="0.01" defaultValue={settings.delivery_fee} />
-        </Field>
-        <Field label="Delivery note (shown in the shop)">
-          <TextInput name="delivery_note" defaultValue={settings.delivery_note ?? ''} maxLength={300} placeholder="Ships in 3–5 working days across India." />
-        </Field>
-      </div>
-      <label className="flex items-center gap-2.5 text-sm text-zinc-200">
-        <input type="checkbox" name="is_open" defaultChecked={settings.is_open} className="h-4 w-4 accent-emerald-500" />
-        Shop is open for orders
-      </label>
-      {message ? <Notice tone={message.tone}>{message.text}</Notice> : null}
+    <form className="space-y-4" action={save}>
+      {/* Locked while saving: the answer fills the fields again, and must not replace something typed meanwhile. */}
+      <fieldset disabled={pending} className="min-w-0 space-y-4 disabled:opacity-60">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="UPI ID for payments" hint="Enter the receiving ID shown in your UPI app. Never enter a PIN.">
+            <TextInput
+              name="upi_id"
+              value={draft.upi_id}
+              onChange={(event) => change({ upi_id: event.target.value })}
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              autoComplete="off"
+              placeholder="merchant@bank"
+              maxLength={80}
+            />
+          </Field>
+          <Field label="Payee name" hint="Use the name buyers will see when they pay you.">
+            <TextInput
+              name="payee_name"
+              value={draft.payee_name}
+              onChange={(event) => change({ payee_name: event.target.value })}
+              autoComplete="off"
+              placeholder="Registered payee name"
+              maxLength={60}
+            />
+          </Field>
+          <Field label="Delivery fee (₹ per order)">
+            <TextInput
+              name="delivery_fee"
+              type="number"
+              required
+              min={0}
+              max={10000}
+              step="0.01"
+              value={draft.delivery_fee}
+              onChange={(event) => change({ delivery_fee: event.target.value })}
+            />
+          </Field>
+          <Field label="Delivery note (shown in the shop)">
+            <TextInput
+              name="delivery_note"
+              value={draft.delivery_note}
+              maxLength={300}
+              onChange={(event) => change({ delivery_note: event.target.value })}
+            />
+          </Field>
+        </div>
+        <label className="flex items-center gap-2.5 text-sm text-zinc-200">
+          <input
+            type="checkbox"
+            name="is_open"
+            checked={draft.is_open}
+            onChange={(event) => change({ is_open: event.target.checked })}
+            className="h-4 w-4 accent-emerald-500"
+          />
+          Shop is open
+        </label>
+        <input type="hidden" name="version" value={draft.version} />
+      </fieldset>
+      <p className="text-xs leading-relaxed text-zinc-400">
+        Save both payment fields to take orders paid by UPI while the shop is open. Leave both blank to show your cards and
+        accept enquiries only.
+      </p>
+      {result && !edited && !pending ? (
+        <Notice tone={result.ok ? 'success' : 'error'}>{result.ok ? 'Shop settings saved.' : result.error}</Notice>
+      ) : null}
       <PrimaryButton type="submit" pending={pending}>
-        Save shop settings
+        {pending ? 'Saving…' : 'Save shop settings'}
       </PrimaryButton>
     </form>
   );

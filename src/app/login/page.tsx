@@ -33,7 +33,9 @@ export default async function LoginPage({
   return (
     <AuthShell
       title="Welcome back"
-      subtitle="Sign in to manage your card, leads, catalog and wallet."
+      subtitle={safeNext.split('?')[0] === '/owner/shop'
+        ? 'Sign in with your Velox owner account to manage shop payments and delivery.'
+        : 'Sign in to manage your card, leads, catalog and wallet.'}
       footer={
         isPolicyPublished('privacy') ? (
           <Link href="/privacy" className="font-semibold text-zinc-300 underline-offset-2 hover:text-white hover:underline">
@@ -43,7 +45,7 @@ export default async function LoginPage({
       }
     >
       {providers.google ? <GoogleSignInButton next={safeNext} /> : null}
-      <LoginForm next={next} notice={notice ? NOTICES[notice] : undefined} />
+      <LoginForm next={safeNext} notice={notice ? NOTICES[notice] : undefined} />
     </AuthShell>
   );
 }
