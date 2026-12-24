@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { drawScreen, SCREEN_HEIGHT, SCREEN_WIDTH, type ScreenId } from '@/lib/home3d/screens';
+import { drawScreen, OWNER, SCREEN_HEIGHT, SCREEN_WIDTH, type ScreenId } from '@/lib/home3d/screens';
 
 const FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
 
@@ -85,8 +85,11 @@ export default function StillPhone({ screen }: { screen: ScreenId }) {
           ))}
           <rect x="66" y="252" width="104" height="80" rx="16" fill="#a1a1aa" />
           <rect x="74" y="260" width="88" height="64" rx="12" fill="#d4d4d8" />
-          <text x="66" y="468" fill="#a1a1aa" fontFamily={FONT} fontSize="38" fontWeight="600">
-            Kavya Reddy
+          <text x="66" y="458" fill="#e4e4e7" fontFamily={FONT} fontSize="38" fontWeight="600">
+            {OWNER.name}
+          </text>
+          <text x="66" y="498" fill="#a1a1aa" fontFamily={FONT} fontSize="24" fontWeight="500">
+            {`${OWNER.role} · ${OWNER.business}, ${OWNER.city}`}
           </text>
         </svg>
       </div>

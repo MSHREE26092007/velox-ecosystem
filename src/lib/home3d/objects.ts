@@ -28,7 +28,7 @@ import {
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createScreenMaterial, type ScreenMaterial } from './screenMaterial';
-import type { ScreenId } from './screens';
+import { OWNER, type ScreenId } from './screens';
 import {
   backMarkTexture,
   badgeTexture,
@@ -445,7 +445,7 @@ export function createObjects(renderer: WebGLRenderer, scene: Scene, options: { 
 
   // search: four founders' initials orbiting the phone
   const founders: Array<[string, boolean]> = [
-    ['KR', true],
+    [OWNER.initials, true],
     ['VR', false],
     ['AI', false],
     ['PN', false],
