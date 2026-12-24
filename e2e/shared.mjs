@@ -1469,6 +1469,8 @@ await step('card writer: an owner\u2019s own card is chosen first; an owner with
   assert.equal(await ownerD.locator('select').first().inputValue(), '', 'a card is chosen for an owner without one');
   assert.ok(await ownerD.getByRole('button', { name: 'Write & Verify Card' }).isDisabled(), 'writing is possible with no card chosen');
   await ownerD.getByText('You don\u2019t have your own Velox card yet').waitFor();
+  assert.equal(await ownerD.getByText(/must be at least/).count(), 0, 'an error shows for the address before any card is chosen');
+  await ownerD.getByText('Choose whose card to write above').first().waitFor();
   await ownerD.getByRole('link', { name: 'Make my card' }).click();
   await ownerD.waitForURL('**/onboarding', { timeout: 15000 });
   await ownerD.context().close();

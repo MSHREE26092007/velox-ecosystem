@@ -370,6 +370,9 @@ export function CardEncoder({ initialCards, isAdmin, offline, ownCardId }: CardE
                     <span className="text-emerald-300">
                       Fits NTAG213 (144 bytes), NTAG215 (504 bytes) and NTAG216 (888 bytes) cards, with room to spare.
                     </span>
+                  ) : !slugInput.trim() ? (
+                    // Nothing chosen or typed yet: a hint, not an error.
+                    <span className="text-zinc-500">Choose whose card to write above, and its address appears here.</span>
                   ) : (
                     <span className="text-red-400">{slugValidation.error.issues[0]?.message}</span>
                   )}
@@ -486,7 +489,7 @@ export function CardEncoder({ initialCards, isAdmin, offline, ownCardId }: CardE
                   />
                 ) : (
                   <div className="flex h-56 w-56 items-center justify-center rounded-2xl border border-dashed border-zinc-700 p-4 text-center text-xs text-zinc-500">
-                    Enter a valid card address to render the backup QR.
+                    {slugInput.trim() ? 'Enter a valid card address to render the backup QR.' : 'Choose whose card to write above to see its backup QR.'}
                   </div>
                 )}
               </div>
