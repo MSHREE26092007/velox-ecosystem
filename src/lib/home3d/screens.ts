@@ -31,6 +31,9 @@ const C = {
 
 type Ctx = CanvasRenderingContext2D;
 
+/** The card holder shown on the phone's screens and on the Velox cards in the 3D scene. */
+export const OWNER = { name: 'M. Shree', initials: 'MS', role: 'Founder', business: 'Velox Connect', city: 'Chennai' } as const;
+
 // ---------------------------------------------------------------- drawing helpers
 
 function roundRect(ctx: Ctx, x: number, y: number, w: number, h: number, r: number): void {
@@ -372,12 +375,12 @@ function drawProfile(ctx: Ctx, footer = true): void {
   text(ctx, 'VELOX CONNECT', W / 2, 140, 20, 700, 'rgba(167,243,208,0.75)', 'center');
   // avatar with a ring
   circle(ctx, W / 2, 318, 104, C.bg);
-  avatar(ctx, W / 2, 318, 94, 'KR', C.green4, C.green7);
-  text(ctx, 'Kavya Reddy', W / 2, 490, 50, 700, C.text, 'center');
-  text(ctx, 'Founder & Lead Designer', W / 2, 538, 27, 500, C.muted, 'center');
-  text(ctx, 'Reddy Interiors', W / 2, 584, 29, 600, C.green4, 'center');
+  avatar(ctx, W / 2, 318, 94, OWNER.initials, C.green4, C.green7);
+  text(ctx, OWNER.name, W / 2, 490, 50, 700, C.text, 'center');
+  text(ctx, OWNER.role, W / 2, 538, 27, 500, C.muted, 'center');
+  text(ctx, OWNER.business, W / 2, 584, 29, 600, C.green4, 'center');
   setFont(ctx, 24, 500);
-  const city = 'Banjara Hills, Hyderabad';
+  const city = OWNER.city;
   const cityWidth = ctx.measureText(city).width;
   iconPin(ctx, W / 2 - cityWidth / 2 - 18, 619, 30, C.dim, 3);
   text(ctx, city, W / 2 + 14, 628, 24, 500, C.dim, 'center');
@@ -425,10 +428,10 @@ function drawContact(ctx: Ctx): void {
   circle(ctx, 104, 1160, 34, C.green);
   iconCheck(ctx, 104, 1160, 40, C.green95, 6);
   text(ctx, 'Saved to contacts', 156, 1152, 29, 700, C.text, 'left', 390);
-  text(ctx, 'Kavya Reddy · +91 98765 43210', 156, 1190, 22, 500, C.muted, 'left', 390);
+  text(ctx, `${OWNER.name} · ${OWNER.business}`, 156, 1190, 22, 500, C.muted, 'left', 390);
 }
 
-function productTile(ctx: Ctx, y: number, name: string, price: string, art: (ctx: Ctx, cx: number, cy: number) => void): void {
+function productTile(ctx: Ctx, y: number, name: string, line: string, art: (ctx: Ctx, cx: number, cy: number) => void): void {
   fillBox(ctx, 44, y, 512, 360, 36, C.panel);
   strokeBox(ctx, 44, y, 512, 360, 36, C.panel2, 2);
   ctx.save();
@@ -443,7 +446,7 @@ function productTile(ctx: Ctx, y: number, name: string, price: string, art: (ctx
   art(ctx, 300, y + 122);
   ctx.restore();
   text(ctx, name, 72, y + 284, 33, 700, C.text, 'left', 290);
-  text(ctx, price, 72, y + 328, 26, 600, C.green4, 'left', 290);
+  text(ctx, line, 72, y + 328, 26, 600, C.green4, 'left', 290);
   // the Added pill
   fillBox(ctx, 384, y + 268, 148, 60, 30, 'rgba(16,185,129,0.16)');
   strokeBox(ctx, 384, y + 268, 148, 60, 30, 'rgba(52,211,153,0.5)', 2);
@@ -451,45 +454,42 @@ function productTile(ctx: Ctx, y: number, name: string, price: string, art: (ctx
   text(ctx, 'Added', 474, y + 307, 24, 700, C.green3, 'center', 90);
 }
 
-function artHouse(ctx: Ctx, cx: number, cy: number): void {
-  pen(ctx, C.green3, 6);
-  ctx.beginPath();
-  ctx.moveTo(cx - 92, cy - 8);
-  ctx.lineTo(cx, cy - 84);
-  ctx.lineTo(cx + 92, cy - 8);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(cx - 70, cy - 26);
-  ctx.lineTo(cx - 70, cy + 70);
-  ctx.lineTo(cx + 70, cy + 70);
-  ctx.lineTo(cx + 70, cy - 26);
-  ctx.stroke();
-  strokeBox(ctx, cx - 20, cy + 14, 40, 56, 6, C.green4, 5);
-  strokeBox(ctx, cx + 32, cy - 6, 26, 26, 4, C.green4, 4);
-  strokeBox(ctx, cx - 58, cy - 6, 26, 26, 4, C.green4, 4);
+/** A Velox NFC card: the contactless mark, a wordmark and a name line. */
+function artNfcCard(ctx: Ctx, cx: number, cy: number): void {
+  strokeBox(ctx, cx - 120, cy - 74, 240, 148, 16, C.green3, 5);
+  fillBox(ctx, cx - 96, cy - 50, 72, 10, 5, C.green4);
+  fillBox(ctx, cx - 96, cy + 30, 100, 9, 4.5, 'rgba(110,231,183,0.6)');
+  fillBox(ctx, cx - 96, cy + 48, 62, 7, 3.5, 'rgba(110,231,183,0.35)');
+  iconContactless(ctx, cx + 72, cy - 4, 56, C.green3, 5);
 }
 
-function artKitchen(ctx: Ctx, cx: number, cy: number): void {
-  pen(ctx, C.green3, 5);
-  // upper cabinets
-  for (let i = 0; i < 3; i += 1) strokeBox(ctx, cx - 150 + i * 102, cy - 88, 94, 56, 6, C.green3, 4.5);
-  // pendant lamp
+/** A Velox Pay wallet card: a chip, a masked number and the contactless mark. */
+function artWalletCard(ctx: Ctx, cx: number, cy: number): void {
+  fillBox(ctx, cx - 120, cy - 74, 240, 148, 16, 'rgba(16,185,129,0.14)');
+  strokeBox(ctx, cx - 120, cy - 74, 240, 148, 16, C.green3, 5);
+  text(ctx, 'PAY', cx - 96, cy - 40, 22, 800, C.green3, 'left', 80);
+  fillBox(ctx, cx - 96, cy - 24, 46, 34, 7, 'rgba(110,231,183,0.45)');
+  strokeBox(ctx, cx - 96, cy - 24, 46, 34, 7, C.green3, 3);
+  for (let i = 0; i < 4; i += 1) circle(ctx, cx - 90 + i * 15, cy + 42, 4, C.green4);
+  fillBox(ctx, cx - 22, cy + 36, 54, 12, 6, 'rgba(110,231,183,0.6)');
+  iconContactless(ctx, cx + 76, cy - 18, 44, C.green3, 4.5);
+}
+
+/** An entry pass on its lanyard, with a check mark. */
+function artPassCard(ctx: Ctx, cx: number, cy: number): void {
+  pen(ctx, C.green4, 4);
   ctx.beginPath();
-  ctx.moveTo(cx + 150, cy - 110);
-  ctx.lineTo(cx + 150, cy - 70);
+  ctx.moveTo(cx - 30, cy - 80);
+  ctx.lineTo(cx - 10, cy - 102);
+  ctx.lineTo(cx + 10, cy - 102);
+  ctx.lineTo(cx + 30, cy - 80);
   ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(cx + 150, cy - 50, 22, Math.PI, 0);
-  ctx.closePath();
-  ctx.fillStyle = 'rgba(110,231,183,0.35)';
-  ctx.fill();
-  ctx.stroke();
-  // counter and lower cabinets
-  fillBox(ctx, cx - 170, cy + 4, 340, 12, 4, C.green4);
-  for (let i = 0; i < 4; i += 1) {
-    strokeBox(ctx, cx - 160 + i * 82, cy + 24, 74, 66, 6, C.green3, 4.5);
-    fillBox(ctx, cx - 132 + i * 82, cy + 40, 18, 5, 2, C.green3);
-  }
+  strokeBox(ctx, cx - 60, cy - 80, 120, 168, 16, C.green3, 5);
+  fillBox(ctx, cx - 22, cy - 68, 44, 9, 4.5, C.green4);
+  circle(ctx, cx, cy - 12, 30, 'rgba(16,185,129,0.25)');
+  iconCheck(ctx, cx, cy - 12, 34, C.green3, 5);
+  fillBox(ctx, cx - 40, cy + 36, 80, 10, 5, 'rgba(110,231,183,0.6)');
+  fillBox(ctx, cx - 28, cy + 56, 56, 8, 4, 'rgba(110,231,183,0.35)');
 }
 
 function drawCatalog(ctx: Ctx): void {
@@ -501,14 +501,14 @@ function drawCatalog(ctx: Ctx): void {
   ctx.lineTo(70, 144);
   ctx.stroke();
   text(ctx, 'Product catalog', 92, 142, 40, 700, C.text, 'left', 360);
-  text(ctx, 'Reddy Interiors', 92, 182, 24, 600, C.green4, 'left', 360);
+  text(ctx, OWNER.business, 92, 182, 24, 600, C.green4, 'left', 360);
   // quote count
   circle(ctx, 516, 128, 32, 'rgba(16,185,129,0.18)');
   text(ctx, '2', 516, 140, 30, 800, C.green3, 'center');
-  productTile(ctx, 222, 'Home visit', '₹1,500 / visit', artHouse);
-  productTile(ctx, 606, 'Modular kitchen', '₹45,000 / project', artKitchen);
-  text(ctx, 'Quote total', 56, 1048, 24, 500, C.muted);
-  text(ctx, '₹46,500', 544, 1050, 30, 800, C.text, 'right');
+  productTile(ctx, 222, 'Velox NFC card', 'Tap to share', artNfcCard);
+  productTile(ctx, 606, 'Velox Pay wallet card', 'Prepaid for events', artWalletCard);
+  text(ctx, 'Your quote', 56, 1048, 24, 500, C.muted);
+  text(ctx, '2 items', 544, 1050, 30, 800, C.text, 'right');
   // the WhatsApp bar
   fillBox(ctx, 36, 1084, 528, 108, 34, C.green);
   iconChat(ctx, 100, 1138, 50, C.green95, 5);
@@ -636,10 +636,10 @@ function drawSearch(ctx: Ctx): void {
   fillBox(ctx, 36, 196, 528, 96, 30, C.panel);
   strokeBox(ctx, 36, 196, 528, 96, 30, 'rgba(52,211,153,0.7)', 2.5);
   iconSearch(ctx, 92, 244, 44, C.green4, 4.5);
-  const typed = text(ctx, 'Hyderabad', 132, 255, 31, 600, C.text, 'left', 360);
+  const typed = text(ctx, OWNER.city, 132, 255, 31, 600, C.text, 'left', 360);
   fillBox(ctx, 136 + typed, 222, 3, 44, 1.5, C.green4);
   text(ctx, '3 founders', 52, 352, 24, 600, C.muted);
-  resultRow(ctx, 380, 'KR', 'Kavya Reddy', 'Reddy Interiors', true);
+  resultRow(ctx, 380, OWNER.initials, OWNER.name, OWNER.business, true);
   resultRow(ctx, 548, 'VR', 'Vikram Rao', 'Rao Constructions', false);
   resultRow(ctx, 716, 'AI', 'Ananya Iyer', 'Iyer Textiles', false);
   tabBar(ctx, 3);
@@ -683,46 +683,17 @@ export function drawScreen(ctx: Ctx, id: ScreenId): void {
 
 // ---------------------------------------------------------------- pieces that float beside the 3D phone
 
-function artLounge(ctx: Ctx, cx: number, cy: number): void {
-  pen(ctx, C.green3, 5);
-  // a sofa: back, seat, arms and legs
-  strokeBox(ctx, cx - 120, cy - 52, 240, 64, 18, C.green3, 5);
-  strokeBox(ctx, cx - 140, cy + 2, 280, 42, 14, C.green3, 5);
-  strokeBox(ctx, cx - 158, cy - 20, 34, 72, 12, C.green4, 5);
-  strokeBox(ctx, cx + 124, cy - 20, 34, 72, 12, C.green4, 5);
-  ctx.beginPath();
-  ctx.moveTo(cx - 118, cy + 52);
-  ctx.lineTo(cx - 122, cy + 70);
-  ctx.moveTo(cx + 118, cy + 52);
-  ctx.lineTo(cx + 122, cy + 70);
-  ctx.stroke();
-  // a floor lamp
-  ctx.beginPath();
-  ctx.moveTo(cx + 196, cy + 70);
-  ctx.lineTo(cx + 196, cy - 64);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(cx + 170, cy - 64);
-  ctx.lineTo(cx + 222, cy - 64);
-  ctx.lineTo(cx + 210, cy - 98);
-  ctx.lineTo(cx + 182, cy - 98);
-  ctx.closePath();
-  ctx.fillStyle = 'rgba(110,231,183,0.35)';
-  ctx.fill();
-  ctx.stroke();
-}
-
 export const TILE_WIDTH = 420;
 export const TILE_HEIGHT = 520;
 const TILES: Array<[string, string, (ctx: Ctx, cx: number, cy: number) => void]> = [
-  ['Home visit', '₹1,500 / visit', artHouse],
-  ['Modular kitchen', '₹45,000 / project', artKitchen],
-  ['Living room design', '₹8,000 / room', artLounge],
+  ['Velox NFC card', 'Tap to share', artNfcCard],
+  ['Velox Pay wallet card', 'Prepaid for events', artWalletCard],
+  ['Entry pass card', 'Gyms and offices', artPassCard],
 ];
 
 /** A product from the catalog, as a 420 × 520 tile. */
 export function drawCatalogTile(ctx: Ctx, index: number): void {
-  const [name, price, art] = TILES[Math.abs(Math.trunc(index)) % TILES.length];
+  const [name, line, art] = TILES[Math.abs(Math.trunc(index)) % TILES.length];
   ctx.save();
   ctx.clearRect(0, 0, TILE_WIDTH, TILE_HEIGHT);
   fillBox(ctx, 4, 4, TILE_WIDTH - 8, TILE_HEIGHT - 8, 40, C.panel);
@@ -741,7 +712,7 @@ export function drawCatalogTile(ctx: Ctx, index: number): void {
   art(ctx, 0, 0);
   ctx.restore();
   text(ctx, name, 34, 384, 34, 700, C.text, 'left', TILE_WIDTH - 68);
-  text(ctx, price, 34, 432, 27, 600, C.green4, 'left', 230);
+  text(ctx, line, 34, 432, 27, 600, C.green4, 'left', 230);
   fillBox(ctx, TILE_WIDTH - 156, 400, 122, 56, 28, 'rgba(16,185,129,0.16)');
   strokeBox(ctx, TILE_WIDTH - 156, 400, 122, 56, 28, 'rgba(52,211,153,0.5)', 2);
   text(ctx, 'Add', TILE_WIDTH - 95, 437, 25, 700, C.green3, 'center', 100);

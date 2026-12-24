@@ -8,6 +8,7 @@ import {
   drawScreen,
   LEAD_HEIGHT,
   LEAD_WIDTH,
+  OWNER,
   SCREEN_HEIGHT,
   SCREEN_WIDTH,
   TILE_HEIGHT,
@@ -95,13 +96,13 @@ export function cardFaceTexture(anisotropy: number): CanvasTexture {
   arcs.addColorStop(1, '#6ee7b7');
   ctx.strokeStyle = arcs;
   contactless(ctx, 900, 300, 150, 16);
-  // the holder's name
+  // the holder's name and title
+  ctx.fillStyle = '#e4e4e7';
+  ctx.font = `600 42px ${FONT}`;
+  ctx.fillText(OWNER.name, 80, 556);
   ctx.fillStyle = '#a1a1aa';
-  ctx.font = `600 40px ${FONT}`;
-  ctx.fillText('Kavya Reddy', 80, 560);
-  ctx.fillStyle = '#52525b';
   ctx.font = `500 28px ${FONT}`;
-  ctx.fillText('Reddy Interiors', 80, 600);
+  ctx.fillText(`${OWNER.role} · ${OWNER.business}, ${OWNER.city}`, 80, 600);
   const result = texture(canvas);
   result.anisotropy = anisotropy;
   return result;
