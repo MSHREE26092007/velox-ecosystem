@@ -306,12 +306,48 @@ await step('cursor: with reduce motion the NFC cursor stays still, with no trail
   await calm.mouse.up();
   await calm.context().close();
 });
+await step('back buttons: public pages have a clear back button at the top, to the page you came from or else its parent', async () => {
+  const nav = await newPage('back-public', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const back = nav.locator('[data-back-button]').first();
+  const check = async (where) => {
+    await back.waitFor();
+    const box = await back.boundingBox();
+    assert.ok(box.height >= 40 && box.y < 160, `${where}: the back button is ${Math.round(box.height)}px tall at y=${Math.round(box.y)}`);
+  };
+  // Opened directly in a new tab (from a link elsewhere, a bookmark or the installed app), each page goes to its parent.
+  for (const [path, parent] of [['/contact', '/'], ['/terms', '/'], ['/privacy', '/'], ['/refunds', '/'], ['/shipping', '/'], ['/directory', '/'], ['/shop', '/'], ['/login', '/'], ['/signup', '/'], ['/forgot-password', '/login']]) {
+    const tab = await nav.context().newPage();
+    await tab.goto(`${APP}${path}`);
+    const tabBack = tab.locator('[data-back-button]').first();
+    await tabBack.waitFor();
+    const box = await tabBack.boundingBox();
+    assert.ok(box.height >= 40 && box.y < 160, `${path}: the back button is ${Math.round(box.height)}px tall at y=${Math.round(box.y)}`);
+    await tabBack.click();
+    await tab.waitForURL((url) => url.pathname === parent, { timeout: 15000 });
+    await tab.close();
+  }
+  // Reached from another page of the site, it goes back there: home, shop, terms, then back twice.
+  await nav.goto(APP);
+  await nav.getByRole('link', { name: 'Shop', exact: true }).first().click();
+  await nav.waitForURL((url) => url.pathname === '/shop', { timeout: 15000 });
+  await nav.getByRole('link', { name: 'Terms' }).first().click();
+  await nav.waitForURL((url) => url.pathname === '/terms', { timeout: 15000 });
+  await check('terms, from the shop');
+  await back.click();
+  await nav.waitForURL((url) => url.pathname === '/shop', { timeout: 15000 });
+  await back.click();
+  await nav.waitForURL((url) => url.pathname === '/', { timeout: 15000 });
+  await nav.context().close();
+});
 const bodyCursor = (p) => p.evaluate(() => getComputedStyle(document.body).cursor);
 await step('cursor: a resting mouse keeps its arrow until the NFC cursor is drawn, and gets it back when the mouse leaves', async () => {
   const rest = await newPage('cursor-rest');
   await rest.goto(APP);
   await rest.locator('[data-nfc-cursor][data-ready="1"]').waitFor();
-  assert.notEqual(await bodyCursor(rest), 'none', 'the arrow vanished before the NFC cursor was drawn');
+  // The arrow may only be hidden while the NFC cursor is drawn in its place. (Chrome can report a mouse move at the
+  // pointer's resting spot after the page lays out, and then the NFC cursor rightly appears there.)
+  const resting = await rest.evaluate(() => ({ cursor: getComputedStyle(document.body).cursor, drawn: document.querySelector('[data-nfc-cursor]').dataset.visible === '1' }));
+  assert.ok(resting.cursor !== 'none' || resting.drawn, `the arrow vanished with no NFC cursor drawn (${JSON.stringify(resting)})`);
   await rest.mouse.move(500, 400);
   await rest.locator('[data-nfc-cursor][data-visible="1"]').waitFor();
   assert.equal(await bodyCursor(rest), 'none');

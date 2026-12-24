@@ -1,11 +1,9 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import Link from 'next/link';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   AlertTriangle,
-  ArrowLeft,
   CheckCircle2,
   Copy,
   Cpu,
@@ -32,6 +30,7 @@ import {
   VELOX_CARD_BASE_URL,
 } from '@/lib/validators/velox';
 import { QrCodePanel } from '@/components/ui/QrCodePanel';
+import { BackButton } from '@/components/site/BackButton';
 
 type EncodePhase = 'idle' | 'writing' | 'verifying' | 'binding' | 'success' | 'error';
 
@@ -210,10 +209,7 @@ export function CardEncoder({ initialCards, isAdmin, offline }: CardEncoderProps
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100">
       <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
-        <Link href="/dashboard" className="mb-4 inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-400 hover:text-white">
-          <ArrowLeft className="h-3.5 w-3.5" />
-          Dashboard
-        </Link>
+        <BackButton href="/dashboard" className="mb-4" />
         <header className="mb-8 flex flex-col gap-3 border-b border-zinc-800/80 pb-6 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <div className="inline-flex items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-300">

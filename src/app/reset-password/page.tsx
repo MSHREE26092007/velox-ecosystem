@@ -8,7 +8,7 @@ export const metadata = { title: 'Choose a new password | Velox Connect' };
 export default async function ResetPasswordPage() {
   await requireUser('/reset-password');
   return (
-    <AuthShell title="Choose a new password">
+    <AuthShell title="Choose a new password" back="/login">
       <ResetPasswordForm />
     </AuthShell>
   );

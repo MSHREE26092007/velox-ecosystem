@@ -1361,6 +1361,36 @@ await step('check-in and the links editor fit a phone screen', async () => {
   await phone.context().close();
 });
 
+await step('back buttons: the card writer, POS, check-in, directory, shop, owner console and A\u2019s own card each have a clear back button to the dashboard', async () => {
+  const phone = await newPage('A-back-phone', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, storageState: await pageA.context().storageState() });
+  const back = phone.locator('[data-back-button]').first();
+  const backToDashboard = async (where) => {
+    await back.waitFor();
+    const box = await back.boundingBox();
+    assert.ok(box.height >= 40 && box.y < 160, `${where}: the back button is ${Math.round(box.height)}px tall at y=${Math.round(box.y)}`);
+    await back.click();
+    await phone.waitForURL((url) => url.pathname === '/dashboard' && !url.search, { timeout: 15000 });
+  };
+  for (const [name, path] of [['Encode card', '/admin/encode'], ['Velox Pay POS', '/pos'], ['Entry check-in', '/checkin'], ['Directory', '/directory'], ['Buy cards', '/shop'], ['Owner console', '/owner']]) {
+    await phone.goto(`${APP}/dashboard`);
+    await phone.getByRole('link', { name, exact: true }).first().click();
+    await phone.waitForURL((url) => url.pathname === path, { timeout: 15000 });
+    await backToDashboard(path);
+  }
+  // A opens their own card from the dashboard, and comes back.
+  await phone.goto(`${APP}/dashboard`);
+  await phone.locator(`a[href="/c/${A.slug}"]`).first().click();
+  await phone.waitForURL((url) => url.pathname === `/c/${A.slug}`, { timeout: 15000 });
+  await backToDashboard('own card');
+  await phone.context().close();
+  // Opened straight from a tap, the card page shows no back button: there is nowhere to go back to.
+  const visitor = await newPage('back-visitor', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await visitor.goto(`${APP}/c/${A.slug}`);
+  await visitor.waitForTimeout(800);
+  assert.equal(await visitor.locator('[data-back-button]').count(), 0, 'a visitor who tapped the card sees a back button');
+  await visitor.context().close();
+});
+
 await browser.close();
 console.log(`\n${passed} passed, ${failed} failed`);
 if (problems.length) console.log(problems.map((p) => ` - ${p}`).join('\n'));

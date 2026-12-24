@@ -1,10 +1,8 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import Link from 'next/link';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
-  ArrowLeft,
   CheckCircle2,
   DoorOpen,
   Download,
@@ -37,6 +35,7 @@ import { Field, Notice, PrimaryButton, SecondaryButton, TextInput } from '@/comp
 import { formatDateTime, formatDay, formatTime, todayInIndia } from '@/lib/format';
 import { isWebNfcSupported, normalizeCardUid, scanNfcTagOnce } from '@/lib/nfc/web-nfc';
 import type { CheckInResult, EntryLog, EntryPass } from '@/types/velox';
+import { BackButton } from '@/components/site/BackButton';
 
 // The check-in station: a phone at the door of a gym, office, club or event. Each card tapped on
 // it is checked against the member's passes, shown as "let in" or "not allowed", and logged.
@@ -417,10 +416,7 @@ export function CheckInDesk({
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100">
       <div className="mx-auto max-w-3xl space-y-5 px-4 py-6 sm:px-6 sm:py-8">
-        <Link href="/dashboard" className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-400 hover:text-white">
-          <ArrowLeft className="h-3.5 w-3.5" />
-          Dashboard
-        </Link>
+        <BackButton href="/dashboard" />
 
         <header className="flex flex-wrap items-end justify-between gap-3 border-b border-zinc-800 pb-5">
           <div className="min-w-0">

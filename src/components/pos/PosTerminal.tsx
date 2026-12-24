@@ -1,11 +1,9 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import Link from 'next/link';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertOctagon,
-  ArrowLeft,
   CheckCircle2,
   CreditCard,
   Loader2,
@@ -22,6 +20,7 @@ import {
 } from '@/lib/nfc/web-nfc';
 import { posPaymentSchema } from '@/lib/validators/velox';
 import type { NfcPaymentRpcResult } from '@/types/velox';
+import { BackButton } from '@/components/site/BackButton';
 
 type PosState =
   | { kind: 'idle' }
@@ -145,10 +144,7 @@ export function PosTerminal({ merchantName }: { merchantName: string }) {
   return (
     <div className="min-h-screen bg-zinc-950 px-4 py-6 text-zinc-100">
       <div className="mx-auto flex max-w-md flex-col gap-5">
-        <Link href="/dashboard" className="inline-flex w-fit items-center gap-1.5 text-xs font-semibold text-zinc-400 hover:text-white">
-          <ArrowLeft className="h-3.5 w-3.5" />
-          Dashboard
-        </Link>
+        <BackButton href="/dashboard" className="w-fit" />
         {/* Terminal Header */}
         <header className="flex items-center justify-between rounded-2xl border border-zinc-800 bg-zinc-900/80 px-4 py-3">
           <div className="flex items-center gap-2.5">
