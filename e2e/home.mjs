@@ -236,6 +236,163 @@ await step('home: on a phone the opening tap keeps playing until the first featu
   await small.context().close();
 });
 
+// ---- the 3D workflows under the chapters' texts
+const CHAPTERS = ['contact', 'catalog', 'leads', 'pay', 'workspace', 'search'];
+const centre = (page, id) => page.locator(`[data-story-anchor="${id}"]`).evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+
+// A home page where every drawn frame is 33 ms of page time, however slowly this computer draws it, so the 3D never
+// counts as too slow. `frames` waits until that many more are drawn.
+async function steadyHome(who, options) {
+  const page = await newPage(who, options);
+  await page.addInitScript(() => {
+    const real = window.requestAnimationFrame.bind(window);
+    let at = -1;
+    window.steadyFrames = 0;
+    window.requestAnimationFrame = (callback) => real((time) => {
+      if (time !== at) {
+        at = time;
+        window.steadyFrames += 1;
+      }
+      callback(window.steadyFrames * 33);
+    });
+  });
+  await page.goto(APP);
+  await page.locator('[data-story][data-workflows="3d"]').waitFor({ timeout: 30000 });
+  const frames = async (count) => {
+    const from = await page.evaluate(() => window.steadyFrames);
+    await page.waitForFunction((last) => window.steadyFrames >= last, from + count, { timeout: 60000 });
+  };
+  return { page, frames };
+}
+
+// How many pixels of `clip` are lit, and how many changed since `before` (an earlier result).
+async function pixels(page, clip, before) {
+  const png = (await page.screenshot({ clip })).toString('base64');
+  const data = await page.evaluate(async (src) => {
+    const image = new Image();
+    image.src = src;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(image, 0, 0);
+    const { data: rgba } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    return Array.from({ length: rgba.length / 4 }, (_, i) => rgba[i * 4] + rgba[i * 4 + 1] + rgba[i * 4 + 2]);
+  }, `data:image/png;base64,${png}`);
+  return { data, lit: data.filter((v) => v > 180).length, changed: before ? data.filter((v, i) => Math.abs(v - before.data[i]) > 60).length : 0 };
+}
+
+await step('workflows: the space under each text is clear of every text, the menu and the next section on phones, tablets and computers', async () => {
+  for (const [width, height] of [[320, 568], [375, 560], [390, 844], [844, 390], [768, 1024], [1024, 700], [1366, 650], [1440, 900]]) {
+    const view = await newPage(`slots-${width}`, { viewport: { width, height }, reducedMotion: 'reduce' });
+    await view.goto(APP);
+    const at = `at ${width}×${height}`;
+    assert.deepEqual(await view.locator('[data-workflow]').evaluateAll((els) => els.map((el) => el.dataset.workflow)), CHAPTERS);
+    for (const id of CHAPTERS) {
+      await centre(view, id);
+      const seen = await view.evaluate((chapter) => {
+        const box = (el) => { const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, height: r.height }; };
+        return {
+          slot: box(document.querySelector(`[data-workflow="${chapter}"]`)),
+          card: box(document.querySelector(`[data-story-anchor="${chapter}"] [data-story-card]`)),
+          cards: Array.from(document.querySelectorAll('[data-story-card]'), box),
+          menu: box(document.querySelector('nav')).bottom,
+          story: box(document.querySelector('[data-story]')).bottom,
+          wide: document.documentElement.clientWidth,
+          overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        };
+      }, id);
+      assert.ok(seen.slot.height >= 100, `${id} has only ${seen.slot.height}px ${at}`);
+      assert.ok(seen.slot.top >= seen.card.bottom, `${id} starts above the end of its text ${at}`);
+      assert.ok(seen.cards.every((card) => card.bottom <= seen.slot.top || card.top >= seen.slot.bottom), `${id} runs into a text ${at}`);
+      assert.ok(seen.slot.bottom <= seen.story + 0.5, `${id} runs ${Math.round(seen.slot.bottom - seen.story)}px into the next section ${at}`);
+      assert.ok(seen.slot.left >= -0.5 && seen.slot.right <= seen.wide + 0.5 && seen.overflow <= 0, `${id} is wider than the screen ${at}`);
+      if (width >= 1024) assert.ok(seen.card.top >= seen.menu, `the text of ${id} is under the menu ${at}`);
+    }
+    await view.context().close();
+  }
+});
+
+await step('workflows: under every text its own 3D workflow plays, in its place, on a phone and on a computer', async () => {
+  const screens = [
+    ['phone', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }],
+    ['computer', { viewport: { width: 1440, height: 900 } }],
+  ];
+  await Promise.all(screens.map(async ([name, options]) => {
+    const { page: view, frames } = await steadyHome(`workflows-${name}`, options);
+    for (const id of CHAPTERS) {
+      await centre(view, id);
+      await view.locator(`canvas[data-drawn="${id}"]`).waitFor({ state: 'attached', timeout: 30000 });
+      await frames(30);
+      const canvas = view.locator('canvas[data-workflow-canvas]');
+      const [place, slot] = [await canvas.boundingBox(), await view.locator(`[data-workflow="${id}"]`).boundingBox()];
+      for (const side of ['x', 'y', 'width', 'height']) assert.ok(Math.abs(place[side] - slot[side]) <= 1.5, `${name} ${id}: ${side} is ${place[side]}, its space ${slot[side]}`);
+      assert.equal(await canvas.evaluate((el) => getComputedStyle(el).opacity), '1');
+      const first = await pixels(view, slot);
+      assert.ok(first.lit > first.data.length * 0.03, `${name} ${id}: only ${first.lit} lit pixels`);
+      await frames(20);
+      const later = await pixels(view, slot, first);
+      assert.ok(later.changed > 150, `${name} ${id}: nothing moves (${later.changed} pixels changed)`);
+      await shot(view, `workflow-${name}-${id}`, false);
+    }
+    // Back at the top there is nothing to draw.
+    await view.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+    await view.waitForFunction(() => Number(document.querySelector('canvas[data-workflow-canvas]').style.opacity) === 0, null, { timeout: 15000 });
+    await view.context().close();
+  }));
+});
+
+await step('workflows: with reduce motion each space shows a still picture, also when it is turned on while the page is open', async () => {
+  const calm = await newPage('workflow-stills', { reducedMotion: 'reduce' });
+  await calm.goto(APP);
+  const { page: live } = await steadyHome('workflow-calmed');
+  assert.equal(await live.locator('[data-workflow] img:visible').count(), 0, 'pictures show under the 3D');
+  await live.emulateMedia({ reducedMotion: 'reduce' });
+  for (const view of [calm, live]) {
+    await view.locator('[data-story][data-workflows="still"]').waitFor();
+    for (const id of CHAPTERS) {
+      await centre(view, id);
+      const picture = view.locator(`[data-workflow="${id}"] img`);
+      await picture.waitFor();
+      await view.waitForFunction((el) => el.complete && el.naturalWidth > 600, await picture.elementHandle());
+      assert.equal(await picture.getAttribute('alt'), '');
+    }
+    assert.equal(await view.locator('canvas[data-workflow-canvas]:visible').count(), 0);
+    await view.context().close();
+  }
+});
+
+await step('workflows: a device too slow for both keeps the big 3D phone and gets still pictures; if that is still too slow, the phone goes still too', async () => {
+  for (const staysSlow of [false, true]) {
+    const slow = await newPage(`slow-${staysSlow}`, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    // Page time: 60 ms a frame (16 frames a second) while the workflows are on, then 16 ms unless the device stays slow.
+    await slow.addInitScript((always) => {
+      const real = window.requestAnimationFrame.bind(window);
+      let now = 0;
+      let at = -1;
+      window.requestAnimationFrame = (callback) => real((time) => {
+        if (time !== at) {
+          at = time;
+          now += always || !document.querySelector('[data-workflows="still"]') ? 60 : 16;
+        }
+        callback(now);
+      });
+    }, staysSlow);
+    await slow.goto(APP);
+    await slow.locator('[data-story][data-workflows="3d"]').waitFor({ timeout: 30000 });
+    await slow.locator('[data-story][data-workflows="still"]').waitFor({ timeout: 30000 });
+    const stage = slow.locator('[data-home-stage]');
+    assert.equal(await stage.getAttribute('data-state'), '3d', 'the big phone went before the workflows');
+    if (staysSlow) await slow.locator('[data-home-stage][data-state="still"][data-fallback="slow"]').waitFor({ timeout: 30000 });
+    else {
+      await slow.waitForTimeout(6000);
+      assert.equal(await stage.getAttribute('data-state'), '3d', 'the big phone went although it now runs smoothly');
+    }
+    await slow.context().close();
+  }
+});
+
 await step('cursor: on a computer the NFC cursor replaces the arrow and locks onto links', async () => {
   await page.goto(APP);
   await page.locator('[data-nfc-cursor][data-ready="1"]').waitFor();

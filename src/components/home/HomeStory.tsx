@@ -1,9 +1,11 @@
 'use client';
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { HomeEngine } from '@/lib/home3d/engine';
 import { stepAt, storyPosition, type StoryStep } from '@/lib/home3d/story';
 import type { ScreenId } from '@/lib/home3d/screens';
+import { workflowInView } from '@/lib/home3d/workflow-beats';
+import type { WorkflowEngine } from '@/lib/home3d/workflow-engine';
 import StillPhone from './StillPhone';
 
 type StageState = 'loading' | '3d' | 'still';
@@ -30,24 +32,59 @@ function hasWebGL2(): boolean {
  * phone. On wide screens the stage fills the right half and stays in view; on phones it follows the hero and
  * sticks to the top of the screen while the steps slide over it. The stage shows the 3D scene, or a still phone
  * when reduce motion is on or 3D can't run smoothly.
+ *
+ * Under each step's text the page leaves a space (`data-workflow`). The step in view gets a small 3D workflow there, on
+ * a canvas of its own that lies in the page, so it scrolls with the text. Where 3D can't run, or when the device is too
+ * slow for both, each space shows a still picture instead (the page's styles read `data-workflows`).
  */
 export default function HomeStory({ children }: { children: ReactNode }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const engineRef = useRef<HomeEngine | null>(null);
+  const workflowCanvasRef = useRef<HTMLCanvasElement>(null);
+  const workflowRef = useRef<WorkflowEngine | null>(null);
+  const measureRef = useRef(() => {});
   const positionRef = useRef(0);
   const activeRef = useRef(true);
   const [step, setStep] = useState<StoryStep>('hero');
   const [stage, setStage] = useState<{ state: StageState; fallback?: Fallback }>({ state: 'loading' });
   const [firstFrame, setFirstFrame] = useState(false);
+  const [workflows, setWorkflows] = useState<'off' | '3d' | 'still'>('off');
 
-  // Which step is at the focus line.
+  const stopWorkflows = useCallback(() => {
+    workflowRef.current?.dispose();
+    workflowRef.current = null;
+    setWorkflows('still');
+  }, []);
+
+  // Which step is at the focus line, and which workflow is in view.
   useEffect(() => {
     const root = rootRef.current;
     if (!root) return;
     const wide = window.matchMedia(WIDE);
     let frame = 0;
+    let placed = '';
+    /** Lays the workflow canvas over the space in view. Both are in the page, so it only moves between spaces. */
+    const placeWorkflow = () => {
+      const engine = workflowRef.current;
+      const canvas = workflowCanvasRef.current;
+      if (!engine || !canvas) return;
+      const slots = Array.from(root.querySelectorAll<HTMLElement>('[data-workflow]'), (slot) => slot.getBoundingClientRect());
+      const { index, opacity } = workflowInView(slots, window.innerHeight, wide.matches);
+      if (index >= 0) {
+        const slot = slots[index];
+        const origin = root.getBoundingClientRect();
+        const [left, top, width, height] = [slot.left - origin.left, slot.top - origin.top, slot.width, slot.height].map(Math.round);
+        const place = [left, top, width, height].join();
+        if (place !== placed || !canvas.style.width) {
+          placed = place;
+          Object.assign(canvas.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` });
+          engine.resize(width, height);
+        }
+      }
+      engine.show(index, opacity);
+    };
     const measure = () => {
       frame = 0;
       const centers = Array.from(root.querySelectorAll<HTMLElement>('[data-story-anchor]'), (anchor) => {
@@ -62,7 +99,9 @@ export default function HomeStory({ children }: { children: ReactNode }) {
       positionRef.current = position;
       engineRef.current?.setStory(position);
       setStep(stepAt(position));
+      placeWorkflow();
     };
+    measureRef.current = measure;
     const schedule = () => {
       if (!frame) frame = requestAnimationFrame(measure);
     };
@@ -110,6 +149,12 @@ export default function HomeStory({ children }: { children: ReactNode }) {
             setStage((current) => (current.state === 'loading' ? { state: '3d' } : current));
           },
           onFallback: fallBack,
+          // Too slow for both: the workflows go first, and the phone gets another chance.
+          shedLoad: () => {
+            if (!workflowRef.current) return false;
+            stopWorkflows();
+            return true;
+          },
         });
         engineRef.current = engine;
         const box = stageRef.current?.getBoundingClientRect();
@@ -124,7 +169,40 @@ export default function HomeStory({ children }: { children: ReactNode }) {
       engineRef.current?.dispose();
       engineRef.current = null;
     };
-  }, []);
+  }, [stopWorkflows]);
+
+  // The workflows start once the big phone draws and the page has a quiet moment. Without 3D there are still pictures.
+  useEffect(() => {
+    if (stage.state === 'still') setWorkflows('still');
+    if (stage.state !== '3d') return;
+    let cancelled = false;
+    const start = () => {
+      import('@/lib/home3d/workflow-engine')
+        .then(({ createWorkflowEngine }) => {
+          const canvas = workflowCanvasRef.current;
+          if (cancelled || !canvas) return;
+          workflowRef.current = createWorkflowEngine(canvas, {
+            coarse: window.matchMedia('(pointer: coarse)').matches,
+            onFail: stopWorkflows,
+          });
+          setWorkflows('3d');
+          measureRef.current();
+        })
+        .catch(() => {
+          if (!cancelled) stopWorkflows();
+        });
+    };
+    // Safari has no requestIdleCallback.
+    const idle = typeof window.requestIdleCallback === 'function';
+    const timer = idle ? window.requestIdleCallback(start, { timeout: 1500 }) : window.setTimeout(start, 400);
+    return () => {
+      cancelled = true;
+      if (idle) window.cancelIdleCallback(timer);
+      else window.clearTimeout(timer);
+      workflowRef.current?.dispose();
+      workflowRef.current = null;
+    };
+  }, [stage.state, stopWorkflows]);
 
   // Keep the scene sized to the stage, and pause it while the stage is off screen or the tab is hidden.
   useEffect(() => {
@@ -155,7 +233,7 @@ export default function HomeStory({ children }: { children: ReactNode }) {
   const screen: ScreenId = step === 'hero' ? 'profile' : step;
 
   return (
-    <div ref={rootRef} className="relative flex flex-col">
+    <div ref={rootRef} data-story data-workflows={workflows} className="group/story relative flex flex-col">
       <div
         aria-hidden="true"
         className="sticky top-0 z-0 order-1 h-[56svh] sm:top-16 lg:absolute lg:inset-y-0 lg:left-1/2 lg:right-0 lg:order-none lg:h-auto"
@@ -182,6 +260,14 @@ export default function HomeStory({ children }: { children: ReactNode }) {
           )}
         </div>
       </div>
+      <canvas
+        ref={workflowCanvasRef}
+        data-workflow-canvas
+        aria-hidden="true"
+        hidden={workflows !== '3d'}
+        className="pointer-events-none absolute z-0"
+        style={{ opacity: 0 }}
+      />
       {children}
     </div>
   );

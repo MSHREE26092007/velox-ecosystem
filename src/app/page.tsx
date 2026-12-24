@@ -132,10 +132,10 @@ export default async function HomePage() {
             <article
               key={feature.id}
               data-story-anchor={feature.id}
-              className="pointer-events-none relative z-10 order-2 flex min-h-[85svh] items-center lg:min-h-svh"
+              className="pointer-events-none relative z-10 order-2 flex min-h-[85svh] items-center py-[calc(min(15svh,7.5rem)+0.75rem)] max-lg:last-of-type:mb-24 lg:min-h-svh lg:pb-0 lg:pt-16"
             >
               <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8">
-                <div className="lg:w-1/2 lg:pr-8">
+                <div className="relative lg:w-1/2 lg:pr-8">
                   <div
                     data-story-card
                     className="pointer-events-auto max-w-md rounded-3xl border border-zinc-800/90 bg-zinc-950/80 p-6 backdrop-blur-md sm:p-7 lg:bg-zinc-900/60 lg:backdrop-blur-none"
@@ -151,6 +151,23 @@ export default async function HomePage() {
                     </div>
                     <h2 className="mt-4 text-2xl font-bold tracking-tight text-white sm:text-3xl">{feature.title}</h2>
                     <p className="mt-2 text-sm leading-relaxed text-zinc-400 sm:text-base">{feature.line}</p>
+                  </div>
+                  {/* The space under the text. HomeStory lays this chapter's 3D workflow over it, or shows its still picture. */}
+                  <div
+                    data-workflow={feature.id}
+                    aria-hidden="true"
+                    className="absolute -inset-x-4 top-full mt-3 h-[min(30svh,15rem)] sm:inset-x-0 sm:max-w-md lg:static lg:-ml-8 lg:-mr-10 lg:mt-5 lg:h-[clamp(13rem,42svh,25rem)] lg:max-w-none"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element -- already sized and compressed, and only loaded where 3D can't run */}
+                    <img
+                      src={`/home/workflow-${feature.id}.webp`}
+                      alt=""
+                      width={876}
+                      height={567}
+                      loading="lazy"
+                      decoding="async"
+                      className="hidden h-full w-full object-contain group-data-[workflows=still]/story:block"
+                    />
                   </div>
                 </div>
               </div>
