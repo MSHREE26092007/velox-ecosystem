@@ -1,6 +1,19 @@
 // Every texture of the 3D scene, drawn on canvases at run time, so nothing is downloaded.
 import { CanvasTexture, SRGBColorSpace } from 'three';
-import { drawScreen, SCREEN_HEIGHT, SCREEN_WIDTH, type ScreenId } from './screens';
+import {
+  BADGE_SIZE,
+  drawAvatarBadge,
+  drawCatalogTile,
+  drawLeadCard,
+  drawScreen,
+  LEAD_HEIGHT,
+  LEAD_WIDTH,
+  SCREEN_HEIGHT,
+  SCREEN_WIDTH,
+  TILE_HEIGHT,
+  TILE_WIDTH,
+  type ScreenId,
+} from './screens';
 
 const FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
 
@@ -155,4 +168,99 @@ export function glareTexture(): CanvasTexture {
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, w, h);
   return texture(canvas, false);
+}
+
+function roundedPath(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function spacing(ctx: CanvasRenderingContext2D, value: string): void {
+  if ('letterSpacing' in ctx) (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = value;
+}
+
+/** The front of a Velox Pay wallet card: emerald, with a wordmark, a contactless symbol and a masked number. */
+export function walletFaceTexture(anisotropy: number): CanvasTexture {
+  const w = 1024;
+  const h = 646;
+  const [canvas, ctx] = surface(w, h);
+  const base = ctx.createLinearGradient(0, 0, w, h);
+  base.addColorStop(0, '#0d9e72');
+  base.addColorStop(0.55, '#047857');
+  base.addColorStop(1, '#033d2f');
+  ctx.fillStyle = base;
+  ctx.fillRect(0, 0, w, h);
+  const sheen = ctx.createRadialGradient(240, 80, 10, 240, 80, 620);
+  sheen.addColorStop(0, 'rgba(167,243,208,0.35)');
+  sheen.addColorStop(1, 'rgba(167,243,208,0)');
+  ctx.fillStyle = sheen;
+  ctx.fillRect(0, 0, w, h);
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = '#ecfdf5';
+  ctx.font = `800 92px ${FONT}`;
+  spacing(ctx, '14px');
+  ctx.fillText('VELOX', 76, 160);
+  ctx.fillStyle = '#a7f3d0';
+  ctx.font = `700 40px ${FONT}`;
+  spacing(ctx, '12px');
+  ctx.fillText('PAY', 80, 218);
+  spacing(ctx, '0px');
+  ctx.strokeStyle = 'rgba(236,253,245,0.9)';
+  contactless(ctx, 900, 270, 130, 14);
+  // the chip
+  const chip = ctx.createLinearGradient(80, 300, 220, 400);
+  chip.addColorStop(0, '#fde68a');
+  chip.addColorStop(1, '#b45309');
+  ctx.fillStyle = chip;
+  roundedPath(ctx, 80, 300, 132, 100, 18);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(120,53,15,0.55)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(80, 350);
+  ctx.lineTo(212, 350);
+  ctx.moveTo(146, 300);
+  ctx.lineTo(146, 400);
+  ctx.stroke();
+  ctx.fillStyle = '#d1fae5';
+  ctx.font = `600 46px ${FONT}`;
+  spacing(ctx, '6px');
+  ctx.fillText('\u2022\u2022\u2022\u2022 4821', 80, 520);
+  spacing(ctx, '0px');
+  ctx.fillStyle = 'rgba(209,250,229,0.75)';
+  ctx.font = `600 30px ${FONT}`;
+  ctx.fillText('Wallet', 80, 590);
+  const result = texture(canvas);
+  result.anisotropy = anisotropy;
+  return result;
+}
+
+/** A product tile from the catalog. */
+export function tileTexture(index: number, anisotropy: number): CanvasTexture {
+  const [canvas, ctx] = surface(TILE_WIDTH, TILE_HEIGHT);
+  drawCatalogTile(ctx, index);
+  const result = texture(canvas);
+  result.anisotropy = anisotropy;
+  return result;
+}
+
+/** The card of a visitor whose details fly into the phone. */
+export function leadTexture(anisotropy: number): CanvasTexture {
+  const [canvas, ctx] = surface(LEAD_WIDTH, LEAD_HEIGHT);
+  drawLeadCard(ctx);
+  const result = texture(canvas);
+  result.anisotropy = anisotropy;
+  return result;
+}
+
+/** A founder's round initials badge. */
+export function badgeTexture(initials: string, highlight: boolean): CanvasTexture {
+  const [canvas, ctx] = surface(BADGE_SIZE, BADGE_SIZE);
+  drawAvatarBadge(ctx, initials, highlight);
+  return texture(canvas);
 }

@@ -680,3 +680,104 @@ export function drawScreen(ctx: Ctx, id: ScreenId): void {
   homeIndicator(ctx);
   ctx.restore();
 }
+
+// ---------------------------------------------------------------- pieces that float beside the 3D phone
+
+function artLounge(ctx: Ctx, cx: number, cy: number): void {
+  pen(ctx, C.green3, 5);
+  // a sofa: back, seat, arms and legs
+  strokeBox(ctx, cx - 120, cy - 52, 240, 64, 18, C.green3, 5);
+  strokeBox(ctx, cx - 140, cy + 2, 280, 42, 14, C.green3, 5);
+  strokeBox(ctx, cx - 158, cy - 20, 34, 72, 12, C.green4, 5);
+  strokeBox(ctx, cx + 124, cy - 20, 34, 72, 12, C.green4, 5);
+  ctx.beginPath();
+  ctx.moveTo(cx - 118, cy + 52);
+  ctx.lineTo(cx - 122, cy + 70);
+  ctx.moveTo(cx + 118, cy + 52);
+  ctx.lineTo(cx + 122, cy + 70);
+  ctx.stroke();
+  // a floor lamp
+  ctx.beginPath();
+  ctx.moveTo(cx + 196, cy + 70);
+  ctx.lineTo(cx + 196, cy - 64);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(cx + 170, cy - 64);
+  ctx.lineTo(cx + 222, cy - 64);
+  ctx.lineTo(cx + 210, cy - 98);
+  ctx.lineTo(cx + 182, cy - 98);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(110,231,183,0.35)';
+  ctx.fill();
+  ctx.stroke();
+}
+
+export const TILE_WIDTH = 420;
+export const TILE_HEIGHT = 520;
+const TILES: Array<[string, string, (ctx: Ctx, cx: number, cy: number) => void]> = [
+  ['Home visit', '₹1,500 / visit', artHouse],
+  ['Modular kitchen', '₹45,000 / project', artKitchen],
+  ['Living room design', '₹8,000 / room', artLounge],
+];
+
+/** A product from the catalog, as a 420 × 520 tile. */
+export function drawCatalogTile(ctx: Ctx, index: number): void {
+  const [name, price, art] = TILES[Math.abs(Math.trunc(index)) % TILES.length];
+  ctx.save();
+  ctx.clearRect(0, 0, TILE_WIDTH, TILE_HEIGHT);
+  fillBox(ctx, 4, 4, TILE_WIDTH - 8, TILE_HEIGHT - 8, 40, C.panel);
+  strokeBox(ctx, 4, 4, TILE_WIDTH - 8, TILE_HEIGHT - 8, 40, 'rgba(52,211,153,0.45)', 3);
+  ctx.save();
+  roundRect(ctx, 22, 22, TILE_WIDTH - 44, 300, 28);
+  ctx.clip();
+  const g = ctx.createLinearGradient(22, 22, TILE_WIDTH - 22, 322);
+  g.addColorStop(0, '#0b3b2e');
+  g.addColorStop(1, '#101014');
+  ctx.fillStyle = g;
+  ctx.fillRect(22, 22, TILE_WIDTH - 44, 300);
+  glow(ctx, TILE_WIDTH / 2, 172, 190, C.green, 0.25);
+  ctx.translate(TILE_WIDTH / 2, 178);
+  ctx.scale(0.78, 0.78);
+  art(ctx, 0, 0);
+  ctx.restore();
+  text(ctx, name, 34, 384, 34, 700, C.text, 'left', TILE_WIDTH - 68);
+  text(ctx, price, 34, 432, 27, 600, C.green4, 'left', 230);
+  fillBox(ctx, TILE_WIDTH - 156, 400, 122, 56, 28, 'rgba(16,185,129,0.16)');
+  strokeBox(ctx, TILE_WIDTH - 156, 400, 122, 56, 28, 'rgba(52,211,153,0.5)', 2);
+  text(ctx, 'Add', TILE_WIDTH - 95, 437, 25, 700, C.green3, 'center', 100);
+  ctx.restore();
+}
+
+export const LEAD_WIDTH = 560;
+export const LEAD_HEIGHT = 200;
+
+/** The visitor whose details fly into the phone, as a 560 × 200 card. */
+export function drawLeadCard(ctx: Ctx): void {
+  ctx.save();
+  ctx.clearRect(0, 0, LEAD_WIDTH, LEAD_HEIGHT);
+  fillBox(ctx, 4, 4, LEAD_WIDTH - 8, LEAD_HEIGHT - 8, 40, C.panel);
+  strokeBox(ctx, 4, 4, LEAD_WIDTH - 8, LEAD_HEIGHT - 8, 40, 'rgba(52,211,153,0.6)', 3);
+  avatar(ctx, 96, LEAD_HEIGHT / 2, 52, 'RV', C.green4, C.green7);
+  text(ctx, 'Rahul Verma', 172, 92, 36, 700, C.text, 'left', 230);
+  text(ctx, 'Verma Builders', 172, 136, 26, 500, C.muted, 'left', 230);
+  fillBox(ctx, 412, 70, 120, 56, 28, C.green);
+  text(ctx, 'New', 472, 107, 26, 800, C.green95, 'center', 100);
+  ctx.restore();
+}
+
+export const BADGE_SIZE = 256;
+
+/** A founder from the directory, as a round 256 × 256 badge with their initials. */
+export function drawAvatarBadge(ctx: Ctx, initials: string, highlight: boolean): void {
+  ctx.save();
+  ctx.clearRect(0, 0, BADGE_SIZE, BADGE_SIZE);
+  const c = BADGE_SIZE / 2;
+  glow(ctx, c, c, c, highlight ? C.green : '#a1a1aa', highlight ? 0.45 : 0.18);
+  circle(ctx, c, c, 92, C.bg);
+  avatar(ctx, c, c, 84, initials, highlight ? C.green4 : '#52525b', highlight ? C.green7 : '#27272a');
+  pen(ctx, highlight ? C.green3 : 'rgba(212,212,216,0.55)', 5);
+  ctx.beginPath();
+  ctx.arc(c, c, 92, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+}

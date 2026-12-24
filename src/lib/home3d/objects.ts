@@ -17,6 +17,7 @@ import {
   ShapeGeometry,
   Sprite,
   SpriteMaterial,
+  TorusGeometry,
   Vector3,
   type Material,
   type Object3D,
@@ -28,7 +29,18 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createScreenMaterial, type ScreenMaterial } from './screenMaterial';
 import type { ScreenId } from './screens';
-import { backMarkTexture, cardFaceTexture, dotTexture, glareTexture, ringTexture, screenTexture } from './textures';
+import {
+  backMarkTexture,
+  badgeTexture,
+  cardFaceTexture,
+  dotTexture,
+  glareTexture,
+  leadTexture,
+  ringTexture,
+  screenTexture,
+  tileTexture,
+  walletFaceTexture,
+} from './textures';
 
 export const PHONE = { width: 1.42, height: 2.95, depth: 0.16, corner: 0.175 } as const;
 export const SCREEN = { inset: 0.045, corner: 0.13 } as const;
@@ -37,6 +49,8 @@ export const CARD = { width: 1.71, height: 1.08, depth: 0.03, corner: 0.075 } as
 export const CONTACT = new Vector3(0, PHONE.height / 2 - 0.02, PHONE.depth / 2);
 /** The centre of the screen, just in front of the glass. */
 export const SCREEN_CENTRE = new Vector3(0, 0, PHONE.depth / 2 + 0.01);
+/** The path a visitor's details take into the phone in the leads step: start, control point and end. */
+export const LEAD_PATH = [new Vector3(-1.15, 0.6, 0.8), new Vector3(-0.95, 1.2, 1.0), new Vector3(0, 0.32, 0.12)] as const;
 
 const EMERALD = '#10b981';
 const MINT = '#6ee7b7';
@@ -85,7 +99,11 @@ function slab(width: number, height: number, depth: number, corner: number, beve
   return toCreasedNormals(geometry, Math.PI / 5);
 }
 
-export type StreamParticles = { points: Points; update(progress: number): void };
+/** Which way the data stream flows: from the top of the phone where a card taps, or along the lead's path. */
+export type StreamPath = 'tap' | 'lead';
+export type StreamParticles = { points: Points; update(progress: number, path?: StreamPath): void };
+/** Fades a group of objects in and out as a whole (0 hides it). */
+export type Fade = (alpha: number) => void;
 export type DustParticles = { points: Points; update(seconds: number): void };
 
 export type SceneObjects = {
@@ -102,8 +120,43 @@ export type SceneObjects = {
   screen: ScreenMaterial;
   /** The texture of a phone screen, drawn when first needed. */
   screenTexture(id: ScreenId): Texture;
+  /** Fades the Velox card (its halo is set by the engine). */
+  fadeCard: Fade;
+  /** The extras of the story steps. */
+  tiles: Group[];
+  fadeTiles: Fade[];
+  lead: Group;
+  fadeLead: Fade;
+  wallet: Group;
+  walletHalo: Sprite;
+  fadeWallet: Fade;
+  orbits: Group[];
+  beads: Sprite[];
+  fadeOrbits: Fade;
+  avatars: Sprite[];
+  fadeAvatars: Fade[];
   dispose(): void;
 };
+
+/** Remembers the opacity of every material under `root` (sprites in `skip` excepted) so the whole can be faded. */
+function fader(root: Object3D, skip: Object3D[] = []): Fade {
+  const materials: Array<[Material, number]> = [];
+  root.traverse((object) => {
+    if (skip.includes(object)) return;
+    const holder = object as Object3D & { material?: Material | Material[] };
+    if (!holder.material) return;
+    for (const material of [holder.material].flat()) {
+      if (materials.some(([known]) => known === material)) continue;
+      material.transparent = true;
+      materials.push([material, material.opacity]);
+    }
+  });
+  return (alpha) => {
+    const a = Math.min(1, Math.max(0, alpha));
+    root.visible = a > 0.002;
+    for (const [material, base] of materials) material.opacity = base * a;
+  };
+}
 
 function createStream(count: number, dot: Texture): StreamParticles {
   const positions = new Float32Array(count * 3);
@@ -137,13 +190,15 @@ function createStream(count: number, dot: Texture): StreamParticles {
     drift[i * 2 + 1] = (random() - 0.5) * 0.3;
     glow[i] = 0.55 + random() * 0.45;
   }
-  const from = CONTACT.clone().add(new Vector3(0, 0.02, 0.06));
-  const via = new Vector3(0, 1.05, 0.95);
-  const to = SCREEN_CENTRE.clone().add(new Vector3(0, 0.25, 0));
+  const paths: Record<StreamPath, readonly [Vector3, Vector3, Vector3]> = {
+    tap: [CONTACT.clone().add(new Vector3(0, 0.02, 0.06)), new Vector3(0, 1.05, 0.95), SCREEN_CENTRE.clone().add(new Vector3(0, 0.25, 0))],
+    lead: LEAD_PATH,
+  };
   const mint = new Color(MINT);
   const white = new Color('#ffffff');
   const tint = new Color();
-  const update = (progress: number) => {
+  const update = (progress: number, path: StreamPath = 'tap') => {
+    const [from, via, to] = paths[path];
     for (let i = 0; i < count; i += 1) {
       const u = progress < 0 ? -1 : Math.min(1.2, progress * 1.45 - delay[i]);
       const live = u > 0 && u < 1;
@@ -304,6 +359,111 @@ export function createObjects(renderer: WebGLRenderer, scene: Scene, options: { 
 
   const stream = createStream(options.coarse ? 36 : 60, dot);
   rig.add(stream.points);
+
+  // The extras of the story steps. Each starts hidden; the engine fades it in at its step.
+  const extraTextures: Texture[] = [];
+  const track = <T extends Texture>(texture: T): T => {
+    extraTextures.push(texture);
+    return texture;
+  };
+
+  // catalog: three product tiles beside the phone
+  const tileGeometry = roundedPlane(0.7, 0.7 * (520 / 420), 0.07);
+  const tiles: Group[] = [];
+  for (let i = 0; i < 3; i += 1) {
+    const tile = new Group();
+    tile.add(
+      new Mesh(tileGeometry, new MeshBasicMaterial({ map: track(tileTexture(i, anisotropy)), transparent: true, toneMapped: false })),
+    );
+    const shine = new Sprite(
+      new SpriteMaterial({ map: dot, color: EMERALD, transparent: true, opacity: 0.25, blending: AdditiveBlending, depthWrite: false }),
+    );
+    shine.scale.set(1.45, 1.65, 1);
+    shine.position.z = -0.05;
+    tile.add(shine);
+    tiles.push(tile);
+    rig.add(tile);
+  }
+
+  // leads: a visitor's card that flies into the screen
+  const lead = new Group();
+  lead.add(
+    new Mesh(
+      roundedPlane(0.9, 0.9 * (200 / 560), 0.07),
+      new MeshBasicMaterial({ map: track(leadTexture(anisotropy)), transparent: true, toneMapped: false }),
+    ),
+  );
+  rig.add(lead);
+
+  // pay: an emerald Velox Pay wallet card
+  const wallet = new Group();
+  const walletBack = new MeshStandardMaterial({ color: '#04362a', metalness: 0.3, roughness: 0.45 });
+  const walletEdge = new MeshStandardMaterial({ color: '#065f46', emissive: MINT, emissiveIntensity: 1.2, metalness: 0.2, roughness: 0.4 });
+  wallet.add(new Mesh(slab(CARD.width, CARD.height, CARD.depth, CARD.corner, 0.006, 10), [walletBack, walletEdge]));
+  const walletFace = new Mesh(
+    roundedPlane(CARD.width - 0.014, CARD.height - 0.014, CARD.corner - 0.007),
+    new MeshStandardMaterial({ map: track(walletFaceTexture(anisotropy)), metalness: 0.25, roughness: 0.45 }),
+  );
+  walletFace.position.z = CARD.depth / 2 + 0.0008;
+  wallet.add(walletFace);
+  const walletHalo = new Sprite(
+    new SpriteMaterial({ map: dot, color: EMERALD, transparent: true, opacity: 0.35, blending: AdditiveBlending, depthWrite: false }),
+  );
+  walletHalo.scale.set(3, 2.2, 1);
+  walletHalo.position.z = -0.1;
+  wallet.add(walletHalo);
+  rig.add(wallet);
+
+  // workspace: two thin emerald rings around the phone, each with a bead of light
+  const orbitHolder = new Group();
+  const orbits: Group[] = [];
+  const beads: Sprite[] = [];
+  const orbitShapes: Array<[number, number, number]> = [
+    [1.06, 0.32, 0.12],
+    [1.24, -0.42, -0.5],
+  ];
+  for (const [radius, tilt, roll] of orbitShapes) {
+    const pivot = new Group();
+    const loop = new Mesh(
+      new TorusGeometry(radius, 0.007, 6, 192),
+      new MeshBasicMaterial({ color: '#34d399', transparent: true, opacity: 0.85, blending: AdditiveBlending, depthWrite: false, toneMapped: false }),
+    );
+    loop.rotation.set(Math.PI / 2 + tilt, 0, roll);
+    const bead = new Sprite(
+      new SpriteMaterial({ map: dot, color: MINT, transparent: true, opacity: 1, blending: AdditiveBlending, depthWrite: false }),
+    );
+    bead.scale.set(0.16, 0.16, 1);
+    bead.position.set(radius, 0, 0);
+    bead.userData.radius = radius;
+    loop.add(bead);
+    pivot.add(loop);
+    orbitHolder.add(pivot);
+    orbits.push(pivot);
+    beads.push(bead);
+  }
+  rig.add(orbitHolder);
+
+  // search: four founders' initials orbiting the phone
+  const founders: Array<[string, boolean]> = [
+    ['KR', true],
+    ['VR', false],
+    ['AI', false],
+    ['PN', false],
+  ];
+  const avatars = founders.map(([initials, highlight]) => {
+    const sprite = new Sprite(new SpriteMaterial({ map: track(badgeTexture(initials, highlight)), transparent: true, depthWrite: false }));
+    sprite.scale.set(0.44, 0.44, 1);
+    rig.add(sprite);
+    return sprite;
+  });
+
+  const fadeCard = fader(card, [cardHalo]);
+  const fadeTiles = tiles.map((tile) => fader(tile));
+  const fadeLead = fader(lead);
+  const fadeWallet = fader(wallet, [walletHalo]);
+  const fadeOrbits = fader(orbitHolder);
+  const fadeAvatars = avatars.map((avatar) => fader(avatar));
+  for (const fade of [...fadeTiles, fadeLead, fadeWallet, fadeOrbits, ...fadeAvatars]) fade(0);
   scene.add(rig);
 
   const dust = createDust(options.coarse ? 60 : 120, dot);
@@ -327,7 +487,7 @@ export function createObjects(renderer: WebGLRenderer, scene: Scene, options: { 
     }
     const created = screenTexture(id, anisotropy);
     screens.set(id, created);
-    while (screens.size > 4) {
+    while (screens.size > 5) {
       const [oldest, texture] = screens.entries().next().value as [ScreenId, Texture];
       screens.delete(oldest);
       texture.dispose();
@@ -345,11 +505,37 @@ export function createObjects(renderer: WebGLRenderer, scene: Scene, options: { 
     });
     for (const geometry of geometries) geometry.dispose();
     for (const material of materials) material.dispose();
-    for (const texture of [dot, ring, glareMap, backMark, cardFace, environment, ...screens.values()]) texture.dispose();
+    for (const texture of [dot, ring, glareMap, backMark, cardFace, environment, ...extraTextures, ...screens.values()]) texture.dispose();
     screens.clear();
     scene.clear();
     scene.environment = null;
   };
 
-  return { rig, phone, card, cardHalo, rings, stream, dust, glare, backGlow, screen, screenTexture: screenTextureFor, dispose };
+  return {
+    rig,
+    phone,
+    card,
+    cardHalo,
+    rings,
+    stream,
+    dust,
+    glare,
+    backGlow,
+    screen,
+    screenTexture: screenTextureFor,
+    fadeCard,
+    tiles,
+    fadeTiles,
+    lead,
+    fadeLead,
+    wallet,
+    walletHalo,
+    fadeWallet,
+    orbits,
+    beads,
+    fadeOrbits,
+    avatars,
+    fadeAvatars,
+    dispose,
+  };
 }

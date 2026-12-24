@@ -200,6 +200,23 @@ await step('home: going to the shop and back 17 times starts the 3D each time, w
   await trip.context().close();
 });
 
+await step('home: scrolling walks the 3D phone through the six screens', async () => {
+  await page.goto(APP);
+  await page.locator('[data-home-stage][data-first-frame="1"]').waitFor({ timeout: 30000 });
+  for (const id of ['contact', 'catalog', 'leads', 'pay', 'workspace', 'search']) {
+    await page.locator(`[data-story-anchor="${id}"]`).evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    await page.locator(`[data-home-stage][data-step="${id}"]`).waitFor();
+    await page.waitForTimeout(900);
+    await shot(page, `home-step-${id}`, false);
+  }
+  // A crash in the story must not pass as a still phone: the only allowed way out of 3D is being too slow.
+  const stage = page.locator('[data-home-stage]');
+  const state = await stage.getAttribute('data-state');
+  const fallback = await stage.getAttribute('data-fallback');
+  console.log(`       stage after the story: ${state}${fallback ? ` (${fallback})` : ''}`);
+  assert.ok(state === '3d' || (state === 'still' && fallback === 'slow'), `stage is ${state} (${fallback})`);
+});
+
 await browser.close();
 console.log(`\n${passed} passed, ${failed} failed`);
 if (problems.length) console.log(problems.map((p) => ` - ${p}`).join('\n'));
