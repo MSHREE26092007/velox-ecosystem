@@ -9,6 +9,7 @@ import { countTenantsByState, searchTenants } from '@/lib/platform/control-plane
 import { getControlPlaneEnv, getTenantDatabaseMode, missingPlatformSettings } from '@/lib/platform/env';
 import { missingPlatformSettingsNow } from '@/lib/platform/platform-settings';
 import { requirePlatformAdmin } from '@/lib/platform/session';
+import { countOpenOrders } from '@/lib/platform/shop';
 import { recentSupportAccess } from '@/lib/platform/support';
 import { countNewSupportMessages } from '@/lib/platform/support-inbox';
 import type { ProvisioningState, TenantRecord } from '@/types/platform';
@@ -59,12 +60,16 @@ export default async function OwnerConsolePage({ searchParams }: { searchParams:
   const { q = '' } = await searchParams;
   const query = q.trim().slice(0, 120);
 
-  const [tenants, counts, accessLog, newMessages] = await Promise.all([
+  const [tenants, counts, accessLog, newMessages, openOrders] = await Promise.all([
     searchTenants(query, 100),
     countTenantsByState(),
     recentSupportAccess(10),
     countNewSupportMessages().catch((error) => {
       console.error('[velox] counting support messages failed:', error);
+      return 0;
+    }),
+    countOpenOrders().catch((error) => {
+      console.error('[velox] counting orders failed:', error);
       return 0;
     }),
   ]);
@@ -95,6 +100,9 @@ export default async function OwnerConsolePage({ searchParams }: { searchParams:
             >
               <ShoppingBag className="h-4 w-4 text-emerald-400" />
               Card shop &amp; orders
+              {openOrders ? (
+                <span className="rounded-full bg-amber-400 px-1.5 py-0.5 text-[10px] font-bold text-zinc-950">{openOrders} to do</span>
+              ) : null}
             </Link>
             <Link
               href="/owner/support"

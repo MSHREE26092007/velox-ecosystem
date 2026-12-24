@@ -26,6 +26,8 @@ import { loadCardStats } from '@/lib/platform/card-stats';
 import { getDirectoryListing } from '@/lib/platform/control-plane';
 import { getControlPlaneEnv, missingPlatformSettings } from '@/lib/platform/env';
 import { getIsPlatformAdmin, requireActiveTenant } from '@/lib/platform/session';
+import { countOpenOrders } from '@/lib/platform/shop';
+import { countNewSupportMessages } from '@/lib/platform/support-inbox';
 import { getTenantDb } from '@/lib/platform/tenant-db';
 import { loadLeads, loadProducts, loadProfile, loadSavedContacts, loadWalletLedger } from '@/lib/platform/workspace';
 import { buildQrCardUrl, buildVeloxCardUrl, normalizeCardCode } from '@/lib/validators/velox';
@@ -53,6 +55,19 @@ async function claimablePendingCard(): Promise<string | null> {
   return card && !card.tenant_id && !card.disabled_at ? code : null;
 }
 
+/** The owner's orders to handle and new messages, so neither waits until the owner opens the console. */
+async function countOwnerTasks(): Promise<number> {
+  const counts = await Promise.all(
+    [countOpenOrders(), countNewSupportMessages()].map((count) =>
+      count.catch((error) => {
+        console.error('[velox] counting the owner tasks failed:', error);
+        return 0;
+      })
+    )
+  );
+  return counts[0] + counts[1];
+}
+
 export default async function VendorDashboardPage({
   searchParams,
 }: {
@@ -65,7 +80,11 @@ export default async function VendorDashboardPage({
 
   const db = getTenantDb(tenant);
   const ownerId = tenant.owner_user_id;
-  const [profile, isAdmin] = await Promise.all([loadProfile(db, ownerId), getIsPlatformAdmin()]);
+  const [profile, isAdmin, ownerTasks] = await Promise.all([
+    loadProfile(db, ownerId),
+    getIsPlatformAdmin(),
+    getIsPlatformAdmin().then((admin) => (admin ? countOwnerTasks() : 0)),
+  ]);
 
   if (!profile) {
     return (
@@ -191,6 +210,9 @@ export default async function VendorDashboardPage({
                 className="inline-flex items-center gap-2 rounded-xl border border-sky-500/40 bg-sky-500/10 px-3.5 py-2 text-xs font-semibold text-sky-200 hover:bg-sky-500/20"
               >
                 Owner console
+                {ownerTasks ? (
+                  <span className="rounded-full bg-amber-400 px-1.5 py-0.5 text-[10px] font-bold text-zinc-950">{ownerTasks} to do</span>
+                ) : null}
               </Link>
             ) : null}
             <Link

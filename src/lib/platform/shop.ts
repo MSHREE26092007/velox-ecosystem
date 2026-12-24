@@ -1,5 +1,6 @@
 import { getControlPlaneAdmin } from '@/lib/platform/control-plane';
 import { ActionError } from '@/lib/platform/session';
+import { summarizeSales, type SaleOrder, type SalesSummary } from '@/lib/shop/sales';
 import type { OrderStatus } from '@/lib/validators/shop';
 
 // Card shop data in the central project. All reads and writes go through the
@@ -279,6 +280,34 @@ export async function listOrdersForOwner(status?: OrderStatus): Promise<ShopOrde
   return ((data ?? []) as Record<string, unknown>[]).map(toOrder);
 }
 
+// Supabase returns at most 1,000 rows at a time.
+const SALES_PAGE = 1000;
+
+/** Totals over every order, not only the ones listed on the page. */
+export async function getSalesSummary(): Promise<SalesSummary> {
+  const orders: SaleOrder[] = [];
+  for (let from = 0; ; from += SALES_PAGE) {
+    const { data, error } = await getControlPlaneAdmin()
+      .from('shop_orders')
+      .select('status, total, items, paid_at')
+      .neq('status', 'cancelled')
+      .order('created_at')
+      .order('id')
+      .range(from, from + SALES_PAGE - 1);
+    if (error) throw new Error(`Could not load the sales: ${error.message}`);
+    const rows = (data ?? []) as SaleOrder[];
+    orders.push(
+      ...rows.map((row) => ({
+        ...row,
+        total: money(row.total),
+        items: (row.items ?? []).map((item) => ({ ...item, line_total: money(item.line_total) })),
+      }))
+    );
+    if (rows.length < SALES_PAGE) return summarizeSales(orders);
+  }
+}
+
+/** Orders waiting for the owner: a payment to check, or cards to ship. */
 export async function countOpenOrders(): Promise<number> {
   const { count, error } = await getControlPlaneAdmin()
     .from('shop_orders')
