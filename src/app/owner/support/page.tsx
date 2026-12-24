@@ -2,11 +2,12 @@ import Link from 'next/link';
 import { ExternalLink, Mail, MessageCircle, Phone } from 'lucide-react';
 import { MessageStatusButton, SiteContactForm } from '@/components/owner/SupportInbox';
 import { PlatformSetupNotice } from '@/components/ui/AuthShell';
-import { formatDateTime } from '@/lib/format';
+import { formatDateTime, formatDay } from '@/lib/format';
 import { getControlPlaneEnv, missingPlatformSettings } from '@/lib/platform/env';
 import { requirePlatformAdmin } from '@/lib/platform/session';
 import { getSiteContact, listSupportMessages, missingSellerDetails } from '@/lib/platform/support-inbox';
-import { SUPPORT_MESSAGE_STATUSES, SUPPORT_TOPIC_LABEL, type SupportMessageStatus } from '@/lib/validators/support';
+import { BULK_CARD_TYPE_LABEL, SUPPORT_MESSAGE_STATUSES, SUPPORT_TOPIC_LABEL, type SupportMessageStatus } from '@/lib/validators/support';
+import type { SupportMessage } from '@/lib/platform/support-inbox';
 import { normalizePhoneForWhatsApp } from '@/lib/validators/velox';
 import { BackButton } from '@/components/site/BackButton';
 
@@ -18,6 +19,19 @@ const FILTERS: Array<{ label: string; show: string }> = [
   { label: 'Done', show: 'done' },
   { label: 'All', show: 'all' },
 ];
+
+/** "Nimbus Robotics · 25 cards · Ready-made Velox card · Deliver to Chennai 600042 · Needed by 31 Jan 2027" */
+function quoteDetails(message: SupportMessage): string {
+  return [
+    message.company,
+    `${message.card_count} cards`,
+    message.card_type ? BULK_CARD_TYPE_LABEL[message.card_type] : null,
+    `Deliver to ${message.delivery_city} ${message.delivery_pin}`,
+    message.needed_by ? `Needed by ${formatDay(message.needed_by)}` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
 
 const chipClass =
   'inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-[11px] font-semibold text-zinc-200 hover:bg-zinc-800';
@@ -92,10 +106,20 @@ export default async function OwnerSupportPage({ searchParams }: { searchParams:
                         {message.user_id ? ' · Sent from a signed-in account' : ''}
                         {message.status === 'done' && message.done_at ? ` · Done ${formatDateTime(message.done_at)} IST` : ''}
                       </p>
-                      <p className="mt-2 whitespace-pre-wrap break-words text-sm text-zinc-200">{message.message}</p>
+                      {message.topic === 'bulk' ? (
+                        <p className="mt-2 break-words text-sm font-semibold text-emerald-200">{quoteDetails(message)}</p>
+                      ) : null}
+                      {message.message ? (
+                        <p className="mt-2 whitespace-pre-wrap break-words text-sm text-zinc-200">{message.message}</p>
+                      ) : null}
                       <div className="mt-3 flex flex-wrap gap-2">
                         {message.email ? (
-                          <a href={`mailto:${message.email}?subject=${encodeURIComponent('Your message to Velox Connect')}`} className={chipClass}>
+                          <a
+                            href={`mailto:${message.email}?subject=${encodeURIComponent(
+                              message.topic === 'bulk' ? 'Your Velox Connect quote' : 'Your message to Velox Connect'
+                            )}`}
+                            className={chipClass}
+                          >
                             <Mail className="h-3.5 w-3.5 text-emerald-400" />
                             {message.email}
                           </a>

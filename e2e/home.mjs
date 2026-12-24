@@ -315,7 +315,7 @@ await step('back buttons: public pages have a clear back button at the top, to t
     assert.ok(box.height >= 40 && box.y < 160, `${where}: the back button is ${Math.round(box.height)}px tall at y=${Math.round(box.y)}`);
   };
   // Opened directly in a new tab (from a link elsewhere, a bookmark or the installed app), each page goes to its parent.
-  for (const [path, parent] of [['/contact', '/'], ['/terms', '/'], ['/privacy', '/'], ['/refunds', '/'], ['/shipping', '/'], ['/directory', '/'], ['/shop', '/'], ['/login', '/'], ['/signup', '/'], ['/forgot-password', '/login']]) {
+  for (const [path, parent] of [['/contact', '/'], ['/terms', '/'], ['/privacy', '/'], ['/refunds', '/'], ['/shipping', '/'], ['/bulk-orders', '/'], ['/directory', '/'], ['/shop', '/'], ['/login', '/'], ['/signup', '/'], ['/forgot-password', '/login']]) {
     const tab = await nav.context().newPage();
     await tab.goto(`${APP}${path}`);
     const tabBack = tab.locator('[data-back-button]').first();
