@@ -70,6 +70,16 @@ export async function signInAction(input: { email: string; password: string; nex
   return result;
 }
 
+/** Native POST support for the sign-in form, including the owner payment settings return path. */
+export async function signInFormAction(_previous: string | null, form: FormData): Promise<string | null> {
+  const result = await signInAction({
+    email: String(form.get('email') ?? ''),
+    password: String(form.get('password') ?? ''),
+    next: String(form.get('next') ?? ''),
+  });
+  return result.ok ? null : result.error;
+}
+
 export async function signUpAction(input: {
   email: string;
   password: string;

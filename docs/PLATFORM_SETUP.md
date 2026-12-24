@@ -222,9 +222,9 @@ through Velox.
 
 1. **Owner console → Card shop & orders → Products:** add each product with its price in rupees, a description
    and a photo.
-2. **Payments & delivery:** enter your UPI ID, the payee name buyers see in their UPI app, the delivery fee per
-   order and a short delivery note. Tick **Shop is open for orders** and save. The shop opens only with a UPI ID
-   and a payee name.
+2. Under **Payments & delivery**, set the fee per order (₹0 for free delivery), tick **Shop is open** and save.
+   With both UPI fields blank, customers can browse, select quantities and send enquiries to the support inbox.
+   Save your merchant UPI ID and the payee name buyers see in their UPI app to enable checkout while the shop is open.
 3. A buyer chooses cards, signs in, enters a delivery address in India and places the order (numbers start at
    `VC-1001`). They pay the total to your UPI ID by scanning the QR code or with the button on their phone, then
    enter the 12-digit UPI reference number (UTR). Each reference number can be used for one order only.

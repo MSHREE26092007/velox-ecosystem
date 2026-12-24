@@ -15,7 +15,6 @@ import {
   shopProductSchema,
   shopSettingsSchema,
   type ShopProductInput,
-  type ShopSettingsInput,
 } from '@/lib/validators/shop';
 import { ALLOWED_IMAGE_MIME_TYPES, MEDIA_MAX_BYTES, safeFileName } from '@/lib/validators/velox';
 import type { ActionResult, SignedUploadTarget } from '@/types/platform';
@@ -23,14 +22,24 @@ import type { ActionResult, SignedUploadTarget } from '@/types/platform';
 const SHOP_BUCKET = 'public-media';
 const SHOP_IMAGE_PATH = /^shop\/[0-9a-f-]{36}-[A-Za-z0-9._-]{1,80}$/;
 
-export async function ownerSaveShopSettingsAction(input: ShopSettingsInput): Promise<ActionResult<ShopSettings>> {
+export async function ownerSaveShopSettingsAction(
+  _previous: ActionResult<ShopSettings> | null,
+  form: FormData
+): Promise<ActionResult<ShopSettings>> {
   return runAction('ownerSaveShopSettings', async () => {
     await actionPlatformAdmin();
-    const values = shopSettingsSchema.parse(input);
-    if (values.is_open && (!values.upi_id || !values.payee_name)) {
-      throw new ActionError('Add the UPI ID and the payee name before opening the shop.');
+    const version = z.string().datetime({ offset: true }).parse(form.get('version'));
+    const values = shopSettingsSchema.parse({
+      is_open: form.get('is_open') === 'on',
+      upi_id: form.get('upi_id'),
+      payee_name: form.get('payee_name'),
+      delivery_fee: form.get('delivery_fee'),
+      delivery_note: form.get('delivery_note'),
+    });
+    if (Boolean(values.upi_id) !== Boolean(values.payee_name)) {
+      throw new ActionError('Enter both the UPI ID and payee name, or leave both blank for enquiries only.');
     }
-    const saved = await saveShopSettings(values);
+    const saved = await saveShopSettings(values, version);
     revalidatePath('/owner/shop');
     revalidatePath('/shop');
     return saved;

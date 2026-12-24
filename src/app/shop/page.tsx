@@ -1,3 +1,6 @@
+import Link from 'next/link';
+import { ContactForm } from '@/components/policy/ContactForm';
+import { getIsPlatformAdmin } from '@/lib/platform/session';
 import { ShopCatalog } from '@/components/shop/ShopCatalog';
 import { ShopShell } from '@/components/shop/ShopShell';
 import { PlatformSetupNotice } from '@/components/ui/AuthShell';
@@ -12,27 +15,43 @@ export const metadata = {
 
 export default async function ShopPage() {
   if (!getControlPlaneEnv()) return <PlatformSetupNotice missing={missingPlatformSettings()} />;
-  const [settings, products] = await Promise.all([getShopSettings(), listShopProducts({ activeOnly: true })]);
-  const open = shopAcceptsOrders(settings) && products.length > 0;
+  const [settings, products, isAdmin] = await Promise.all([
+    getShopSettings(),
+    listShopProducts({ activeOnly: true }),
+    getIsPlatformAdmin(),
+  ]);
+  const open = settings.is_open && products.length > 0;
+  const checkout = shopAcceptsOrders(settings);
 
   return (
     <ShopShell
       title="NFC business cards"
-      subtitle="Each card comes ready to use: tap it on your phone, link it to your Velox card page, and share your details with one tap. Pay by UPI."
+      subtitle={open
+        ? 'Share your profile, contact details and catalog with one tap.'
+        : 'Ask us about available cards, prices and delivery.'}
     >
+      {isAdmin ? (
+        <Link href="/owner/shop" className="inline-flex rounded-xl border border-emerald-500/40 px-4 py-2 text-sm font-semibold text-emerald-300 hover:bg-emerald-500/10">
+          Manage products, payments and orders
+        </Link>
+      ) : null}
       {open ? (
         <>
           <ShopCatalog
             products={products.map(({ id, name, description, price, image_url }) => ({ id, name, description, price, image_url }))}
             deliveryFee={settings.delivery_fee}
+            checkout={checkout}
           />
           {settings.delivery_note ? <p className="text-xs text-zinc-400">{settings.delivery_note}</p> : null}
         </>
       ) : (
-        <div className="rounded-3xl border border-zinc-800 bg-zinc-900/70 p-6 text-center">
-          <p className="text-base font-bold text-white">The shop is closed right now</p>
-          <p className="mt-1 text-sm text-zinc-400">Please check back soon.</p>
-        </div>
+        <section className="rounded-3xl border border-zinc-800 bg-zinc-900/70 p-5 sm:p-6">
+          <h2 className="text-lg font-bold text-white">Request a card quote</h2>
+          <p className="mb-5 mt-1 text-sm text-zinc-400">
+            Online checkout is closed. Send an enquiry to Velox for pricing. No order or payment is required.
+          </p>
+          <ContactForm shopEnquiry />
+        </section>
       )}
     </ShopShell>
   );

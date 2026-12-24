@@ -105,10 +105,30 @@ export function shopAcceptsOrders(settings: ShopSettings): boolean {
   return settings.is_open && Boolean(settings.upi_id && settings.payee_name);
 }
 
-export async function saveShopSettings(values: Omit<ShopSettings, 'updated_at'>): Promise<ShopSettings> {
-  const { error } = await getControlPlaneAdmin().from('shop_settings').upsert({ id: true, ...values }, { onConflict: 'id' });
-  if (error) throw new Error(`Could not save the shop settings: ${error.message}`);
-  return getShopSettings();
+/** An older tab must never silently replace the payment destination saved by the owner. */
+export async function saveShopSettings(
+  values: Omit<ShopSettings, 'updated_at'>,
+  version: string
+): Promise<ShopSettings> {
+  const table = getControlPlaneAdmin().from('shop_settings');
+  const write = version === new Date(0).toISOString()
+    ? table.insert({ id: true, ...values })
+    : table.update(values).eq('id', true).eq('updated_at', version);
+  const { data, error } = await write.select('updated_at').maybeSingle();
+  if (error && error.code !== '23505') {
+    console.error('[velox] shop settings write failed', error.code);
+    throw new ActionError('Could not save shop settings. Check your connection and try again.');
+  }
+  if (!data) {
+    throw new ActionError('Shop settings changed in another tab. Reload this page before saving again.');
+  }
+
+  const saved = await getShopSettings();
+  if (saved.updated_at !== data.updated_at || saved.upi_id !== values.upi_id || saved.payee_name !== values.payee_name ||
+      saved.is_open !== values.is_open || saved.delivery_fee !== values.delivery_fee || saved.delivery_note !== values.delivery_note) {
+    throw new ActionError('We could not confirm the saved settings. Reload and check the payment details.');
+  }
+  return saved;
 }
 
 export async function listShopProducts(options: { activeOnly: boolean }): Promise<ShopProduct[]> {
