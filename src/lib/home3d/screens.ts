@@ -9,7 +9,7 @@ export const SCREEN_HEIGHT = 1300;
 
 const W = SCREEN_WIDTH;
 const H = SCREEN_HEIGHT;
-const FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
+export const FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
 const C = {
   bg: '#09090b',
   panel: '#18181b',

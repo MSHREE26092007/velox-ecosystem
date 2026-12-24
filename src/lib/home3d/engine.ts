@@ -16,7 +16,7 @@ import {
 } from 'three';
 import { CARD, CONTACT, LEAD_PATH, createObjects, type SceneObjects } from './objects';
 import { poseAt, type Pose } from './poses';
-import { initialQuality, nextQuality } from './quality';
+import { initialQuality, nextQuality, rested } from './quality';
 import type { ScreenId } from './screens';
 import { stepAt, type StoryStep } from './story';
 import { tapFrame, type TapFrame } from './timeline';
@@ -28,6 +28,8 @@ export type EngineOptions = {
   finePointer: boolean;
   onFirstFrame(): void;
   onFallback(reason: FallbackReason): void;
+  /** Asked before giving up as too slow. True when something else on the page was turned off, so it is worth going on. */
+  shedLoad?(): boolean;
 };
 
 export type HomeEngine = {
@@ -393,6 +395,7 @@ export function createHomeEngine(canvas: HTMLCanvasElement, options: EngineOptio
     const dt = clamp(frameMs / 1000, 0, 0.05);
     try {
       quality = nextQuality(quality, frameMs);
+      if (quality.fallback && options.shedLoad?.()) quality = rested(quality);
       if (quality.fallback) {
         stop();
         failed = true;
