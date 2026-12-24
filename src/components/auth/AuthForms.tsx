@@ -1,11 +1,11 @@
 'use client';
 
 import Link from 'next/link';
-import { useState, useTransition, type FormEvent } from 'react';
+import { useActionState, useState, useTransition, type FormEvent } from 'react';
 import { MailCheck } from 'lucide-react';
 import {
   requestPasswordResetAction,
-  signInAction,
+  signInFormAction,
   signInWithGoogleAction,
   signUpAction,
   updatePasswordAction,
@@ -66,33 +66,19 @@ export function GoogleSignInButton({ next }: { next: string }) {
 }
 
 export function LoginForm({ next, notice }: { next?: string; notice?: FormNotice }) {
-  const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
-
+  const [failed, signIn, pending] = useActionState(signInFormAction, null);
+  const [email, setEmail] = useState(failed?.email ?? '');
   return (
-    <form
-      className="space-y-4"
-      onSubmit={(event) => {
-        const form = readForm(event);
-        setError(null);
-        startTransition(async () => {
-          const result = await signInAction({
-            email: String(form.get('email') ?? ''),
-            password: String(form.get('password') ?? ''),
-            next,
-          });
-          if (result && !result.ok) setError(result.error);
-        });
-      }}
-    >
+    <form className="space-y-4" action={signIn}>
+      <input type="hidden" name="next" value={next ?? '/dashboard'} />
       {notice ? <Notice tone={notice.tone}>{notice.text}</Notice> : null}
       <Field label="Email">
-        <TextInput name="email" type="email" autoComplete="email" required placeholder="you@company.com" />
+        <TextInput name="email" type="email" autoComplete="email" required placeholder="you@company.com" value={email} onChange={(event) => setEmail(event.target.value)} />
       </Field>
       <Field label="Password">
         <TextInput name="password" type="password" autoComplete="current-password" required placeholder="Your password" />
       </Field>
-      {error ? <Notice tone="error">{error}</Notice> : null}
+      {failed ? <Notice tone="error">{failed.error}</Notice> : null}
       <PrimaryButton type="submit" pending={pending} className="w-full">
         Sign in
       </PrimaryButton>

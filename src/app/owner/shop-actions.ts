@@ -7,7 +7,15 @@ import { runAction } from '@/lib/platform/action-result';
 import { getControlPlaneAdmin } from '@/lib/platform/control-plane';
 import { getControlPlaneEnv } from '@/lib/platform/env';
 import { ActionError, actionPlatformAdmin } from '@/lib/platform/session';
-import { getOrderById, saveShopProduct, saveShopSettings, updateOrderByOwner, type ShopProduct, type ShopSettings } from '@/lib/platform/shop';
+import {
+  getOrderById,
+  saveShopProduct,
+  saveShopSettings,
+  updateOrderByOwner,
+  type ShopProduct,
+  type ShopSettingsFields,
+  type ShopSettingsResult,
+} from '@/lib/platform/shop';
 import {
   ORDER_STATUSES,
   ownerOrderUpdateSchema,
@@ -15,7 +23,6 @@ import {
   shopProductSchema,
   shopSettingsSchema,
   type ShopProductInput,
-  type ShopSettingsInput,
 } from '@/lib/validators/shop';
 import { ALLOWED_IMAGE_MIME_TYPES, MEDIA_MAX_BYTES, safeFileName } from '@/lib/validators/velox';
 import type { ActionResult, SignedUploadTarget } from '@/types/platform';
@@ -23,18 +30,30 @@ import type { ActionResult, SignedUploadTarget } from '@/types/platform';
 const SHOP_BUCKET = 'public-media';
 const SHOP_IMAGE_PATH = /^shop\/[0-9a-f-]{36}-[A-Za-z0-9._-]{1,80}$/;
 
-export async function ownerSaveShopSettingsAction(input: ShopSettingsInput): Promise<ActionResult<ShopSettings>> {
-  return runAction('ownerSaveShopSettings', async () => {
+export async function ownerSaveShopSettingsAction(_previous: ShopSettingsResult | null, form: FormData): Promise<ShopSettingsResult> {
+  const text = (name: string) => String(form.get(name) ?? '');
+  const submitted: ShopSettingsFields = {
+    version: text('version'),
+    is_open: form.get('is_open') === 'on',
+    upi_id: text('upi_id'),
+    payee_name: text('payee_name'),
+    delivery_fee: text('delivery_fee'),
+    delivery_note: text('delivery_note'),
+  };
+  const result = await runAction('ownerSaveShopSettings', async () => {
     await actionPlatformAdmin();
+    const { version, ...input } = submitted;
     const values = shopSettingsSchema.parse(input);
-    if (values.is_open && (!values.upi_id || !values.payee_name)) {
-      throw new ActionError('Add the UPI ID and the payee name before opening the shop.');
+    if (Boolean(values.upi_id) !== Boolean(values.payee_name)) {
+      throw new ActionError('Enter both the UPI ID and payee name, or leave both blank for enquiries only.');
     }
-    const saved = await saveShopSettings(values);
+    const saved = await saveShopSettings(values, z.string().datetime({ offset: true, message: 'Reload this page before saving.' }).parse(version));
     revalidatePath('/owner/shop');
     revalidatePath('/shop');
     return saved;
   });
+  // Without JavaScript the page is drawn again after a mistake, so what the owner typed goes back with it.
+  return result.ok ? result : { ...result, submitted };
 }
 
 /** A one-time upload slot for a product photo in the public media bucket. */
