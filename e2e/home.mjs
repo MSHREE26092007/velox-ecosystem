@@ -15,10 +15,13 @@ const SHOTS = new URL('./.run/shots/', import.meta.url).pathname;
 fs.mkdirSync(SHOTS, { recursive: true });
 
 // ---------------------------------------------------------------- helpers
+// ONLY='buyer|clear of' runs just the steps whose names match, while working on them.
+const only = process.env.ONLY ? new RegExp(process.env.ONLY) : null;
 let passed = 0;
 let failed = 0;
 const problems = [];
 async function step(name, fn) {
+  if (only && !only.test(name)) return;
   const started = Date.now();
   try {
     await fn();
@@ -93,17 +96,20 @@ async function litPixels(page, selector, box, { canvasPixels = false } = {}) {
 console.log('Velox Connect home page and NFC cursor');
 const page = await newPage('desktop');
 
-await step('home: one Get your Velox card link, the badge, the nav and no setup warning', async () => {
+await step('home: a new visitor is offered the card first, then how it works; the badge, the nav and no setup warning', async () => {
   await page.goto(APP);
-  const cta = page.getByRole('link', { name: 'Get your Velox card' });
-  assert.equal(await cta.count(), 1);
-  assert.equal(await cta.getAttribute('href'), '/signup');
+  // The card shop is closed in this suite, so the card starts with a free account.
+  const hero = page.locator('[data-story-anchor="hero"]');
+  assert.deepEqual(await hero.getByRole('link').evaluateAll((els) => els.map((el) => [el.textContent.trim(), el.getAttribute('href')])), [
+    ['Get your Velox card', '/signup'],
+    ['See how it works', '#how-it-works'],
+  ]);
   await page.getByText('SHREE GROUPS • VELOX ECOSYSTEM').waitFor();
   assert.equal(await page.getByRole('link', { name: 'Shop', exact: true }).first().getAttribute('href'), '/shop');
   assert.equal(await page.getByText('Platform setup needed').count(), 0);
 });
 
-await step('home: six story steps in order, a closing band, the member links and the unchanged Velox Gravity box', async () => {
+await step('home: six story steps in order, a closing band, and nothing written for developers or members only', async () => {
   const anchors = await page.locator('[data-story-anchor]').evaluateAll((els) => els.map((el) => el.dataset.storyAnchor));
   assert.deepEqual(anchors, ['hero', 'contact', 'catalog', 'leads', 'pay', 'workspace', 'search']);
   assert.deepEqual(await page.locator('article[data-story-anchor] h2').allTextContents(), [
@@ -114,10 +120,44 @@ await step('home: six story steps in order, a closing band, the member links and
     'Your own private workspace',
     'Search everything',
   ]);
-  assert.equal(await page.getByRole('link', { name: 'Visit the card shop' }).getAttribute('href'), '/shop');
-  assert.equal(await page.getByRole('link', { name: 'Velox Pay POS' }).getAttribute('href'), '/pos');
-  await page.getByText('Velox Gravity CLI & Session Proxy').waitFor();
-  assert.equal(await page.locator('pre', { hasText: 'npm run proxy   # terminal 1 (port 8080)' }).count(), 1);
+  const closing = page.getByRole('region', { name: 'Ready for your first tap?' });
+  assert.equal(await closing.getByRole('link', { name: 'Create your account' }).getAttribute('href'), '/signup');
+  assert.equal(await closing.getByRole('link', { name: 'Ask for a quote' }).getAttribute('href'), '/bulk-orders');
+  const words = await page.locator('body').innerText();
+  for (const inside of ['Velox Gravity', 'npm run', 'velox-gravity', 'system prompt', 'NTAG', 'For members']) {
+    assert.ok(!words.toLowerCase().includes(inside.toLowerCase()), `the home page still says "${inside}"`);
+  }
+  for (const tool of ['/pos', '/admin/encode']) assert.equal(await page.locator(`a[href="${tool}"]`).count(), 0, `${tool} is a member tool; it belongs in the dashboard`);
+});
+
+await step('home: before the closing band a buyer sees the card, three steps and quick answers; with the shop closed no price is made up', async () => {
+  for (const [who, options] of [['buyer-computer', {}], ['buyer-tablet', { viewport: { width: 768, height: 1024 } }], ['buyer-phone', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }]]) {
+    const buyer = await newPage(who, options);
+    await buyer.goto(APP);
+    const card = buyer.getByRole('region', { name: 'The card' });
+    await card.getByText('The card shop opens soon').waitFor();
+    assert.equal(await card.getByRole('link', { name: 'Ask for a quote' }).getAttribute('href'), '/bulk-orders');
+    assert.ok(!(await card.innerText()).includes('₹'), 'a closed shop shows a price');
+    // The lines on the drawn card need room between them, or it reads as one block.
+    const [brand, owner] = [await card.getByText('CONNECT', { exact: true }).boundingBox(), await card.getByText('M. Shree', { exact: true }).boundingBox()];
+    assert.ok(owner.y - (brand.y + brand.height) >= 16, `${who}: only ${Math.round(owner.y - (brand.y + brand.height))}px between the lines on the card`);
+    const how = buyer.getByRole('region', { name: 'How it works' });
+    assert.deepEqual(await how.locator('ol > li h3').allTextContents(), ['Order', 'Activate', 'Tap & share']);
+    const answers = buyer.getByRole('region', { name: 'Quick answers' });
+    assert.deepEqual(await answers.locator('dt').allTextContents(), [
+      'Does it work with iPhone and Android?',
+      'Does the person I share with need an app?',
+      'What if I lose my card?',
+    ]);
+    const tops = await buyer.evaluate(() => ['[data-story]', '#how-it-works', '[data-closing]'].map((s) => document.querySelector(s).getBoundingClientRect().top));
+    assert.ok(tops[0] < tops[1] && tops[1] < tops[2], `out of order: ${tops}`);
+    await buyer.getByRole('link', { name: 'See how it works' }).click();
+    await buyer.waitForFunction(() => { const { top } = document.querySelector('#how-it-works').getBoundingClientRect(); return top >= 0 && top < window.innerHeight / 2; }, null, { timeout: 10000 });
+    assert.equal(await buyer.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0);
+    await how.scrollIntoViewIfNeeded();
+    await shot(buyer, `home-${who}`, false);
+    await buyer.context().close();
+  }
 });
 
 await step('home: reduce motion shows the still phone, and its screen follows the story', async () => {
@@ -283,35 +323,57 @@ async function pixels(page, clip, before) {
   return { data, lit: data.filter((v) => v > 180).length, changed: before ? data.filter((v, i) => Math.abs(v - before.data[i]) > 60).length : 0 };
 }
 
-await step('workflows: the space under each text is clear of every text, the menu and the next section on phones, tablets and computers', async () => {
-  for (const [width, height] of [[320, 568], [375, 560], [390, 844], [844, 390], [768, 1024], [1024, 700], [1366, 650], [1440, 900]]) {
-    const view = await newPage(`slots-${width}`, { viewport: { width, height }, reducedMotion: 'reduce' });
-    await view.goto(APP);
-    const at = `at ${width}×${height}`;
-    assert.deepEqual(await view.locator('[data-workflow]').evaluateAll((els) => els.map((el) => el.dataset.workflow)), CHAPTERS);
-    for (const id of CHAPTERS) {
-      await centre(view, id);
-      const seen = await view.evaluate((chapter) => {
-        const box = (el) => { const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, height: r.height }; };
-        return {
-          slot: box(document.querySelector(`[data-workflow="${chapter}"]`)),
-          card: box(document.querySelector(`[data-story-anchor="${chapter}"] [data-story-card]`)),
-          cards: Array.from(document.querySelectorAll('[data-story-card]'), box),
-          menu: box(document.querySelector('nav')).bottom,
-          story: box(document.querySelector('[data-story]')).bottom,
-          wide: document.documentElement.clientWidth,
-          overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-        };
-      }, id);
-      assert.ok(seen.slot.height >= 100, `${id} has only ${seen.slot.height}px ${at}`);
-      assert.ok(seen.slot.top >= seen.card.bottom, `${id} starts above the end of its text ${at}`);
-      assert.ok(seen.cards.every((card) => card.bottom <= seen.slot.top || card.top >= seen.slot.bottom), `${id} runs into a text ${at}`);
-      assert.ok(seen.slot.bottom <= seen.story + 0.5, `${id} runs ${Math.round(seen.slot.bottom - seen.story)}px into the next section ${at}`);
-      assert.ok(seen.slot.left >= -0.5 && seen.slot.right <= seen.wide + 0.5 && seen.overflow <= 0, `${id} is wider than the screen ${at}`);
-      if (width >= 1024) assert.ok(seen.card.top >= seen.menu, `the text of ${id} is under the menu ${at}`);
+await step('home: every text is clear of the phone beside it, the menu and its own workflow, on phones, tablets and computers', async () => {
+  const sizes = [[320, 568], [375, 560], [390, 844], [667, 375], [700, 900], [768, 1024], [820, 1180], [844, 390], [960, 900], [1024, 700], [1366, 650], [1440, 900]];
+  await Promise.all([0, 1, 2].map(async (lane) => {
+    for (const [width, height] of sizes.filter((_, i) => i % 3 === lane)) {
+      const view = await newPage(`slots-${width}`, { viewport: { width, height }, reducedMotion: 'reduce' });
+      await view.goto(APP);
+      const at = `at ${width}×${height}`;
+      // From 768 px the text and the phone stand side by side. A screen lower than 480 px has no room for a workflow.
+      const [wide, low] = [width >= 768, height < 480];
+      assert.deepEqual(await view.locator('[data-workflow]').evaluateAll((els) => els.map((el) => el.dataset.workflow)), CHAPTERS);
+      for (const id of CHAPTERS) {
+        await centre(view, id);
+        const seen = await view.evaluate((chapter) => {
+          const box = (el) => { const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width, height: r.height }; };
+          return {
+            slot: box(document.querySelector(`[data-workflow="${chapter}"]`)),
+            card: box(document.querySelector(`[data-story-anchor="${chapter}"] [data-story-card]`)),
+            cards: Array.from(document.querySelectorAll('[data-story-card]'), box),
+            stage: box(document.querySelector('[data-home-stage]')),
+            menu: box(document.querySelector('nav')).bottom,
+            story: box(document.querySelector('[data-story]')).bottom,
+            page: document.documentElement.clientWidth,
+            overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            still: (() => { const img = document.querySelector(`[data-workflow="${chapter}"] img`); return Number(img.getAttribute('width')) / Number(img.getAttribute('height')); })(),
+          };
+        }, id);
+        assert.ok(seen.overflow <= 0, `${id} makes the page scroll sideways ${at}`);
+        if (wide) {
+          assert.ok(seen.card.right <= seen.stage.left, `the text of ${id} covers ${Math.round(seen.card.right - seen.stage.left)}px of the phone's side ${at}`);
+          assert.ok(seen.card.top >= seen.menu, `the text of ${id} is under the menu ${at}`);
+        } else {
+          assert.ok(Math.abs(seen.card.left - (seen.page - seen.card.right)) <= 1, `the text of ${id} is not centred over the phone ${at}`);
+        }
+        if (low) {
+          assert.equal(seen.slot.height, 0, `${id} squeezes a workflow in ${at}`);
+          continue;
+        }
+        assert.ok(seen.slot.height >= 100, `${id} has only ${seen.slot.height}px ${at}`);
+        assert.ok(seen.slot.top >= seen.card.bottom, `${id} starts above the end of its text ${at}`);
+        assert.ok(seen.cards.every((card) => card.bottom <= seen.slot.top || card.top >= seen.slot.bottom), `${id} runs into a text ${at}`);
+        // It belongs to its text: right under it, and wide rather than tall, because height would only add empty room above it.
+        assert.ok(seen.slot.top - seen.card.bottom <= 16, `${id} starts ${Math.round(seen.slot.top - seen.card.bottom)}px under its text ${at}`);
+        if (wide) assert.ok(seen.slot.width / seen.slot.height >= 1.72, `${id} is ${Math.round(seen.slot.width)}×${Math.round(seen.slot.height)}: too tall ${at}`);
+        if (width === 1440) assert.ok(Math.abs(seen.slot.width / seen.slot.height - seen.still) <= 0.03, `the still picture of ${id} has another shape than its 3D`);
+        assert.ok(seen.slot.bottom <= seen.story + 0.5, `${id} runs ${Math.round(seen.slot.bottom - seen.story)}px into the next section ${at}`);
+        // The products beside the big phone reach left to about 58.5% of the page.
+        assert.ok(seen.slot.left >= -0.5 && seen.slot.right <= seen.page * (wide ? 0.58 : 1) + 0.5, `${id} reaches ${Math.round(seen.slot.right)}px ${at}`);
+      }
+      await view.context().close();
     }
-    await view.context().close();
-  }
+  }));
 });
 
 await step('workflows: under every text its own 3D workflow plays, in its place, on a phone and on a computer', async () => {
@@ -366,15 +428,18 @@ await step('workflows: with reduce motion each space shows a still picture, also
 await step('workflows: a device too slow for both keeps the big 3D phone and gets still pictures; if that is still too slow, the phone goes still too', async () => {
   for (const staysSlow of [false, true]) {
     const slow = await newPage(`slow-${staysSlow}`, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-    // Page time: 60 ms a frame (16 frames a second) while the workflows are on, then 16 ms unless the device stays slow.
+    // Page time: 16 ms a frame until the workflows are on, because a device that is too slow before they load goes
+    // still at once. Then 60 ms (16 frames a second) while they are on, and 16 ms again unless the device stays slow.
     await slow.addInitScript((always) => {
       const real = window.requestAnimationFrame.bind(window);
       let now = 0;
       let at = -1;
+      let loaded = false;
       window.requestAnimationFrame = (callback) => real((time) => {
         if (time !== at) {
           at = time;
-          now += always || !document.querySelector('[data-workflows="still"]') ? 60 : 16;
+          loaded ||= Boolean(document.querySelector('[data-workflows="3d"]'));
+          now += loaded && (always || !document.querySelector('[data-workflows="still"]')) ? 60 : 16;
         }
         callback(now);
       });

@@ -5,6 +5,7 @@ import { BulkQuoteForm } from '@/components/bulk/BulkQuoteForm';
 import { policyMetadata } from '@/components/policy/PolicyDraft';
 import { BackButton } from '@/components/site/BackButton';
 import { todayInIndia } from '@/lib/format';
+import { NEEDS_NO_APP, WORKS_ON_PHONES, type Question } from '@/lib/site/questions';
 
 // The quote form's earliest "needed by" date is today in India, so the page is made when it is asked for.
 export const dynamic = 'force-dynamic';
@@ -55,15 +56,9 @@ const STEPS: Array<{ title: string; text: string }> = [
   { title: 'Your team taps to start', text: 'Each person taps their card on their phone, signs up and links it to their own card page.' },
 ];
 
-const QUESTIONS: Array<{ q: string; a: string }> = [
-  {
-    q: 'Does the person I share with need an app?',
-    a: 'No. Your card page opens in their phone’s browser, and Save Contact adds you to their contacts.',
-  },
-  {
-    q: 'Does it work with iPhone and Android?',
-    a: 'Tapping works on iPhone XS and newer, and on Android phones with NFC switched on. Any phone can open a card page from its QR code or link.',
-  },
+const QUESTIONS: Question[] = [
+  NEEDS_NO_APP,
+  WORKS_ON_PHONES,
   {
     q: 'Can we change our details later?',
     a: 'Yes. Each person edits their own card page at any time. The card only holds the link to that page, so it never needs rewriting.',

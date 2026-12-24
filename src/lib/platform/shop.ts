@@ -105,6 +105,21 @@ export function shopAcceptsOrders(settings: ShopSettings): boolean {
   return settings.is_open && Boolean(settings.upi_id && settings.payee_name);
 }
 
+export type ShopOffer = { name: string; price: number; image_url: string | null };
+
+/** The cheapest card on sale, or null while the shop takes no orders. A shop problem never breaks the page asking. */
+export async function getShopOffer(): Promise<ShopOffer | null> {
+  try {
+    const [settings, products] = await Promise.all([getShopSettings(), listShopProducts({ activeOnly: true })]);
+    if (!shopAcceptsOrders(settings) || !products.length) return null;
+    const { name, price, image_url } = products.reduce((lowest, product) => (product.price < lowest.price ? product : lowest));
+    return { name, price, image_url };
+  } catch (error) {
+    console.error('[velox] loading the shop offer failed:', error);
+    return null;
+  }
+}
+
 export async function saveShopSettings(values: Omit<ShopSettings, 'updated_at'>): Promise<ShopSettings> {
   const { error } = await getControlPlaneAdmin().from('shop_settings').upsert({ id: true, ...values }, { onConflict: 'id' });
   if (error) throw new Error(`Could not save the shop settings: ${error.message}`);

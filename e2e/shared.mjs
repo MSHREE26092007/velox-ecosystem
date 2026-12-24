@@ -1243,6 +1243,26 @@ await step('shop: how ordering works sits under the open catalog, with five step
   await buyer.waitForURL(onPath('/bulk-orders'));
   await buyer.context().close();
 });
+await step('home: once the shop is open, buyers are led there first and see the starting price', async () => {
+  const [cheapest] = await mockSql(`select name, price::text as price from public.shop_products where is_active order by price limit 1`);
+  const buyer = await newPage('open-shop-home', PHONE_CONTEXT);
+  await buyer.goto(APP);
+  assert.equal(await buyer.locator('[data-story-anchor="hero"]').getByRole('link', { name: 'Get your Velox card' }).getAttribute('href'), '/shop');
+  const card = buyer.getByRole('region', { name: 'The card' });
+  await card.getByText(cheapest.name, { exact: false }).first().waitFor();
+  await card.getByText(`From ₹${Number(cheapest.price).toLocaleString('en-IN')}`, { exact: true }).waitFor();
+  assert.equal(await card.getByRole('link', { name: 'See the card shop' }).getAttribute('href'), '/shop');
+  assert.equal(await card.getByText('The card shop opens soon').count(), 0);
+  // The shop's own photo is shown, and it really loads once the buyer gets there.
+  const photo = card.getByRole('img', { name: cheapest.name });
+  await photo.scrollIntoViewIfNeeded();
+  await buyer.waitForFunction((el) => el.complete && el.naturalWidth > 0, await photo.elementHandle(), { timeout: 10000 });
+  await card.screenshot({ path: `${SHOTS}45-home-open-shop-card.png` });
+  assert.equal(await buyer.getByRole('region', { name: 'Ready for your first tap?' }).getByRole('link', { name: 'Visit the card shop' }).getAttribute('href'), '/shop');
+  await shot(buyer, '44-home-open-shop');
+  await buyer.context().close();
+});
+
 await step('links: A adds social media, a store, a payment page and a map; bad links are explained; order can change', async () => {
   await pageA.goto(`${APP}/dashboard`);
   const editor = pageA.getByTestId('links-editor');
@@ -1550,9 +1570,14 @@ await step('card writer: on Android it writes the card link to the chip, reads i
     assert.ok(value, `the writer offers no card for /${slug}`);
     await select.selectOption(value);
   };
+  // This step has failed now and then on a busy computer, so a failure tells what the writer said instead.
+  const says = (words) => phone.getByText(words).waitFor({ timeout: 20000 }).catch(async () => {
+    const page = (await phone.locator('body').innerText()).replace(/\s+/g, ' ');
+    throw new Error(`the writer never said ${words}. ${await phone.evaluate(() => window.__nfcWrites.length)} writes; the page says: ${page}`);
+  });
   await pick(A.slug);
   await phone.getByRole('button', { name: 'Write & Verify Card' }).click();
-  await phone.getByText(/Encoded & verified .* bound UID 04:A1:B2:C3:D4:E5:F6/).waitFor({ timeout: 20000 });
+  await says(/Encoded & verified .* bound UID 04:A1:B2:C3:D4:E5:F6/);
   const written = await phone.evaluate(() => window.__nfcWrites);
   assert.equal(written.length, 1, 'one write to the chip');
   assert.equal(written[0].records[0].recordType, 'url');
@@ -1570,7 +1595,7 @@ await step('card writer: on Android it writes the card link to the chip, reads i
   const asked = new Promise((resolve) => phone.once('dialog', (dialog) => resolve(dialog.message())));
   await phone.getByRole('button', { name: 'Write & Verify Card' }).click();
   assert.ok((await asked).includes(`Write ${B.name}'s card link to this chip?`), 'the owner is asked before writing another member\u2019s card');
-  await phone.getByText('This NFC card is already linked to another member').waitFor({ timeout: 20000 });
+  await says('This NFC card is already linked to another member');
   await context.close();
 });
 

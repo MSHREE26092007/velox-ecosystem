@@ -52,3 +52,5 @@ The first run installs the stand-in's one package, PGlite, into `e2e/node_module
   `SKIP_BUILD=1` reuses only a build that the runner made itself.
 - `CHROMIUM_PATH=/path/to/chromium` makes the suites use an installed Chromium when Playwright's own browser
   download doesn't match it.
+
+While working on the home page, `ONLY='buyer|clear of' SKIP_BUILD=1 bash e2e/run.sh home` runs only the steps whose names match.
