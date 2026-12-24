@@ -63,3 +63,8 @@ export function nextQuality(state: QualityState, frameMs: number): QualityState 
   if (state.ratio <= 1) return { ...state, ...EMPTY_WINDOW, fallback: true };
   return { ...state, ...EMPTY_WINDOW, ratio: Math.max(1, state.ratio - STEP) };
 }
+
+/** After something else on the page was turned off: the same sharpness, with a fresh warm-up and nothing held against it. */
+export function rested(state: QualityState): QualityState {
+  return { ...state, ...EMPTY_WINDOW, warmup: WARMUP_FRAMES, warmupMs: WARMUP_MS, fallback: false };
+}

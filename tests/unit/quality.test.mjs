@@ -1,7 +1,7 @@
 // Unit tests for the 3D scene's sharpness control. Run with: npm run test:unit
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { initialQuality, nextQuality } from '../../src/lib/home3d/quality.ts';
+import { initialQuality, nextQuality, rested } from '../../src/lib/home3d/quality.ts';
 
 const run = (state, frames, ms) => {
   for (let i = 0; i < frames; i += 1) state = nextQuality(state, ms);
@@ -60,4 +60,14 @@ test('a device drawing 3 frames a second reaches the still phone within 5 second
 
 test('a slow window at the lowest sharpness asks for the still phone', () => {
   assert.equal(run(run(initialQuality(1, false), 30, 16), 60, 40).fallback, true);
+});
+
+test('after something was turned off, the scene is judged afresh at the same sharpness', () => {
+  const tired = run(run(initialQuality(2, false), 30, 16), 60, 60);
+  assert.equal(tired.fallback, true);
+  const again = rested(tired);
+  assert.equal(again.fallback, false);
+  assert.equal(again.ratio, tired.ratio);
+  assert.equal(timeToStill(again, 16), Infinity);
+  assert.ok(timeToStill(again, 66) <= 5000);
 });
