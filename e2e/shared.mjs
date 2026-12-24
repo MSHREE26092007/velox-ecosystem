@@ -1391,6 +1391,63 @@ await step('back buttons: the card writer, POS, check-in, directory, shop, owner
   await visitor.context().close();
 });
 
+/** A stand-in for Android Chrome's Web NFC and a blank NTAG card: writes are kept, and reading returns them. */
+function fakeNfcReader() {
+  window.__nfcWrites = [];
+  window.NDEFReader = class FakeNDEFReader {
+    constructor() {
+      this.onreading = null;
+      this.onreadingerror = null;
+    }
+    async write(message) {
+      window.__nfcWrites.push(JSON.parse(JSON.stringify(message)));
+      window.__nfcCardUrl = message.records[0].data;
+    }
+    async scan({ signal } = {}) {
+      setTimeout(() => {
+        if (signal?.aborted) return;
+        const bytes = new TextEncoder().encode(window.__nfcCardUrl ?? '');
+        this.onreading?.({
+          serialNumber: '04:a1:b2:c3:d4:e5:f6',
+          message: { records: [{ recordType: 'url', data: new DataView(bytes.buffer), encoding: 'utf-8' }] },
+        });
+      }, 200);
+    }
+  };
+}
+
+await step('card writer: on Android it writes the card link to the chip, reads it back, links the chip to the card, and refuses the same chip for another member', async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, timezoneId: 'Asia/Kolkata', locale: 'en-IN', storageState: await pageA.context().storageState() });
+  await context.addInitScript(fakeNfcReader);
+  const phone = watch(await context.newPage(), 'A-nfc-writer');
+  await phone.goto(`${APP}/admin/encode`);
+  const select = phone.locator('select').first();
+  const pick = async (slug) => {
+    const value = await select.evaluate((el, wanted) => [...el.options].find((option) => option.textContent.includes(`/${wanted}`))?.value, slug);
+    assert.ok(value, `the writer offers no card for /${slug}`);
+    await select.selectOption(value);
+  };
+  await pick(A.slug);
+  await phone.getByRole('button', { name: 'Write & Verify Card' }).click();
+  await phone.getByText(/Encoded & verified .* bound UID 04:A1:B2:C3:D4:E5:F6/).waitFor({ timeout: 20000 });
+  const written = await phone.evaluate(() => window.__nfcWrites);
+  assert.equal(written.length, 1, 'one write to the chip');
+  assert.equal(written[0].records[0].recordType, 'url');
+  assert.ok(written[0].records[0].data.startsWith(`${APP}/c/${A.slug}`), `the chip got ${written[0].records[0].data}`);
+  const [tenant] = await mockSql(`select card_uid from public.tenants where slug = $1`, [A.slug]);
+  assert.equal(tenant.card_uid, '04:A1:B2:C3:D4:E5:F6', 'the chip is linked to A\u2019s card');
+  // A tap on the written link opens A's card.
+  const tap = await newPage('nfc-tap', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await tap.goto(written[0].records[0].data);
+  await tap.getByText(A.name).first().waitFor();
+  await tap.context().close();
+  // The same chip can't be linked to a second member.
+  await pick(B.slug);
+  await phone.getByRole('button', { name: 'Write & Verify Card' }).click();
+  await phone.getByText('This NFC card is already linked to another member').waitFor({ timeout: 20000 });
+  await context.close();
+});
+
 await browser.close();
 console.log(`\n${passed} passed, ${failed} failed`);
 if (problems.length) console.log(problems.map((p) => ` - ${p}`).join('\n'));
