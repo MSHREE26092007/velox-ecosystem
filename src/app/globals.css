@@ -25,3 +25,143 @@ body {
     mask-composite: intersect;
   }
 }
+
+/* The NFC cursor (src/components/site/NfcCursor.tsx). With a mouse the arrow is hidden everywhere except over fields
+   that take typing, which keep the browser's own cursor. */
+html.nfc-cursor-on,
+html.nfc-cursor-on * {
+  cursor: none !important;
+}
+
+html.nfc-cursor-on input:not([type='button'], [type='submit'], [type='reset'], [type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'], [type='image']),
+html.nfc-cursor-on textarea,
+html.nfc-cursor-on select,
+html.nfc-cursor-on [contenteditable]:not([contenteditable='false']),
+html.nfc-cursor-on [contenteditable]:not([contenteditable='false']) * {
+  cursor: auto !important;
+}
+
+.nfc-fx,
+.nfc-cursor {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.nfc-fx {
+  z-index: 2147483646;
+}
+
+.nfc-cursor {
+  z-index: 2147483647;
+}
+
+.nfc-cursor-pointer,
+.nfc-cursor-ring {
+  position: absolute;
+  left: 0;
+  top: 0;
+  will-change: transform;
+  transition: opacity 160ms ease;
+}
+
+.nfc-cursor[data-visible='0'] .nfc-cursor-pointer,
+.nfc-cursor[data-visible='0'] .nfc-cursor-ring,
+.nfc-cursor[data-mode='native'] .nfc-cursor-pointer,
+.nfc-cursor[data-mode='native'] .nfc-cursor-ring {
+  opacity: 0;
+}
+
+.nfc-cursor-dot {
+  position: absolute;
+  left: -4px;
+  top: -4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background: #6ee7b7;
+  box-shadow:
+    0 0 0 1.5px rgba(9, 9, 11, 0.7),
+    0 0 6px 1px rgba(110, 231, 183, 0.9),
+    0 0 16px 4px rgba(16, 185, 129, 0.45);
+}
+
+.nfc-cursor-arcs {
+  position: absolute;
+  left: 3px;
+  top: -11px;
+  width: 22px;
+  height: 22px;
+  overflow: visible;
+  transform-origin: 8.3% 50%;
+  transition: transform 200ms ease;
+  /* a thin dark edge keeps the arcs readable on bright surfaces such as the emerald buttons */
+  filter: drop-shadow(0 0 0.75px rgba(9, 9, 11, 0.95)) drop-shadow(0 0 3px rgba(52, 211, 153, 0.7));
+}
+
+.nfc-cursor[data-mode='interactive'] .nfc-cursor-arcs {
+  transform: scale(1.5);
+}
+
+.nfc-cursor-arc {
+  stroke: #6ee7b7;
+  stroke-width: 2;
+  stroke-linecap: round;
+  opacity: 0.3;
+  animation: nfc-arc-pulse 1.2s ease-in-out infinite;
+}
+
+.nfc-cursor-arc:nth-child(2) {
+  animation-delay: 150ms;
+}
+
+.nfc-cursor-arc:nth-child(3) {
+  animation-delay: 300ms;
+}
+
+@keyframes nfc-arc-pulse {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  35% {
+    opacity: 1;
+  }
+}
+
+.nfc-cursor-ring {
+  left: -15px;
+  top: -15px;
+  width: 30px;
+  height: 30px;
+  border: 1.5px solid rgba(110, 231, 183, 0.45);
+  border-radius: 9999px;
+  box-shadow:
+    0 0 0 1px rgba(9, 9, 11, 0.35),
+    inset 0 0 0 1px rgba(9, 9, 11, 0.35);
+  transition:
+    opacity 160ms ease,
+    scale 200ms ease,
+    border-color 200ms ease,
+    background-color 200ms ease;
+}
+
+.nfc-cursor[data-mode='interactive'] .nfc-cursor-ring {
+  scale: 1.25;
+  border-color: rgba(167, 243, 208, 0.95);
+  background-color: rgba(9, 9, 11, 0.14);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nfc-cursor-arc {
+    animation: none;
+    opacity: 0.8;
+  }
+
+  .nfc-cursor-arcs,
+  .nfc-cursor-ring {
+    transition: opacity 160ms ease;
+  }
+}

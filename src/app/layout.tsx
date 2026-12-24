@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import React from 'react';
+import NfcCursor from '@/components/site/NfcCursor';
 import { siteUrl } from '@/lib/site-url';
 import './globals.css';
 
@@ -31,7 +32,10 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className="dark">
-      <body className="min-h-screen bg-zinc-950 text-zinc-100 antialiased">{children}</body>
+      <body className="min-h-screen bg-zinc-950 text-zinc-100 antialiased">
+        {children}
+        <NfcCursor />
+      </body>
     </html>
   );
 }

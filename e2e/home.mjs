@@ -217,6 +217,75 @@ await step('home: scrolling walks the 3D phone through the six screens', async (
   assert.ok(state === '3d' || (state === 'still' && fallback === 'slow'), `stage is ${state} (${fallback})`);
 });
 
+await step('cursor: on a computer the NFC cursor replaces the arrow and locks onto links', async () => {
+  await page.goto(APP);
+  await page.locator('[data-nfc-cursor][data-ready="1"]').waitFor();
+  assert.ok(await page.evaluate(() => document.documentElement.classList.contains('nfc-cursor-on')));
+  assert.equal(await page.evaluate(() => getComputedStyle(document.body).cursor), 'none');
+  await page.getByRole('link', { name: 'Shop', exact: true }).first().hover();
+  await page.locator('[data-nfc-cursor][data-mode="interactive"][data-visible="1"]').waitFor();
+  await page.locator('h1').hover();
+  await page.locator('[data-nfc-cursor][data-mode="default"]').waitFor();
+});
+await step('cursor: typing fields and dropdowns keep the normal cursor and still work', async () => {
+  const forms = await newPage('cursor-forms');
+  await forms.goto(`${APP}/contact`);
+  const message = forms.getByLabel('Your message');
+  await message.hover();
+  await forms.locator('[data-nfc-cursor][data-mode="native"]').waitFor();
+  assert.equal(await message.evaluate((el) => getComputedStyle(el).cursor), 'auto');
+  assert.equal(await forms.getByLabel('What is it about?').evaluate((el) => getComputedStyle(el).cursor), 'auto');
+  await forms.getByLabel('What is it about?').selectOption('card');
+  await message.fill('Hello from the cursor test');
+  assert.equal(await message.inputValue(), 'Hello from the cursor test');
+  await forms.goto(`${APP}/login`);
+  await forms.getByLabel('Email').hover();
+  await forms.locator('[data-nfc-cursor][data-mode="native"]').waitFor();
+  await forms.context().close();
+});
+await step('cursor: it hides when the mouse leaves the window and comes back with it', async () => {
+  await page.mouse.move(400, 300);
+  await page.locator('[data-nfc-cursor][data-visible="1"]').waitFor();
+  await page.evaluate(() => document.body.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: null })));
+  await page.locator('[data-nfc-cursor][data-visible="0"]').waitFor();
+  await page.mouse.move(420, 320);
+  await page.locator('[data-nfc-cursor][data-visible="1"]').waitFor();
+});
+await step('cursor: a click sends out a ripple of data bits, and the link still opens', async () => {
+  const link = page.getByRole('link', { name: 'Card shop' }).first();
+  await link.scrollIntoViewIfNeeded();
+  const box = await link.boundingBox();
+  await page.mouse.move(box.x + 4, box.y + 4);
+  await page.mouse.down();
+  await page.waitForTimeout(60);
+  assert.ok((await litPixels(page, '[data-nfc-fx]', { x: box.x - 40, y: box.y - 40, width: 80, height: 80 })) > 0, 'the click drew nothing');
+  await page.mouse.up();
+  await page.waitForURL('**/shop');
+});
+await step('cursor: phones keep their own touch, and a touch sends out a ripple', async () => {
+  const phone = await newPage('cursor-phone', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await phone.goto(APP);
+  await phone.locator('[data-nfc-cursor][data-ready="1"]').waitFor();
+  assert.equal(await phone.evaluate(() => document.documentElement.classList.contains('nfc-cursor-on')), false);
+  const h1 = await phone.locator('h1').boundingBox();
+  await phone.touchscreen.tap(h1.x + 12, h1.y + 12);
+  await phone.waitForTimeout(60);
+  assert.ok((await litPixels(phone, '[data-nfc-fx]', { x: h1.x - 30, y: h1.y - 30, width: 84, height: 84 })) > 0, 'the touch drew nothing');
+  await phone.context().close();
+});
+await step('cursor: with reduce motion the NFC cursor stays still, with no trail or burst', async () => {
+  const calm = await newPage('cursor-calm', { reducedMotion: 'reduce' });
+  await calm.goto(APP);
+  await calm.locator('[data-nfc-cursor][data-ready="1"]').waitFor();
+  assert.ok(await calm.evaluate(() => document.documentElement.classList.contains('nfc-cursor-on')));
+  await calm.locator('h1').hover();
+  await calm.mouse.move(700, 420, { steps: 8 });
+  await calm.mouse.down(); await calm.waitForTimeout(60);
+  assert.equal(await litPixels(calm, '[data-nfc-fx]', { x: 0, y: 0, width: 1280, height: 860 }), 0);
+  await calm.mouse.up();
+  await calm.context().close();
+});
+
 await browser.close();
 console.log(`\n${passed} passed, ${failed} failed`);
 if (problems.length) console.log(problems.map((p) => ` - ${p}`).join('\n'));
