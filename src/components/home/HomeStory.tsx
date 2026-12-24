@@ -11,7 +11,7 @@ import StillPhone from './StillPhone';
 type StageState = 'loading' | '3d' | 'still';
 type Fallback = 'no-webgl' | 'reduced-motion' | 'slow' | 'lost' | 'error';
 
-const WIDE = '(min-width: 1024px)';
+const WIDE = '(min-width: 768px)';
 const CALM = '(prefers-reduced-motion: reduce)';
 
 /** True when the browser can create a WebGL 2 context. The test context is freed straight away. */
@@ -29,7 +29,7 @@ function hasWebGL2(): boolean {
 
 /**
  * The home page story. The page's hero and feature steps are the children; this adds the stage that shows the
- * phone. On wide screens the stage fills the right half and stays in view; on phones it follows the hero and
+ * phone. From 768 px wide the stage fills the right half and stays in view; on phones it follows the hero and
  * sticks to the top of the screen while the steps slide over it. The stage shows the 3D scene, or a still phone
  * when reduce motion is on or 3D can't run smoothly.
  *
@@ -236,7 +236,7 @@ export default function HomeStory({ children }: { children: ReactNode }) {
     <div ref={rootRef} data-story data-workflows={workflows} className="group/story relative flex flex-col">
       <div
         aria-hidden="true"
-        className="sticky top-0 z-0 order-1 h-[56svh] sm:top-16 lg:absolute lg:inset-y-0 lg:left-1/2 lg:right-0 lg:order-none lg:h-auto"
+        className="sticky top-0 z-0 order-1 h-[56svh] sm:top-16 md:absolute md:inset-y-0 md:left-1/2 md:right-0 md:order-none md:h-auto"
       >
         <div
           ref={stageRef}
@@ -245,7 +245,7 @@ export default function HomeStory({ children }: { children: ReactNode }) {
           data-fallback={stage.fallback}
           data-first-frame={firstFrame ? '1' : undefined}
           data-step={step}
-          className="relative h-full w-full overflow-hidden lg:sticky lg:top-16 lg:h-[calc(100svh-4rem)]"
+          className="relative h-full w-full overflow-hidden md:sticky md:top-16 md:h-[calc(100svh-4rem)]"
         >
           {stage.state === 'still' ? (
             <StillPhone screen={screen} />

@@ -34,9 +34,9 @@ export type WorkflowEngineOptions = {
 
 const FOV = 30;
 /** What the camera frames: a whole workflow with a little air around it. */
-const FRAME = { width: 3.3, height: 2.06 } as const;
-const LOOK_AT = new Vector3(0, 0.73, 0);
-/** Seen from a little above, and on computers from a little to the right. */
+const FRAME = { width: 3.36, height: 1.9 } as const;
+const LOOK_AT = new Vector3(0, 0.64, 0);
+/** Seen from a little above, and beside the big phone from a little to the right. */
 const PITCH = 0.27;
 const TURN = 0.14;
 
@@ -152,7 +152,7 @@ export function createWorkflowEngine(canvas: HTMLCanvasElement, options: Workflo
       camera.aspect = width / height;
       const t = Math.tan(MathUtils.degToRad(FOV / 2));
       const distance = Math.max(FRAME.height / 2 / t, FRAME.width / 2 / (t * camera.aspect)) + 0.3;
-      const turn = window.innerWidth >= 1024 ? TURN : 0;
+      const turn = window.innerWidth >= 768 ? TURN : 0;
       camera.position
         .set(Math.sin(turn) * Math.cos(PITCH), Math.sin(PITCH), Math.cos(turn) * Math.cos(PITCH))
         .multiplyScalar(distance)
