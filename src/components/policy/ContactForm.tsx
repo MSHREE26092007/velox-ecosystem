@@ -4,7 +4,7 @@ import { useRef, useState, useTransition } from 'react';
 import { Send } from 'lucide-react';
 import { sendSupportMessageAction } from '@/app/contact/actions';
 import { Field, inputClass, Notice, PrimaryButton, TextArea, TextInput } from '@/components/ui/form';
-import { SUPPORT_TOPIC_LABEL, SUPPORT_TOPICS, type SupportTopic } from '@/lib/validators/support';
+import { CONTACT_TOPICS, SUPPORT_TOPIC_LABEL, type ContactTopic } from '@/lib/validators/support';
 
 type Message = { tone: 'success' | 'error'; text: string } | null;
 
@@ -25,7 +25,7 @@ export function ContactForm() {
         setMessage(null);
         startTransition(async () => {
           const result = await sendSupportMessageAction({
-            topic: text('topic') as SupportTopic,
+            topic: text('topic') as ContactTopic,
             name: text('name'),
             email: text('email'),
             phone: text('phone'),
@@ -47,7 +47,7 @@ export function ContactForm() {
           <option value="" disabled>
             Choose one
           </option>
-          {SUPPORT_TOPICS.map((topic) => (
+          {CONTACT_TOPICS.map((topic) => (
             <option key={topic} value={topic}>
               {SUPPORT_TOPIC_LABEL[topic]}
             </option>

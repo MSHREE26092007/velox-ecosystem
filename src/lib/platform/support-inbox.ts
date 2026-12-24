@@ -1,9 +1,10 @@
 import { getControlPlaneAdmin } from '@/lib/platform/control-plane';
 import { ActionError } from '@/lib/platform/session';
-import type { SupportMessageStatus, SupportTopic } from '@/lib/validators/support';
+import type { BulkCardType, BulkQuote, SupportMessageStatus, SupportTopic } from '@/lib/validators/support';
 
 // The Contact us page: the owner's public contact details, and the messages
-// people send with its form. Server-only: browsers cannot read these tables.
+// people send with its form; plus team quote requests from the Bulk & corporate
+// orders page. Server-only: browsers cannot read these tables.
 
 export type SiteContact = {
   business_address: string | null;
@@ -51,14 +52,23 @@ export type SupportMessage = {
   email: string | null;
   phone: string | null;
   order_number: string | null;
-  message: string;
+  /** Always set on Contact us messages; a quote request may come without one. */
+  message: string | null;
+  // The details of a team quote request (topic 'bulk'); null on Contact us messages.
+  company: string | null;
+  card_count: number | null;
+  card_type: BulkCardType | null;
+  delivery_city: string | null;
+  delivery_pin: string | null;
+  needed_by: string | null;
   user_id: string | null;
   status: SupportMessageStatus;
   created_at: string;
   done_at: string | null;
 };
 
-const MESSAGE_COLUMNS = 'id, topic, name, email, phone, order_number, message, user_id, status, created_at, done_at';
+const MESSAGE_COLUMNS =
+  'id, topic, name, email, phone, order_number, message, company, card_count, card_type, delivery_city, delivery_pin, needed_by, user_id, status, created_at, done_at';
 
 export async function createSupportMessage(
   values: Pick<SupportMessage, 'topic' | 'name' | 'email' | 'phone' | 'order_number' | 'message'>,
@@ -66,6 +76,14 @@ export async function createSupportMessage(
 ): Promise<void> {
   const { error } = await getControlPlaneAdmin().from('support_messages').insert({ ...values, user_id: userId });
   if (error) throw new Error(`Could not save the message: ${error.message}`);
+}
+
+/** A team quote request from the Bulk & corporate orders page. */
+export async function createBulkQuote(values: BulkQuote, userId: string | null): Promise<void> {
+  const { error } = await getControlPlaneAdmin()
+    .from('support_messages')
+    .insert({ ...values, topic: 'bulk', order_number: null, user_id: userId });
+  if (error) throw new Error(`Could not save the quote request: ${error.message}`);
 }
 
 export async function listSupportMessages(status?: SupportMessageStatus): Promise<SupportMessage[]> {
