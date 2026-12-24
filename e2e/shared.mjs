@@ -1010,7 +1010,20 @@ await step('card shop: a reused UPI reference is refused; an unpaid order can be
 });
 
 await step('card shop: the owner checks the payment, ships with tracking, and the buyer sees each step', async () => {
-  await pageA.goto(`${APP}/owner/shop`);
+  // The new order shows from the dashboard on, and is no sale until its payment is confirmed.
+  await pageA.goto(`${APP}/dashboard`);
+  await pageA.getByRole('link', { name: /Owner console/ }).getByText('1 to do').waitFor();
+  assert.equal(await pageB.request.get(`${APP}/dashboard`).then(async (r) => (await r.text()).includes('to do</')), false, 'a member sees the owner tasks');
+  await pageA.goto(`${APP}/owner`);
+  const shopLink = pageA.getByRole('link', { name: /Card shop & orders/ });
+  await shopLink.getByText('1 to do').waitFor();
+  await shopLink.click();
+  await pageA.waitForURL(onPath('/owner/shop'));
+  const sales = pageA.getByRole('region', { name: 'Sales' });
+  const total = async (label) => (await sales.locator('dl > div', { hasText: label }).locator('dd').innerText()).replace(/\s+/g, ' ');
+  for (const label of ['Today', 'This month', 'All time']) assert.equal(await total(label), '₹0.00 0 orders · 0 cards');
+  await sales.getByText('Your best sellers show here after your first sale.').waitFor();
+  assert.equal(await sales.getByRole('link', { name: '1 payment to check' }).getAttribute('href'), '/owner/shop?status=payment_submitted');
   const orderCard = pageA.locator('li', { hasText: 'VC-1001' });
   await orderCard.getByText('432109876543').waitFor();
   await orderCard.getByText('Surat', { exact: false }).first().waitFor();
@@ -1018,6 +1031,10 @@ await step('card shop: the owner checks the payment, ships with tracking, and th
   await shot(pageA, '26-owner-orders');
   await orderCard.getByRole('button', { name: 'Mark paid' }).click();
   await orderCard.getByRole('button', { name: 'Mark shipped' }).waitFor({ timeout: 15000 });
+  await sales.getByRole('link', { name: '1 order to ship' }).waitFor({ timeout: 15000 });
+  for (const label of ['Today', 'This month', 'All time']) assert.equal(await total(label), '₹648.00 1 order · 2 cards');
+  await sales.getByText('2 cards · ₹598.00').waitFor();
+  await shot(pageA, '26b-owner-sales');
   await pageB.goto(`${APP}/shop/orders/${firstOrderId}`);
   await pageB.getByText('Payment received. We are preparing your cards.').waitFor();
   await orderCard.getByLabel('Courier and tracking number').fill('DTDC D12345678');
@@ -1027,7 +1044,17 @@ await step('card shop: the owner checks the payment, ships with tracking, and th
   await pageB.getByText('Your cards are on the way.').waitFor();
   await pageB.getByText('Delivery details: DTDC D12345678').waitFor();
   await orderCard.getByRole('button', { name: 'Mark delivered' }).click();
-  await pageA.waitForTimeout(1500);
+  await sales.getByText('Nothing to do right now.').waitFor({ timeout: 15000 });
+  assert.equal(await total('All time'), '₹648.00 1 order · 2 cards', 'a delivered order stays a sale');
+  const phone = await newPage('owner-phone', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, storageState: await pageA.context().storageState() });
+  await phone.goto(`${APP}/owner`);
+  assert.equal(await phone.getByRole('link', { name: /Card shop & orders/ }).getByText('to do').count(), 0, 'nothing is left to do');
+  await phone.goto(`${APP}/owner/shop`);
+  await phone.getByRole('region', { name: 'Sales' }).waitFor();
+  const sideways = await phone.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  assert.ok(sideways <= 1, `the owner shop page scrolls sideways by ${sideways}px on a phone`);
+  await shot(phone, '26c-owner-sales-mobile');
+  await phone.context().close();
   const [done] = await mockSql(
     `select status, tracking_note, paid_at is not null as paid, shipped_at is not null as shipped, delivered_at is not null as delivered
        from public.shop_orders where id = $1`,

@@ -231,6 +231,10 @@ through Velox.
 4. Check the reference in your bank or UPI app, then press **Mark paid**, **Mark shipped** (with the courier and
    tracking number) and **Mark delivered**. The buyer sees each step on their order page. **Payment not found**
    sends an order back to waiting for payment. Make refunds from your UPI app.
+5. **Sales**, at the top of the same page, adds up the orders you marked paid: today, this month and all time (days
+   start at midnight in India), with your best-selling cards. The total includes the delivery fee, and a cancelled
+   order drops out. Payments to check and orders to ship are counted there and on the **Card shop & orders** button.
+   The **Owner console** button on your dashboard counts them together with new support messages.
 
 ## 8. Card view counts
 

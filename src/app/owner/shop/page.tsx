@@ -1,11 +1,12 @@
 import Link from 'next/link';
 import { ExternalLink } from 'lucide-react';
 import { OwnerOrderActions, ShopProductsAdmin, ShopSettingsForm } from '@/components/owner/ShopAdmin';
+import { SalesSummaryPanel } from '@/components/owner/SalesSummaryPanel';
 import { PlatformSetupNotice } from '@/components/ui/AuthShell';
 import { formatDateTime } from '@/lib/format';
 import { getControlPlaneEnv, missingPlatformSettings } from '@/lib/platform/env';
 import { requirePlatformAdmin } from '@/lib/platform/session';
-import { getShopSettings, listOrdersForOwner, listShopProducts, shopAcceptsOrders } from '@/lib/platform/shop';
+import { getSalesSummary, getShopSettings, listOrdersForOwner, listShopProducts, shopAcceptsOrders } from '@/lib/platform/shop';
 import { EMPTY_SITE_CONTACT, getSiteContact, missingSellerDetails } from '@/lib/platform/support-inbox';
 import { formatRupees, ORDER_STATUS_LABEL, ORDER_STATUSES, type OrderStatus } from '@/lib/validators/shop';
 import { BackButton } from '@/components/site/BackButton';
@@ -18,11 +19,15 @@ export default async function OwnerShopPage({ searchParams }: { searchParams: Pr
   await requirePlatformAdmin('/owner/shop');
   const { status: rawStatus } = await searchParams;
   const status = ORDER_STATUSES.find((value) => value === rawStatus) as OrderStatus | undefined;
-  const [settings, products, orders, contact] = await Promise.all([
+  const [settings, products, orders, contact, sales] = await Promise.all([
     getShopSettings(),
     listShopProducts({ activeOnly: false }),
     listOrdersForOwner(status),
     getSiteContact().catch(() => EMPTY_SITE_CONTACT),
+    getSalesSummary().catch((error) => {
+      console.error('[velox] loading the sales summary failed:', error);
+      return null;
+    }),
   ]);
   const missingDetails = missingSellerDetails(contact);
   const accepting = shopAcceptsOrders(settings) && products.some((product) => product.is_active);
@@ -57,6 +62,8 @@ export default async function OwnerShopPage({ searchParams }: { searchParams: Pr
             </p>
           </div>
         ) : null}
+
+        <SalesSummaryPanel sales={sales} />
 
         <section className="rounded-3xl border border-zinc-800/90 bg-zinc-900/70 p-5 sm:p-6">
           <h2 className="text-base font-bold text-white">Orders</h2>
