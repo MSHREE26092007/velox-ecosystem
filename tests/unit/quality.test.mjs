@@ -24,9 +24,38 @@ test('a slow window lowers sharpness by 0.25', () => {
 
 test('smooth frames keep sharpness', () => assert.equal(run(initialQuality(2, false), 300, 16).ratio, 2));
 
-test('pauses over 250 ms are ignored', () => {
+test('frames mostly over 50 ms ask for the still phone at once, without stepping down first', () => {
+  const s = run(run(initialQuality(2, false), 30, 16), 60, 60);
+  assert.equal(s.fallback, true);
+});
+
+test('very long frames count, so a device drawing under 4 frames a second still falls back', () => {
   const warm = run(initialQuality(2, false), 30, 16);
-  assert.equal(run(warm, 100, 1000).frames, warm.frames);
+  assert.equal(run(warm, 20, 1000).fallback, true);
+});
+
+test('one long frame among smooth ones changes nothing', () => {
+  let s = run(run(initialQuality(2, false), 30, 16), 30, 16);
+  s = run(run(nextQuality(s, 2000), 29, 16), 30, 16);
+  assert.equal(s.ratio, 2);
+  assert.equal(s.fallback, false);
+});
+
+/** Milliseconds of frames at a steady speed until the scene asks for the still phone (Infinity if it never does). */
+const timeToStill = (state, ms) => {
+  for (let i = 0; i < 2000; i += 1) {
+    state = nextQuality(state, ms);
+    if (state.fallback) return (i + 1) * ms;
+  }
+  return Infinity;
+};
+
+test('a phone drawing 15 frames a second reaches the still phone within 5 seconds', () => {
+  assert.ok(timeToStill(initialQuality(3, true), 66) <= 5000);
+});
+
+test('a device drawing 3 frames a second reaches the still phone within 5 seconds', () => {
+  assert.ok(timeToStill(initialQuality(2, false), 300) <= 5000);
 });
 
 test('a slow window at the lowest sharpness asks for the still phone', () => {
