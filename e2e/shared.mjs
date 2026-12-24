@@ -172,6 +172,9 @@ await step('home, sign-up, shop and sitemap link to the five policy pages, which
   await page.goto(`${APP}/signup`);
   assert.equal(await page.getByRole('link', { name: 'Privacy Policy' }).getAttribute('href'), '/privacy', 'sign-up links the privacy policy');
   await page.goto(`${APP}/shop`);
+  await page.getByText('The shop is closed right now').waitFor();
+  await page.getByRole('heading', { name: 'How ordering works', level: 2 }).waitFor();
+  assert.equal(await page.getByRole('link', { name: /Get a quote/ }).getAttribute('href'), '/bulk-orders', 'a closed shop still points teams to quotes');
   const shopLinks = page.getByRole('navigation', { name: 'Shop policies' });
   assert.equal(await shopLinks.getByRole('link', { name: 'Refunds & cancellations' }).getAttribute('href'), '/refunds');
   const sitemap = await (await fetch(`${APP}/sitemap.xml`)).text();
@@ -1120,6 +1123,126 @@ await step('Support inbox: the owner sees the message, marks it done, and fills 
 // ---------------------------------------------------------------- card links, Direct link mode, check-in
 const indiaDay = (offsetDays = 0) => new Date(Date.now() + 330 * 60 * 1000 + offsetDays * 86_400_000).toISOString().slice(0, 10);
 
+
+const PHONE_CONTEXT = { userAgent: PHONE_UA, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
+
+await step('bulk orders: the page is public and linked from the home page and the sitemap; it explains who it’s for, the steps, delivery and common questions, shows no prices, and fits a phone', async () => {
+  const guest = await newPage('bulk-guest', PHONE_CONTEXT);
+  await guest.goto(APP);
+  const footerLink = guest.getByRole('link', { name: 'Bulk & corporate orders' });
+  assert.equal(await footerLink.getAttribute('href'), '/bulk-orders');
+  await footerLink.click();
+  await guest.waitForURL(onPath('/bulk-orders'));
+  await guest.getByRole('heading', { name: 'Bulk & corporate orders', level: 1 }).waitFor();
+  for (const name of ['Who it’s for', 'How a team order works', 'Delivery', 'Common questions', 'Get a team quote']) {
+    await guest.getByRole('heading', { name, level: 2 }).waitFor();
+  }
+  await guest.getByText('We deliver to addresses in India with a valid 6-digit PIN code.').waitFor();
+  await guest.getByText('For team orders, the dispatch date is in your quote.', { exact: false }).first().waitFor();
+  assert.ok(!(await guest.locator('main').innerText()).includes('₹'), 'the bulk orders page shows no prices');
+  assert.equal(await guest.locator('[data-back-button]').count(), 1);
+  const overflow = await guest.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  assert.ok(overflow <= 1, `the bulk orders page scrolls sideways by ${overflow}px on a phone`);
+  await shot(guest, '40-bulk-orders-mobile');
+  const sitemap = await (await fetch(`${APP}/sitemap.xml`)).text();
+  assert.ok(sitemap.includes(`${APP}/bulk-orders`), 'the sitemap lists /bulk-orders');
+  await guest.goto(`${APP}/contact`);
+  assert.equal(await guest.getByLabel('What is it about?').locator('option', { hasText: 'bulk' }).count(), 0, 'Contact us has no bulk topic');
+  await guest.context().close();
+});
+
+await step('bulk orders: a company asks for a quote on a phone; mistakes are explained without losing what was typed, and a bot filling the hidden field is dropped', async () => {
+  const guest = await newPage('bulk-quote', PHONE_CONTEXT);
+  await guest.goto(`${APP}/bulk-orders`);
+  const needed = indiaDay(30);
+  assert.equal(await guest.getByLabel('Needed by (optional)').getAttribute('min'), indiaDay(0), 'dates before today in India cannot be picked');
+  await guest.getByLabel('Company or organisation').fill('Nimbus Robotics');
+  await guest.getByLabel('Your name').fill('Priya Menon');
+  await guest.getByLabel('Number of cards').fill('25');
+  await guest.getByLabel('Card type').selectOption('custom');
+  await guest.getByLabel('Delivery city').fill('Chennai');
+  await guest.getByLabel('PIN code').fill('012345');
+  await guest.getByLabel('Needed by (optional)').fill(needed);
+  await guest.getByLabel('Anything else? (optional)').fill('Logo on the front, please. Names in English.');
+  const send = guest.getByRole('button', { name: 'Send quote request' });
+  await send.click();
+  await guest.getByText('Enter a 6-digit PIN code.').waitFor({ timeout: 15000 });
+  await guest.getByLabel('PIN code').fill('600 042');
+  await send.click();
+  await guest.getByText('Give an email address or a phone number so we can reply.').waitFor({ timeout: 15000 });
+  await guest.getByLabel('Email').fill('priya@nimbus.example');
+  await send.click();
+  await guest.getByText('Thank you. Your request has reached us', { exact: false }).waitFor({ timeout: 15000 });
+  assert.equal(await guest.getByLabel('Company or organisation').inputValue(), '', 'the form is cleared after sending');
+  await shot(guest, '41-bulk-quote-sent');
+  const saved = await mockSql(
+    `select topic, company, name, email, phone, card_count, card_type, delivery_city, delivery_pin, needed_by::text as needed_by, message, order_number, status
+       from public.support_messages where topic = 'bulk'`
+  );
+  assert.deepEqual(saved, [{
+    topic: 'bulk', company: 'Nimbus Robotics', name: 'Priya Menon', email: 'priya@nimbus.example', phone: null, card_count: 25,
+    card_type: 'custom', delivery_city: 'Chennai', delivery_pin: '600042', needed_by: needed,
+    message: 'Logo on the front, please. Names in English.', order_number: null, status: 'new',
+  }]);
+
+  await guest.getByLabel('Company or organisation').fill('Spam Corp');
+  await guest.getByLabel('Your name').fill('Spam Bot');
+  await guest.getByLabel('Email').fill('bot@spam.example');
+  await guest.getByLabel('Number of cards').fill('5');
+  await guest.getByLabel('Card type').selectOption('standard');
+  await guest.getByLabel('Delivery city').fill('Mumbai');
+  await guest.getByLabel('PIN code').fill('400001');
+  await guest.locator('input[name=website]').evaluate((input) => { input.value = 'https://spam.example'; });
+  await send.click();
+  // The earlier "Thank you" is still on screen, so wait for this send to finish: a successful send clears the form.
+  await guest.waitForFunction(() => document.querySelector('input[name=company]')?.value === '', null, { timeout: 15000 });
+  assert.equal((await mockSql(`select count(*)::int as n from public.support_messages where topic = 'bulk'`))[0].n, 1, 'the bot request was not saved');
+
+  // The database itself refuses a contact message without text, and a quote request without its details.
+  await assert.rejects(() => mockSql(`insert into public.support_messages (topic, name, email, message) values ('other', 'No Text', 'a@b.example', null)`));
+  await assert.rejects(() => mockSql(`insert into public.support_messages (topic, name, email) values ('bulk', 'No Details', 'a@b.example')`));
+  await guest.context().close();
+});
+
+await step('bulk orders: the owner sees the quote request in the Support inbox with its details, replies with the quote subject, and marks it done', async () => {
+  const needed = indiaDay(30);
+  const neededLabel = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeZone: 'Asia/Kolkata' }).format(new Date(`${needed}T12:00:00+05:30`));
+  await pageA.goto(`${APP}/owner`);
+  const inboxLink = pageA.getByRole('link', { name: /Support inbox/ });
+  await inboxLink.getByText('1 new').waitFor();
+  await inboxLink.click();
+  await pageA.waitForURL(onPath('/owner/support'));
+  const item = pageA.locator('li', { hasText: 'Priya Menon' });
+  await item.getByText('A bulk or corporate order', { exact: false }).waitFor();
+  for (const text of ['Nimbus Robotics', '25 cards', 'With our logo or design', 'Deliver to Chennai 600042', `Needed by ${neededLabel}`, 'Logo on the front, please.']) {
+    await item.getByText(text, { exact: false }).first().waitFor();
+  }
+  assert.equal(
+    await item.getByRole('link', { name: 'priya@nimbus.example' }).getAttribute('href'),
+    `mailto:priya@nimbus.example?subject=${encodeURIComponent('Your Velox Connect quote')}`
+  );
+  await shot(pageA, '42-owner-support-bulk');
+  await item.getByRole('button', { name: 'Mark as done' }).click();
+  await pageA.getByText('No new messages.').waitFor({ timeout: 15000 });
+});
+
+await step('shop: how ordering works sits under the open catalog, with five steps and a link to team quotes', async () => {
+  const buyer = await newPage('shop-steps', PHONE_CONTEXT);
+  await buyer.goto(`${APP}/shop`);
+  assert.equal(await buyer.getByText('The shop is closed right now').count(), 0, 'the shop is open at this point');
+  const how = buyer.locator('section', { has: buyer.getByRole('heading', { name: 'How ordering works', level: 2 }) });
+  assert.equal(await how.locator('ol > li').count(), 5);
+  for (const title of ['Choose your cards', 'Sign in and add your address', 'Pay by UPI', 'We ship it', 'Tap to activate']) {
+    await how.getByText(title, { exact: true }).waitFor();
+  }
+  await how.getByText('usually ship within 1–2 days', { exact: false }).waitFor();
+  const overflow = await buyer.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  assert.ok(overflow <= 1, `the shop scrolls sideways by ${overflow}px on a phone`);
+  await shot(buyer, '43-shop-how-ordering');
+  await how.getByRole('link', { name: /Get a quote/ }).click();
+  await buyer.waitForURL(onPath('/bulk-orders'));
+  await buyer.context().close();
+});
 await step('links: A adds social media, a store, a payment page and a map; bad links are explained; order can change', async () => {
   await pageA.goto(`${APP}/dashboard`);
   const editor = pageA.getByTestId('links-editor');

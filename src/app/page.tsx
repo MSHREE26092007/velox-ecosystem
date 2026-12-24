@@ -57,6 +57,9 @@ export default async function HomePage() {
             <Link href="/shop" className="rounded-xl px-3 py-2 text-zinc-300 hover:text-white">
               Shop
             </Link>
+            <Link href="/bulk-orders" className="hidden rounded-xl px-3 py-2 text-zinc-300 hover:text-white sm:inline-flex">
+              Bulk orders
+            </Link>
             <Link href="/directory" className="rounded-xl px-3 py-2 text-zinc-300 hover:text-white">
               Directory
             </Link>
@@ -230,6 +233,9 @@ export default async function HomePage() {
             </Link>
             <Link href="/shop" className="hover:text-white">
               Card shop
+            </Link>
+            <Link href="/bulk-orders" className="hover:text-white">
+              Bulk &amp; corporate orders
             </Link>
             {publishedPolicyLinks().map((link) => (
               <Link key={link.href} href={link.href} className="hover:text-white">
