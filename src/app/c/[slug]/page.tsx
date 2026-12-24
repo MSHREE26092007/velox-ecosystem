@@ -7,6 +7,7 @@ import { VeloxProfileHub } from '@/components/profile/VeloxProfileHub';
 import { cardViewSource, isCountableView, recordCardView } from '@/lib/platform/card-stats';
 import { loadPublicCard, toPublicProfile } from '@/lib/platform/cards';
 import { getSessionUser } from '@/lib/platform/session';
+import { BackButton } from '@/components/site/BackButton';
 
 export const dynamic = 'force-dynamic';
 
@@ -120,5 +121,12 @@ export default async function VendorCardPage({ params, searchParams }: ProfilePa
     redirect(profile.direct_redirect_url);
   }
 
-  return <VeloxProfileHub profile={toPublicProfile(profile)} />;
+  return (
+    <>
+      <div className="fixed left-3 top-3 z-40 sm:left-5 sm:top-5">
+        <BackButton href="/dashboard" onlyWithHistory />
+      </div>
+      <VeloxProfileHub profile={toPublicProfile(profile)} />
+    </>
+  );
 }

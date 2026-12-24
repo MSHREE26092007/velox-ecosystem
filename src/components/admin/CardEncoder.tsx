@@ -1,11 +1,9 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import Link from 'next/link';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   AlertTriangle,
-  ArrowLeft,
   CheckCircle2,
   Copy,
   Cpu,
@@ -32,6 +30,8 @@ import {
   VELOX_CARD_BASE_URL,
 } from '@/lib/validators/velox';
 import { QrCodePanel } from '@/components/ui/QrCodePanel';
+import { BackButton } from '@/components/site/BackButton';
+import Link from 'next/link';
 
 type EncodePhase = 'idle' | 'writing' | 'verifying' | 'binding' | 'success' | 'error';
 
@@ -39,19 +39,23 @@ interface CardEncoderProps {
   initialCards: EncoderCard[];
   isAdmin: boolean;
   offline: boolean;
+  /** The signed-in user's own active card, if they have one. */
+  ownCardId: string | null;
 }
 
-export function CardEncoder({ initialCards, isAdmin, offline }: CardEncoderProps) {
+export function CardEncoder({ initialCards, isAdmin, offline, ownCardId }: CardEncoderProps) {
+  // Only the user's own card is chosen at first. An owner can write any member's card, but must choose it.
+  const firstCard = initialCards.find((card) => card.id === ownCardId) ?? (isAdmin ? undefined : initialCards[0]);
   const abortRef = useRef<AbortController | null>(null);
 
   const [nfcSupported, setNfcSupported] = useState<boolean | null>(null);
   const [profiles, setProfiles] = useState<EncoderCard[]>(initialCards);
   const [loadingProfiles, setLoadingProfiles] = useState(false);
-  const [selectedProfileId, setSelectedProfileId] = useState<string>(initialCards[0]?.id ?? '');
-  const [slugInput, setSlugInput] = useState<string>(initialCards[0]?.slug ?? '');
+  const [selectedProfileId, setSelectedProfileId] = useState<string>(firstCard?.id ?? '');
+  const [slugInput, setSlugInput] = useState<string>(firstCard?.slug ?? '');
   const [phase, setPhase] = useState<EncodePhase>('idle');
   const [statusMessage, setStatusMessage] = useState<string>('');
-  const [lastBoundUid, setLastBoundUid] = useState<string | null>(initialCards[0]?.card_uid ?? null);
+  const [lastBoundUid, setLastBoundUid] = useState<string | null>(firstCard?.card_uid ?? null);
   const [scanResult, setScanResult] = useState<{ cardUid: string; records: string[] } | null>(null);
   const [copied, setCopied] = useState(false);
 
@@ -69,7 +73,7 @@ export function CardEncoder({ initialCards, isAdmin, offline }: CardEncoderProps
         setPhase('error');
       } else {
         setProfiles(result.data);
-        const current = result.data.find((card) => card.id === selectedProfileId) ?? result.data[0];
+        const current = result.data.find((card) => card.id === selectedProfileId) ?? (isAdmin ? undefined : result.data[0]);
         if (current) {
           setSelectedProfileId(current.id);
           setLastBoundUid(current.card_uid);
@@ -96,12 +100,10 @@ export function CardEncoder({ initialCards, isAdmin, offline }: CardEncoderProps
   const handleSelectProfile = (profileId: string) => {
     setSelectedProfileId(profileId);
     const found = profiles.find((p) => p.id === profileId);
-    if (found) {
-      setSlugInput(found.slug);
-      setLastBoundUid(found.card_uid);
-      setPhase('idle');
-      setStatusMessage('');
-    }
+    setSlugInput(found?.slug ?? '');
+    setLastBoundUid(found?.card_uid ?? null);
+    setPhase('idle');
+    setStatusMessage('');
   };
 
   const normalizedSlug = slugInput.trim().toLowerCase();
@@ -115,7 +117,15 @@ export function CardEncoder({ initialCards, isAdmin, offline }: CardEncoderProps
   const handleWriteAndBind = async () => {
     if (!selectedProfile) {
       setPhase('error');
-      setStatusMessage('Select a vendor profile first.');
+      setStatusMessage('Choose whose card to write first.');
+      return;
+    }
+
+    // An owner writing someone else's card confirms it, so their own chip is never linked to another member by mistake.
+    if (
+      selectedProfile.id !== ownCardId &&
+      !window.confirm(`Write ${selectedProfile.full_name}'s card link to this chip? The chip will be linked to ${selectedProfile.full_name}'s card.`)
+    ) {
       return;
     }
 
@@ -210,10 +220,7 @@ export function CardEncoder({ initialCards, isAdmin, offline }: CardEncoderProps
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100">
       <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
-        <Link href="/dashboard" className="mb-4 inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-400 hover:text-white">
-          <ArrowLeft className="h-3.5 w-3.5" />
-          Dashboard
-        </Link>
+        <BackButton href="/dashboard" className="mb-4" />
         <header className="mb-8 flex flex-col gap-3 border-b border-zinc-800/80 pb-6 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <div className="inline-flex items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-300">
@@ -284,6 +291,21 @@ export function CardEncoder({ initialCards, isAdmin, offline }: CardEncoderProps
         <div className="grid gap-6 lg:grid-cols-12">
           {/* Left Column: Vendor + Byte Budget + NFC Actions */}
           <section className="space-y-6 rounded-3xl border border-zinc-800/90 bg-zinc-900/60 p-6 shadow-xl lg:col-span-7">
+            {isAdmin && !ownCardId && !offline ? (
+              <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-100" data-testid="no-own-card">
+                <p className="font-semibold text-amber-300">You don’t have your own Velox card yet</p>
+                <p className="mt-1 text-xs leading-relaxed text-amber-100/80">
+                  To write your own NFC card, make your card first: your name, business and card address. Then come back here
+                  and it will be chosen for you. Writing a member’s card is still possible below, by choosing it.
+                </p>
+                <Link
+                  href="/onboarding"
+                  className="mt-3 inline-flex h-10 items-center rounded-xl bg-amber-400 px-4 text-sm font-bold text-zinc-950 hover:bg-amber-300"
+                >
+                  Make my card
+                </Link>
+              </div>
+            ) : null}
             <div>
               <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-400">
                 1. {isAdmin ? 'Select member' : 'Card owner'}
@@ -291,10 +313,11 @@ export function CardEncoder({ initialCards, isAdmin, offline }: CardEncoderProps
               <select
                 value={selectedProfileId}
                 onChange={(e) => handleSelectProfile(e.target.value)}
-                disabled={loadingProfiles || profiles.length <= 1}
+                disabled={loadingProfiles || (!isAdmin && profiles.length <= 1)}
                 className="mt-2 w-full rounded-xl border border-zinc-700 bg-zinc-950 px-4 py-3 text-sm text-white outline-none transition focus:border-emerald-500 disabled:opacity-90"
               >
                 {profiles.length === 0 ? <option value="">No cards available</option> : null}
+                {isAdmin && profiles.length > 0 ? <option value="">Choose whose card to write…</option> : null}
                 {profiles.map((vendor) => (
                   <option key={vendor.id} value={vendor.id}>
                     {vendor.full_name} {vendor.business_name ? `(${vendor.business_name})` : ''} — /{vendor.slug}

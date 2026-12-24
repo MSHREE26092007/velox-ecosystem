@@ -2,6 +2,7 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { ShoppingBag } from 'lucide-react';
 import { publishedPolicyLinks } from '@/lib/site/policies';
+import { BackButton } from '@/components/site/BackButton';
 
 /** Page frame for the card shop. */
 export function ShopShell({ title, subtitle, children, back }: { title: string; subtitle?: ReactNode; children: ReactNode; back?: { href: string; label: string } }) {
@@ -9,11 +10,9 @@ export function ShopShell({ title, subtitle, children, back }: { title: string; 
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100">
       <div className="mx-auto max-w-4xl space-y-6 px-4 py-6 sm:px-6 sm:py-8">
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold">
-          <Link href={back?.href ?? '/'} className="text-zinc-400 hover:text-white">
-            ← {back?.label ?? 'Velox Connect'}
-          </Link>
-          <Link href="/shop/orders" className="text-zinc-400 hover:text-white">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <BackButton href={back?.href ?? '/'} />
+          <Link href="/shop/orders" className="text-xs font-semibold text-zinc-400 hover:text-white">
             My orders
           </Link>
         </div>

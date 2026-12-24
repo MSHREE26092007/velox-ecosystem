@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { ArrowLeft, ExternalLink, Mail, MessageCircle, Phone } from 'lucide-react';
+import { ExternalLink, Mail, MessageCircle, Phone } from 'lucide-react';
 import { MessageStatusButton, SiteContactForm } from '@/components/owner/SupportInbox';
 import { PlatformSetupNotice } from '@/components/ui/AuthShell';
 import { formatDateTime } from '@/lib/format';
@@ -8,6 +8,7 @@ import { requirePlatformAdmin } from '@/lib/platform/session';
 import { getSiteContact, listSupportMessages, missingSellerDetails } from '@/lib/platform/support-inbox';
 import { SUPPORT_MESSAGE_STATUSES, SUPPORT_TOPIC_LABEL, type SupportMessageStatus } from '@/lib/validators/support';
 import { normalizePhoneForWhatsApp } from '@/lib/validators/velox';
+import { BackButton } from '@/components/site/BackButton';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Support | Velox owner console' };
@@ -33,10 +34,7 @@ export default async function OwnerSupportPage({ searchParams }: { searchParams:
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100">
       <div className="mx-auto max-w-5xl space-y-6 px-4 py-6 sm:px-6 sm:py-8">
-        <Link href="/owner" className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-400 hover:text-white">
-          <ArrowLeft className="h-3.5 w-3.5" />
-          Owner console
-        </Link>
+        <BackButton href="/owner" />
         <header className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <p className="text-xs font-bold uppercase tracking-wider text-sky-300">Velox owner console</p>

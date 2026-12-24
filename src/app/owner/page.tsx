@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { ArrowLeft, CreditCard, Database, Download, MessageSquare, Search, ShoppingBag } from 'lucide-react';
+import { CreditCard, Database, Download, MessageSquare, Search, ShoppingBag } from 'lucide-react';
 import { StateBadge } from '@/components/owner/StateBadge';
 import { SupportLogList } from '@/components/owner/SupportLogList';
 import { SupportSearch } from '@/components/owner/SupportSearch';
@@ -12,6 +12,7 @@ import { requirePlatformAdmin } from '@/lib/platform/session';
 import { recentSupportAccess } from '@/lib/platform/support';
 import { countNewSupportMessages } from '@/lib/platform/support-inbox';
 import type { ProvisioningState, TenantRecord } from '@/types/platform';
+import { BackButton } from '@/components/site/BackButton';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Owner console | Velox Connect' };
@@ -73,10 +74,7 @@ export default async function OwnerConsolePage({ searchParams }: { searchParams:
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100">
       <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
-        <Link href="/dashboard" className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-400 hover:text-white">
-          <ArrowLeft className="h-3.5 w-3.5" />
-          Dashboard
-        </Link>
+        <BackButton href="/dashboard" />
         <header>
           <p className="text-xs font-bold uppercase tracking-wider text-sky-300">Velox owner console</p>
           <h1 className="mt-1 text-2xl font-bold text-white">Members &amp; their workspaces</h1>

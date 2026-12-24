@@ -170,10 +170,10 @@ export default async function VendorDashboardPage({
       <div className="mx-auto max-w-5xl space-y-6 px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
         <header className="flex flex-col gap-4 border-b border-zinc-800 pb-5 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
-            <p className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-400">
+            <Link href="/" className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-400 hover:text-emerald-300">
               <ShieldCheck className="h-4 w-4 shrink-0" />
               Velox Connect
-            </p>
+            </Link>
             <h1 className="mt-1 break-words text-2xl font-bold text-white">Welcome, {profile.full_name}</h1>
             <Link
               href={`/c/${tenant.slug}`}

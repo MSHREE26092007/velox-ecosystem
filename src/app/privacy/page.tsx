@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { Nfc } from 'lucide-react';
 import { BUSINESS } from '@/components/policy/business';
 import { POLICY_DRAFT } from '@/components/policy/PolicyDraft';
+import { BackButton } from '@/components/site/BackButton';
 
 export const metadata: Metadata = {
   title: 'Privacy Policy | Velox Connect',
@@ -33,6 +34,7 @@ export default function PrivacyPolicyPage() {
   return (
     <main className="min-h-screen bg-zinc-950 px-4 py-10 text-[15px] leading-relaxed text-zinc-300">
       <div className="mx-auto w-full max-w-2xl">
+        <BackButton href="/" className="mb-6" />
         <Link href="/" className="mx-auto flex w-fit items-center gap-2 text-sm font-bold text-white">
           <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400">
             <Nfc className="h-5 w-5" />

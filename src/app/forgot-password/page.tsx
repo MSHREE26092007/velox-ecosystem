@@ -10,6 +10,7 @@ export default function ForgotPasswordPage() {
   if (!getControlPlaneEnv()) return <PlatformSetupNotice missing={missingPlatformSettings()} />;
   return (
     <AuthShell
+      back="/login"
       title="Reset your password"
       subtitle="Enter your account email and we will send you a link to choose a new password."
       footer={

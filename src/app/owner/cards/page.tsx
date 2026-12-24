@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { ArrowLeft, Download } from 'lucide-react';
+import { Download } from 'lucide-react';
 import { CardBatchCreator, CardBatchWriter, CardCodeActions } from '@/components/owner/CardBatchTools';
 import { PlatformSetupNotice } from '@/components/ui/AuthShell';
 import { formatDateTime } from '@/lib/format';
@@ -7,6 +7,7 @@ import { cardBatches, cardCodeStatus, listCardCodes, type CardCodeStatus } from 
 import { getControlPlaneEnv, missingPlatformSettings } from '@/lib/platform/env';
 import { requirePlatformAdmin } from '@/lib/platform/session';
 import { buildCardCodeUrl, formatCardCode } from '@/lib/validators/velox';
+import { BackButton } from '@/components/site/BackButton';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Pre-written cards | Velox owner console' };
@@ -32,10 +33,7 @@ export default async function OwnerCardsPage({ searchParams }: { searchParams: P
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100">
       <div className="mx-auto max-w-5xl space-y-6 px-4 py-6 sm:px-6 sm:py-8">
-        <Link href="/owner" className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-400 hover:text-white">
-          <ArrowLeft className="h-3.5 w-3.5" />
-          Owner console
-        </Link>
+        <BackButton href="/owner" />
         <header>
           <p className="text-xs font-bold uppercase tracking-wider text-sky-300">Velox owner console</p>
           <h1 className="mt-1 text-2xl font-bold text-white">Pre-written cards</h1>

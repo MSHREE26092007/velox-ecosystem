@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import type { ReactNode } from 'react';
-import { ArrowLeft, ExternalLink } from 'lucide-react';
+import { ExternalLink } from 'lucide-react';
 import { CardDetailsForm } from '@/components/owner/CardDetailsForm';
 import { CustomerDatabasePanel, UsageCheckButton } from '@/components/owner/CustomerDatabasePanel';
 import { StateBadge } from '@/components/owner/StateBadge';
@@ -19,6 +19,7 @@ import { requirePlatformAdmin } from '@/lib/platform/session';
 import { recentSupportAccess, tenantStats } from '@/lib/platform/support';
 import { loadTenantMigrations } from '@/lib/platform/tenant-schema';
 import { isCustomerOwned, isSharedTenant } from '@/lib/platform/tenant-db';
+import { BackButton } from '@/components/site/BackButton';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Member | Velox owner console' };
@@ -72,10 +73,7 @@ export default async function OwnerTenantPage({ params }: { params: Promise<{ id
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100">
       <div className="mx-auto max-w-4xl space-y-6 px-4 py-6 sm:px-6 sm:py-8">
-        <Link href="/owner" className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-400 hover:text-white">
-          <ArrowLeft className="h-3.5 w-3.5" />
-          All members
-        </Link>
+        <BackButton href="/owner" />
 
         <header className="flex flex-col items-start gap-3 sm:flex-row sm:justify-between">
           <div className="min-w-0">

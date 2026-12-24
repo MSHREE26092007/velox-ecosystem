@@ -4,6 +4,7 @@ import { PlatformSetupNotice } from '@/components/ui/AuthShell';
 import { searchDirectory } from '@/lib/platform/control-plane';
 import { getControlPlaneEnv, missingPlatformSettings } from '@/lib/platform/env';
 import type { DirectoryListing } from '@/types/platform';
+import { BackButton } from '@/components/site/BackButton';
 
 export const dynamic = 'force-dynamic';
 export const metadata = {
@@ -97,6 +98,7 @@ export default async function DirectoryPage({ searchParams }: { searchParams: Pr
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100">
       <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
+        <BackButton href="/" className="mb-6" />
         <header className="flex flex-wrap items-center justify-between gap-3">
           <Link href="/" className="flex items-center gap-2 text-sm font-bold text-white">
             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400">

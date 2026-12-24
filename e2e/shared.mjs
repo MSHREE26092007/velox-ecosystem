@@ -1361,6 +1361,119 @@ await step('check-in and the links editor fit a phone screen', async () => {
   await phone.context().close();
 });
 
+await step('back buttons: the card writer, POS, check-in, directory, shop, owner console and A\u2019s own card each have a clear back button to the dashboard', async () => {
+  const phone = await newPage('A-back-phone', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, storageState: await pageA.context().storageState() });
+  const back = phone.locator('[data-back-button]').first();
+  const backToDashboard = async (where) => {
+    await back.waitFor();
+    const box = await back.boundingBox();
+    assert.ok(box.height >= 40 && box.y < 160, `${where}: the back button is ${Math.round(box.height)}px tall at y=${Math.round(box.y)}`);
+    await back.click();
+    await phone.waitForURL((url) => url.pathname === '/dashboard' && !url.search, { timeout: 15000 });
+  };
+  for (const [name, path] of [['Encode card', '/admin/encode'], ['Velox Pay POS', '/pos'], ['Entry check-in', '/checkin'], ['Directory', '/directory'], ['Buy cards', '/shop'], ['Owner console', '/owner']]) {
+    await phone.goto(`${APP}/dashboard`);
+    await phone.getByRole('link', { name, exact: true }).first().click();
+    await phone.waitForURL((url) => url.pathname === path, { timeout: 15000 });
+    await backToDashboard(path);
+  }
+  // A opens their own card from the dashboard, and comes back.
+  await phone.goto(`${APP}/dashboard`);
+  await phone.locator(`a[href="/c/${A.slug}"]`).first().click();
+  await phone.waitForURL((url) => url.pathname === `/c/${A.slug}`, { timeout: 15000 });
+  await backToDashboard('own card');
+  await phone.context().close();
+  // Opened straight from a tap, the card page shows no back button: there is nowhere to go back to.
+  const visitor = await newPage('back-visitor', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await visitor.goto(`${APP}/c/${A.slug}`);
+  await visitor.waitForTimeout(800);
+  assert.equal(await visitor.locator('[data-back-button]').count(), 0, 'a visitor who tapped the card sees a back button');
+  await visitor.context().close();
+});
+
+/** A stand-in for Android Chrome's Web NFC and a blank NTAG card: writes are kept, and reading returns them. */
+function fakeNfcReader() {
+  window.__nfcWrites = [];
+  window.NDEFReader = class FakeNDEFReader {
+    constructor() {
+      this.onreading = null;
+      this.onreadingerror = null;
+    }
+    async write(message) {
+      window.__nfcWrites.push(JSON.parse(JSON.stringify(message)));
+      window.__nfcCardUrl = message.records[0].data;
+    }
+    async scan({ signal } = {}) {
+      setTimeout(() => {
+        if (signal?.aborted) return;
+        const bytes = new TextEncoder().encode(window.__nfcCardUrl ?? '');
+        this.onreading?.({
+          serialNumber: '04:a1:b2:c3:d4:e5:f6',
+          message: { records: [{ recordType: 'url', data: new DataView(bytes.buffer), encoding: 'utf-8' }] },
+        });
+      }, 200);
+    }
+  };
+}
+
+await step('card writer: on Android it writes the card link to the chip, reads it back, links the chip to the card, and refuses the same chip for another member', async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, timezoneId: 'Asia/Kolkata', locale: 'en-IN', storageState: await pageA.context().storageState() });
+  await context.addInitScript(fakeNfcReader);
+  const phone = watch(await context.newPage(), 'A-nfc-writer');
+  await phone.goto(`${APP}/admin/encode`);
+  const select = phone.locator('select').first();
+  const pick = async (slug) => {
+    const value = await select.evaluate((el, wanted) => [...el.options].find((option) => option.textContent.includes(`/${wanted}`))?.value, slug);
+    assert.ok(value, `the writer offers no card for /${slug}`);
+    await select.selectOption(value);
+  };
+  await pick(A.slug);
+  await phone.getByRole('button', { name: 'Write & Verify Card' }).click();
+  await phone.getByText(/Encoded & verified .* bound UID 04:A1:B2:C3:D4:E5:F6/).waitFor({ timeout: 20000 });
+  const written = await phone.evaluate(() => window.__nfcWrites);
+  assert.equal(written.length, 1, 'one write to the chip');
+  assert.equal(written[0].records[0].recordType, 'url');
+  assert.ok(written[0].records[0].data.startsWith(`${APP}/c/${A.slug}`), `the chip got ${written[0].records[0].data}`);
+  const [tenant] = await mockSql(`select card_uid from public.tenants where slug = $1`, [A.slug]);
+  assert.equal(tenant.card_uid, '04:A1:B2:C3:D4:E5:F6', 'the chip is linked to A\u2019s card');
+  // A tap on the written link opens A's card.
+  const tap = await newPage('nfc-tap', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await tap.goto(written[0].records[0].data);
+  await tap.getByText(A.name).first().waitFor();
+  await tap.context().close();
+  // The same chip can't be linked to a second member. Writing someone else's card asks first, naming them.
+  await pick(B.slug);
+  // (The page helper accepts every dialog; this only records what was asked.)
+  const asked = new Promise((resolve) => phone.once('dialog', (dialog) => resolve(dialog.message())));
+  await phone.getByRole('button', { name: 'Write & Verify Card' }).click();
+  assert.ok((await asked).includes(`Write ${B.name}'s card link to this chip?`), 'the owner is asked before writing another member\u2019s card');
+  await phone.getByText('This NFC card is already linked to another member').waitFor({ timeout: 20000 });
+  await context.close();
+});
+
+await step('card writer: an owner\u2019s own card is chosen first; an owner with no card gets none chosen and a link to make one', async () => {
+  // B, made an owner for this step, opens the writer: B's own card is chosen, though A's name sorts first.
+  await mockSql(`insert into public.platform_admins (user_id) select id from auth.users where email = $1 on conflict do nothing`, [B.email]);
+  const ownerB = await newPage('B-writer', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, storageState: await pageB.context().storageState() });
+  await ownerB.goto(`${APP}/admin/encode`);
+  const chosen = await ownerB.locator('select').first().evaluate((el) => el.options[el.selectedIndex]?.textContent ?? '');
+  assert.ok(chosen.includes(`/${B.slug}`), `the writer chose "${chosen}" for B`);
+  await ownerB.context().close();
+  await mockSql(`delete from public.platform_admins where user_id = (select id from auth.users where email = $1)`, [B.email]);
+  // The Google owner from earlier has no card: nothing is chosen, writing is off, and the writer links to making a card.
+  const ownerD = await newPage('D-writer', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await ownerD.goto(`${APP}/login`);
+  await ownerD.getByRole('button', { name: 'Continue with Google' }).click();
+  await ownerD.waitForURL('**/onboarding', { timeout: 20000 });
+  await ownerD.goto(`${APP}/admin/encode`);
+  assert.equal(await ownerD.locator('select').first().inputValue(), '', 'a card is chosen for an owner without one');
+  assert.ok(await ownerD.getByRole('button', { name: 'Write & Verify Card' }).isDisabled(), 'writing is possible with no card chosen');
+  await ownerD.getByText('You don\u2019t have your own Velox card yet').waitFor();
+  await ownerD.getByRole('link', { name: 'Make my card' }).click();
+  await ownerD.waitForURL('**/onboarding', { timeout: 15000 });
+  await ownerD.context().close();
+});
+
 await browser.close();
 console.log(`\n${passed} passed, ${failed} failed`);
 if (problems.length) console.log(problems.map((p) => ` - ${p}`).join('\n'));
