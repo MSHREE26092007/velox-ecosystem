@@ -54,6 +54,10 @@ export default function HomeStory({ children }: { children: ReactNode }) {
         const box = anchor.getBoundingClientRect();
         return box.top + box.height / 2;
       });
+      // On phones and tablets the stage sits in the page between the hero text and the first feature, so the opening
+      // plays while the stage itself is at the focus line: the opening is measured from the stage's centre.
+      const stageBox = stageRef.current?.getBoundingClientRect();
+      if (!wide.matches && stageBox && centers.length) centers[0] = stageBox.top + stageBox.height / 2;
       const position = storyPosition(centers, window.innerHeight * (wide.matches ? 0.5 : 0.72));
       positionRef.current = position;
       engineRef.current?.setStory(position);

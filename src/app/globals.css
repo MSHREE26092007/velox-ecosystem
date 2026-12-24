@@ -26,18 +26,18 @@ body {
   }
 }
 
-/* The NFC cursor (src/components/site/NfcCursor.tsx). With a mouse the arrow is hidden everywhere except over fields
-   that take typing, which keep the browser's own cursor. */
-html.nfc-cursor-on,
-html.nfc-cursor-on * {
+/* The NFC cursor (src/components/site/NfcCursor.tsx). While it is drawn (nfc-cursor-live) the arrow is hidden everywhere
+   except over fields that take typing, which keep the browser's own cursor. */
+html.nfc-cursor-live,
+html.nfc-cursor-live * {
   cursor: none !important;
 }
 
-html.nfc-cursor-on input:not([type='button'], [type='submit'], [type='reset'], [type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'], [type='image']),
-html.nfc-cursor-on textarea,
-html.nfc-cursor-on select,
-html.nfc-cursor-on [contenteditable]:not([contenteditable='false']),
-html.nfc-cursor-on [contenteditable]:not([contenteditable='false']) * {
+html.nfc-cursor-live input:not([type='button'], [type='submit'], [type='reset'], [type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'], [type='image']),
+html.nfc-cursor-live textarea,
+html.nfc-cursor-live select,
+html.nfc-cursor-live [contenteditable]:not([contenteditable='false']),
+html.nfc-cursor-live [contenteditable]:not([contenteditable='false']) * {
   cursor: auto !important;
 }
 
@@ -52,6 +52,8 @@ html.nfc-cursor-on [contenteditable]:not([contenteditable='false']) * {
 
 .nfc-fx {
   z-index: 2147483646;
+  /* shown only while a ripple or trail is alive (NfcCursor sets it) */
+  visibility: hidden;
 }
 
 .nfc-cursor {
@@ -65,6 +67,12 @@ html.nfc-cursor-on [contenteditable]:not([contenteditable='false']) * {
   top: 0;
   will-change: transform;
   transition: opacity 160ms ease;
+}
+
+/* Where the NFC cursor is off (touch screens, high contrast), its parts aren't rendered at all. */
+html:not(.nfc-cursor-on) .nfc-cursor-pointer,
+html:not(.nfc-cursor-on) .nfc-cursor-ring {
+  display: none;
 }
 
 .nfc-cursor[data-visible='0'] .nfc-cursor-pointer,
@@ -110,14 +118,18 @@ html.nfc-cursor-on [contenteditable]:not([contenteditable='false']) * {
   stroke-width: 2;
   stroke-linecap: round;
   opacity: 0.3;
+}
+
+/* The arcs pulse only while the cursor is drawn. */
+.nfc-cursor[data-visible='1']:not([data-mode='native']) .nfc-cursor-arc {
   animation: nfc-arc-pulse 1.2s ease-in-out infinite;
 }
 
-.nfc-cursor-arc:nth-child(2) {
+.nfc-cursor[data-visible='1']:not([data-mode='native']) .nfc-cursor-arc:nth-child(2) {
   animation-delay: 150ms;
 }
 
-.nfc-cursor-arc:nth-child(3) {
+.nfc-cursor[data-visible='1']:not([data-mode='native']) .nfc-cursor-arc:nth-child(3) {
   animation-delay: 300ms;
 }
 
@@ -155,7 +167,8 @@ html.nfc-cursor-on [contenteditable]:not([contenteditable='false']) * {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .nfc-cursor-arc {
+  .nfc-cursor-arc,
+  .nfc-cursor[data-visible='1']:not([data-mode='native']) .nfc-cursor-arc {
     animation: none;
     opacity: 0.8;
   }
@@ -163,5 +176,14 @@ html.nfc-cursor-on [contenteditable]:not([contenteditable='false']) * {
   .nfc-cursor-arcs,
   .nfc-cursor-ring {
     transition: opacity 160ms ease;
+  }
+}
+
+/* A backstop for high contrast: the browser's own pointer, and none of the NFC cursor's parts. */
+@media (forced-colors: active) {
+  .nfc-cursor-pointer,
+  .nfc-cursor-ring,
+  .nfc-fx {
+    display: none;
   }
 }

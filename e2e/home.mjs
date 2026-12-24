@@ -217,10 +217,31 @@ await step('home: scrolling walks the 3D phone through the six screens', async (
   assert.ok(state === '3d' || (state === 'still' && fallback === 'slow'), `stage is ${state} (${fallback})`);
 });
 
+await step('home: on a phone the opening tap keeps playing until the first feature card is on screen', async () => {
+  const small = await newPage('phone-story', { viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true });
+  await small.goto(APP);
+  const stage = small.locator('[data-home-stage]');
+  await stage.waitFor();
+  const settle = () => small.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 120)))));
+  // Scroll until the first feature card is just below the screen: the whole phone is in view.
+  const card = small.locator('[data-story-anchor="contact"] [data-story-card]');
+  await card.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - window.innerHeight - 20));
+  await settle();
+  const box = await stage.boundingBox();
+  assert.ok(box.y >= -1 && box.y + box.height <= 741, `the stage is not fully in view (top ${box.y}, height ${box.height})`);
+  assert.equal(await stage.getAttribute('data-step'), 'hero', 'the story started before its first card was on screen');
+  // With the card at the focus line, the story has moved on.
+  await card.evaluate((el) => { const b = el.getBoundingClientRect(); window.scrollBy(0, b.top + b.height / 2 - window.innerHeight * 0.72); });
+  await small.locator('[data-home-stage][data-step="contact"]').waitFor();
+  await small.context().close();
+});
+
 await step('cursor: on a computer the NFC cursor replaces the arrow and locks onto links', async () => {
   await page.goto(APP);
   await page.locator('[data-nfc-cursor][data-ready="1"]').waitFor();
   assert.ok(await page.evaluate(() => document.documentElement.classList.contains('nfc-cursor-on')));
+  await page.mouse.move(640, 430);
+  await page.locator('[data-nfc-cursor][data-visible="1"]').waitFor();
   assert.equal(await page.evaluate(() => getComputedStyle(document.body).cursor), 'none');
   await page.getByRole('link', { name: 'Shop', exact: true }).first().hover();
   await page.locator('[data-nfc-cursor][data-mode="interactive"][data-visible="1"]').waitFor();
@@ -284,6 +305,71 @@ await step('cursor: with reduce motion the NFC cursor stays still, with no trail
   assert.equal(await litPixels(calm, '[data-nfc-fx]', { x: 0, y: 0, width: 1280, height: 860 }), 0);
   await calm.mouse.up();
   await calm.context().close();
+});
+const bodyCursor = (p) => p.evaluate(() => getComputedStyle(document.body).cursor);
+await step('cursor: a resting mouse keeps its arrow until the NFC cursor is drawn, and gets it back when the mouse leaves', async () => {
+  const rest = await newPage('cursor-rest');
+  await rest.goto(APP);
+  await rest.locator('[data-nfc-cursor][data-ready="1"]').waitFor();
+  assert.notEqual(await bodyCursor(rest), 'none', 'the arrow vanished before the NFC cursor was drawn');
+  await rest.mouse.move(500, 400);
+  await rest.locator('[data-nfc-cursor][data-visible="1"]').waitFor();
+  assert.equal(await bodyCursor(rest), 'none');
+  await rest.evaluate(() => document.body.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: null })));
+  await rest.locator('[data-nfc-cursor][data-visible="0"]').waitFor();
+  assert.notEqual(await bodyCursor(rest), 'none', 'the arrow stayed hidden after the mouse left');
+  await rest.context().close();
+});
+await step('cursor: a pen keeps the system pointer', async () => {
+  const pen = await newPage('cursor-pen');
+  await pen.goto(APP);
+  await pen.locator('[data-nfc-cursor][data-ready="1"]').waitFor();
+  await pen.mouse.move(500, 400);
+  await pen.locator('[data-nfc-cursor][data-visible="1"]').waitFor();
+  await pen.evaluate(() => document.body.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerType: 'pen', clientX: 520, clientY: 410 })));
+  await pen.locator('[data-nfc-cursor][data-visible="0"]').waitFor();
+  assert.notEqual(await bodyCursor(pen), 'none', 'a pen was left with no pointer');
+  await pen.context().close();
+});
+await step('cursor: high-contrast and more-contrast settings keep the system pointer', async () => {
+  for (const options of [{ forcedColors: 'active' }, { contrast: 'more' }]) {
+    const p = await newPage('cursor-contrast', options);
+    await p.goto(APP);
+    await p.locator('[data-nfc-cursor][data-ready="1"]').waitFor();
+    await p.mouse.move(500, 400);
+    await p.waitForTimeout(150);
+    assert.equal(await p.evaluate(() => document.documentElement.classList.contains('nfc-cursor-on')), false, JSON.stringify(options));
+    assert.notEqual(await bodyCursor(p), 'none', JSON.stringify(options));
+    await p.context().close();
+  }
+});
+await step('cursor: it costs nothing while it shows nothing', async () => {
+  const idle = (p) => p.evaluate(() => {
+    const fx = document.querySelector('[data-nfc-fx]');
+    return { pulse: getComputedStyle(document.querySelector('.nfc-cursor-arc')).animationName, pixels: fx.width * fx.height, shown: getComputedStyle(fx).visibility };
+  });
+  // A phone: nothing pulses, and the effects layer holds no picture until a touch.
+  const phone = await newPage('cursor-idle-phone', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await phone.goto(APP);
+  await phone.locator('[data-nfc-cursor][data-ready="1"]').waitFor();
+  let state = await idle(phone);
+  assert.equal(state.pulse, 'none', 'the arcs pulse on a phone');
+  assert.ok(state.pixels <= 1 && state.shown === 'hidden', `the effects layer is held on a phone (${JSON.stringify(state)})`);
+  await phone.context().close();
+  // A computer: the arcs pulse only while the cursor is drawn, and a click's picture is freed once it fades.
+  const desk = await newPage('cursor-idle-desk');
+  await desk.goto(APP);
+  await desk.locator('[data-nfc-cursor][data-ready="1"]').waitFor();
+  assert.equal((await idle(desk)).pulse, 'none', 'the arcs pulse before the cursor is drawn');
+  await desk.mouse.move(500, 400);
+  await desk.locator('[data-nfc-cursor][data-visible="1"]').waitFor();
+  assert.equal((await idle(desk)).pulse, 'nfc-arc-pulse');
+  await desk.mouse.down();
+  state = await idle(desk);
+  await desk.mouse.up();
+  assert.ok(state.pixels > 1 && state.shown === 'visible', `the click had nowhere to draw (${JSON.stringify(state)})`);
+  await desk.waitForFunction(() => { const fx = document.querySelector('[data-nfc-fx]'); return fx.width * fx.height <= 1; }, null, { timeout: 5000 });
+  await desk.context().close();
 });
 
 await browser.close();
