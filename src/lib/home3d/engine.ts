@@ -365,7 +365,7 @@ export function createHomeEngine(canvas: HTMLCanvasElement, options: EngineOptio
       const appear = easeOut(clamp(wFounders * 1.25 - i * 0.08, 0, 1));
       const angle = clock * 0.42 + (i * Math.PI) / 2;
       const reach = 0.8 + 0.2 * appear;
-      avatar.position.set(Math.cos(angle) * 1.2 * reach, 0.1 + Math.sin(angle) * 1.85 * reach, -0.3 + Math.sin(angle + 0.6) * 0.25);
+      avatar.position.set(Math.cos(angle) * 1.2 * reach, 0.1 + Math.sin(angle) * 1.72 * reach, -0.3 + Math.sin(angle + 0.6) * 0.25);
       objects.fadeAvatars[i](appear);
     });
 
