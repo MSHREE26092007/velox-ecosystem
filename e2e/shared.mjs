@@ -172,6 +172,9 @@ await step('home, sign-up, shop and sitemap link to the five policy pages, which
   await page.goto(`${APP}/signup`);
   assert.equal(await page.getByRole('link', { name: 'Privacy Policy' }).getAttribute('href'), '/privacy', 'sign-up links the privacy policy');
   await page.goto(`${APP}/shop`);
+  await page.getByText('The shop is closed right now').waitFor();
+  await page.getByRole('heading', { name: 'How ordering works', level: 2 }).waitFor();
+  assert.equal(await page.getByRole('link', { name: /Get a quote/ }).getAttribute('href'), '/bulk-orders', 'a closed shop still points teams to quotes');
   const shopLinks = page.getByRole('navigation', { name: 'Shop policies' });
   assert.equal(await shopLinks.getByRole('link', { name: 'Refunds & cancellations' }).getAttribute('href'), '/refunds');
   const sitemap = await (await fetch(`${APP}/sitemap.xml`)).text();
@@ -1221,6 +1224,24 @@ await step('bulk orders: the owner sees the quote request in the Support inbox w
   await shot(pageA, '42-owner-support-bulk');
   await item.getByRole('button', { name: 'Mark as done' }).click();
   await pageA.getByText('No new messages.').waitFor({ timeout: 15000 });
+});
+
+await step('shop: how ordering works sits under the open catalog, with five steps and a link to team quotes', async () => {
+  const buyer = await newPage('shop-steps', PHONE_CONTEXT);
+  await buyer.goto(`${APP}/shop`);
+  assert.equal(await buyer.getByText('The shop is closed right now').count(), 0, 'the shop is open at this point');
+  const how = buyer.locator('section', { has: buyer.getByRole('heading', { name: 'How ordering works', level: 2 }) });
+  assert.equal(await how.locator('ol > li').count(), 5);
+  for (const title of ['Choose your cards', 'Sign in and add your address', 'Pay by UPI', 'We ship it', 'Tap to activate']) {
+    await how.getByText(title, { exact: true }).waitFor();
+  }
+  await how.getByText('usually ship within 1–2 days', { exact: false }).waitFor();
+  const overflow = await buyer.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  assert.ok(overflow <= 1, `the shop scrolls sideways by ${overflow}px on a phone`);
+  await shot(buyer, '43-shop-how-ordering');
+  await how.getByRole('link', { name: /Get a quote/ }).click();
+  await buyer.waitForURL(onPath('/bulk-orders'));
+  await buyer.context().close();
 });
 await step('links: A adds social media, a store, a payment page and a map; bad links are explained; order can change', async () => {
   await pageA.goto(`${APP}/dashboard`);

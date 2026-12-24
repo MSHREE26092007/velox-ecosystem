@@ -1,3 +1,4 @@
+import { HowOrderingWorks } from '@/components/shop/HowOrderingWorks';
 import { ShopCatalog } from '@/components/shop/ShopCatalog';
 import { ShopShell } from '@/components/shop/ShopShell';
 import { PlatformSetupNotice } from '@/components/ui/AuthShell';
@@ -34,6 +35,7 @@ export default async function ShopPage() {
           <p className="mt-1 text-sm text-zinc-400">Please check back soon.</p>
         </div>
       )}
+      <HowOrderingWorks />
     </ShopShell>
   );
 }
