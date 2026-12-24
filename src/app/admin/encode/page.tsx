@@ -9,14 +9,14 @@ export const metadata = { title: 'NFC Card Encoder | Velox Connect' };
 
 export default async function AdminEncodePage() {
   // Without a configured platform the encoder still validates slugs and exports QR codes.
-  if (!getControlPlaneEnv()) return <CardEncoder initialCards={[]} isAdmin={false} offline />;
+  if (!getControlPlaneEnv()) return <CardEncoder initialCards={[]} isAdmin={false} offline ownCardId={null} />;
 
   const user = await requireUser('/admin/encode');
   const isAdmin = await getIsPlatformAdmin();
-  if (!isAdmin) {
-    const tenant = await getMyTenant();
-    if (!tenant || tenant.provisioning_state !== 'active') redirect('/onboarding');
-  }
+  const tenant = await getMyTenant();
+  const ownActive = tenant && tenant.provisioning_state === 'active' ? tenant : null;
+  if (!isAdmin && !ownActive) redirect('/onboarding');
   const cards = await listEncoderCards(user.id, isAdmin);
-  return <CardEncoder initialCards={cards} isAdmin={isAdmin} offline={false} />;
+  // Only the user's own card is chosen at first: an owner writes someone else's card by choosing it on purpose.
+  return <CardEncoder initialCards={cards} isAdmin={isAdmin} offline={false} ownCardId={ownActive?.id ?? null} />;
 }

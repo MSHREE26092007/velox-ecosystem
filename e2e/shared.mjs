@@ -1441,11 +1441,37 @@ await step('card writer: on Android it writes the card link to the chip, reads i
   await tap.goto(written[0].records[0].data);
   await tap.getByText(A.name).first().waitFor();
   await tap.context().close();
-  // The same chip can't be linked to a second member.
+  // The same chip can't be linked to a second member. Writing someone else's card asks first, naming them.
   await pick(B.slug);
+  // (The page helper accepts every dialog; this only records what was asked.)
+  const asked = new Promise((resolve) => phone.once('dialog', (dialog) => resolve(dialog.message())));
   await phone.getByRole('button', { name: 'Write & Verify Card' }).click();
+  assert.ok((await asked).includes(`Write ${B.name}'s card link to this chip?`), 'the owner is asked before writing another member\u2019s card');
   await phone.getByText('This NFC card is already linked to another member').waitFor({ timeout: 20000 });
   await context.close();
+});
+
+await step('card writer: an owner\u2019s own card is chosen first; an owner with no card gets none chosen and a link to make one', async () => {
+  // B, made an owner for this step, opens the writer: B's own card is chosen, though A's name sorts first.
+  await mockSql(`insert into public.platform_admins (user_id) select id from auth.users where email = $1 on conflict do nothing`, [B.email]);
+  const ownerB = await newPage('B-writer', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, storageState: await pageB.context().storageState() });
+  await ownerB.goto(`${APP}/admin/encode`);
+  const chosen = await ownerB.locator('select').first().evaluate((el) => el.options[el.selectedIndex]?.textContent ?? '');
+  assert.ok(chosen.includes(`/${B.slug}`), `the writer chose "${chosen}" for B`);
+  await ownerB.context().close();
+  await mockSql(`delete from public.platform_admins where user_id = (select id from auth.users where email = $1)`, [B.email]);
+  // The Google owner from earlier has no card: nothing is chosen, writing is off, and the writer links to making a card.
+  const ownerD = await newPage('D-writer', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await ownerD.goto(`${APP}/login`);
+  await ownerD.getByRole('button', { name: 'Continue with Google' }).click();
+  await ownerD.waitForURL('**/onboarding', { timeout: 20000 });
+  await ownerD.goto(`${APP}/admin/encode`);
+  assert.equal(await ownerD.locator('select').first().inputValue(), '', 'a card is chosen for an owner without one');
+  assert.ok(await ownerD.getByRole('button', { name: 'Write & Verify Card' }).isDisabled(), 'writing is possible with no card chosen');
+  await ownerD.getByText('You don\u2019t have your own Velox card yet').waitFor();
+  await ownerD.getByRole('link', { name: 'Make my card' }).click();
+  await ownerD.waitForURL('**/onboarding', { timeout: 15000 });
+  await ownerD.context().close();
 });
 
 await browser.close();

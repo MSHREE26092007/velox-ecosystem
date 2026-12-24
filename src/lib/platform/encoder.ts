@@ -23,7 +23,11 @@ export function toEncoderCard(tenant: EncoderCard): EncoderCard {
 /** Platform admins see every active member; a member sees only their own card. */
 export async function listEncoderCards(userId: string, isAdmin: boolean): Promise<EncoderCard[]> {
   if (isAdmin) {
-    return (await listActiveTenants()).map(toEncoderCard).sort((a, b) => a.full_name.localeCompare(b.full_name));
+    // The owner's own card comes first; the rest by name.
+    const mine = (tenant: { owner_user_id: string }) => (tenant.owner_user_id === userId ? 1 : 0);
+    return (await listActiveTenants())
+      .sort((a, b) => mine(b) - mine(a) || a.full_name.localeCompare(b.full_name))
+      .map(toEncoderCard);
   }
   const own = await getTenantForOwner(userId);
   return own && own.provisioning_state === 'active' ? [toEncoderCard(own)] : [];
