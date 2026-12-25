@@ -13,7 +13,8 @@ import {
   type Mesh,
 } from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { LOOP_SECONDS, nextClock, WORKFLOWS } from './workflow-beats';
+import { passes } from './timeline';
+import { LOOP_SECONDS, nextClock, WORKFLOW_TAPS, WORKFLOWS } from './workflow-beats';
 import { buildWorkflow, type WorkflowScene } from './workflow-scenes';
 
 // Draws the workflow in view on a small canvas of its own, which the page lays over the space under that chapter's
@@ -30,6 +31,8 @@ export type WorkflowEngineOptions = {
   coarse: boolean;
   /** Drawing failed or the browser took the 3D context away; nothing is drawn any more. */
   onFail(): void;
+  /** A card touches a phone or a terminal, and can be seen doing so. */
+  onTap?(): void;
 };
 
 const FOV = 30;
@@ -107,7 +110,10 @@ export function createWorkflowEngine(canvas: HTMLCanvasElement, options: Workflo
     const dt = last ? Math.min(0.05, (now - last) / 1000) : 0;
     last = now;
     try {
+      const before = clock;
       clock = nextClock(clock, opacity, dt);
+      const tap = WORKFLOW_TAPS[WORKFLOWS[index]];
+      if (tap !== undefined && opacity >= 0.5 && passes(tap * LOOP_SECONDS, LOOP_SECONDS, before, clock)) options.onTap?.();
       need(index).play((clock / LOOP_SECONDS) % 1, clock);
       renderer.render(scene, camera);
       canvas.dataset.drawn = WORKFLOWS[index];

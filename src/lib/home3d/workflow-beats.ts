@@ -57,6 +57,9 @@ export function contactBeats(t: number): { tap: number; wave: number; fly: numbe
   return { tap: Math.sin(Math.PI * ramp(0.02, 0.2, t)), wave: ramp(0.08, 0.34, t), fly: ramp(0.2, 0.55, t), saved: during(0.55, t) };
 }
 
+/** Where in a play (0 to 1) a card touches something, for the workflows in which one does. */
+export const WORKFLOW_TAPS: Partial<Record<WorkflowId, number>> = { contact: 0.11, pay: 0.24 };
+
 /** Three products leave the catalog one after another; the quote counts each as it arrives. */
 export function catalogBeats(t: number): { tiles: number[]; count: number } {
   const starts = [0.08, 0.25, 0.42];

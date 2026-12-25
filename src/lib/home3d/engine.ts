@@ -19,7 +19,7 @@ import { poseAt, type Pose } from './poses';
 import { initialQuality, nextQuality, rested } from './quality';
 import type { ScreenId } from './screens';
 import { stepAt, type StoryStep } from './story';
-import { tapFrame, type TapFrame } from './timeline';
+import { LOOP_SECONDS, passes, TAP_SECONDS, tapFrame, type TapFrame } from './timeline';
 
 export type FallbackReason = 'slow' | 'lost' | 'error';
 
@@ -30,6 +30,8 @@ export type EngineOptions = {
   onFallback(reason: FallbackReason): void;
   /** Asked before giving up as too slow. True when something else on the page was turned off, so it is worth going on. */
   shedLoad?(): boolean;
+  /** A card touches the phone, and can be seen doing so. */
+  onTap?(): void;
 };
 
 export type HomeEngine = {
@@ -261,7 +263,10 @@ export function createHomeEngine(canvas: HTMLCanvasElement, options: EngineOptio
     } else if (inStory && stepAt(story) !== step) {
       enterStep(stepAt(story), shownScreen(tapFrame(tapClock)));
     }
-    if (!inStory) tapClock += dt;
+    if (!inStory) {
+      if (passes(TAP_SECONDS, LOOP_SECONDS, tapClock, tapClock + dt)) options.onTap?.();
+      tapClock += dt;
+    }
     if (sweep < 1) sweep = Math.min(1, sweep + dt / SWEEP_SECONDS);
     const loop = tapFrame(tapClock);
 
@@ -278,9 +283,13 @@ export function createHomeEngine(canvas: HTMLCanvasElement, options: EngineOptio
 
     // pay: the wallet card's one tap
     const wPay = weight(story, 4);
-    if (inStory) payClock = Math.min(PAY_END, payClock + dt);
-    const pay = tapFrame(payClock);
     const payShows = Math.min(1, wPay * 2);
+    if (inStory) {
+      const next = Math.min(PAY_END, payClock + dt);
+      if (payShows >= 0.5 && passes(TAP_SECONDS, LOOP_SECONDS, payClock, next)) options.onTap?.();
+      payClock = next;
+    }
+    const pay = tapFrame(payClock);
     const bump = inStory ? pay.bump * payShows : loop.bump;
 
     const float = Math.sin((clock / FLOAT_SECONDS) * Math.PI * 2) * FLOAT;

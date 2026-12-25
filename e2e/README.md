@@ -29,7 +29,7 @@ SKIP_BUILD=1 bash e2e/run.sh customer
 | `shared.mjs` | One shared database (the default) | Sign-up, card editing, the founder directory, a visitor tapping a card on a phone, leads, wallets and the POS screen, card stats, data export, isolation between members, the owner console, password reset (also from another browser), Google sign-in, pre-written cards, the card shop with UPI, Contact us and the support inbox, links and Direct link mode, entry check-in |
 | `customer.mjs` | Members' own databases | The owner connecting a member's own Supabase project, setup and update SQL, key changes, storage checks, moving a member to the shared database, owner actions that overlap, the support access log, the owner's own card going live without a member database |
 | `dedicated.mjs` | A separate database per member, created by Velox | Connecting Supabase on the setup page, a database created for each member, isolation between member databases, recovery from a lost response, storing a member's keys again, password reset, Google sign-in |
-| `home.mjs` | One shared database | The home page, its 3D stage and still phone, the 3D workflows under its texts and their still pictures, and the NFC cursor |
+| `home.mjs` | One shared database | The home page, its 3D stage and still phone, the 3D workflows under its texts and their still pictures, the sound of the 3D taps, and the NFC cursor |
 
 `workflow-stills.mjs` is not a test: it remakes the still pictures in `public/home/` from the 3D workflows. Run it
 after changing one of them, with the site running: `node e2e/workflow-stills.mjs http://localhost:3000`.
