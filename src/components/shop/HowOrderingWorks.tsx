@@ -4,9 +4,9 @@ import { ArrowRight } from 'lucide-react';
 type Step = { title: string; text: string };
 
 const CHOOSE: Step = { title: 'Choose your cards', text: 'Pick a card and how many you need.' };
-const ACTIVATE: Step = {
-  title: 'Tap to activate',
-  text: 'Tap the new card on your phone and link it to your Velox card page, or type the code printed on the card.',
+const SHARE: Step = {
+  title: 'Tap to share',
+  text: 'We set up your card before delivery. Tap it on an NFC phone to share your profile.',
 };
 
 // The steps of a shop order, in the words of the Shipping and Refunds & cancellations pages.
@@ -18,7 +18,7 @@ const ORDER_STEPS: Step[] = [
     title: 'We ship it',
     text: 'We confirm your payment and usually ship within 1–2 days. Your order page shows the courier and tracking number.',
   },
-  ACTIVATE,
+  SHARE,
 ];
 
 // While the shop cannot take payments.
@@ -26,7 +26,7 @@ const ENQUIRY_STEPS: Step[] = [
   CHOOSE,
   { title: 'Send your enquiry', text: 'Leave your email or phone number. You don’t pay anything to ask.' },
   { title: 'We reply', text: 'We tell you by email or phone how to pay and when your cards can arrive.' },
-  ACTIVATE,
+  SHARE,
 ];
 
 /** The shop's "How ordering works": the steps for buying cards here, and where teams get a quote instead. */

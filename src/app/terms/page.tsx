@@ -88,8 +88,7 @@ export default function TermsPage() {
             arrive.
           </li>
           <li>
-            A new card is linked to the first account that activates it. Keep new cards safe until you link them. If you lose a linked
-            card, switch it off in your dashboard.
+            The Velox card administrator prepares and links your NFC card. Contact us if you lose it or need your profile or tap destination changed.
           </li>
         </List>
       </Section>

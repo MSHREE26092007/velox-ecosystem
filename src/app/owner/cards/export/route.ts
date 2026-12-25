@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { csvCell } from '@/lib/csv';
 import { cardCodeStatus, listCardCodes } from '@/lib/platform/card-codes';
 import { getControlPlaneEnv } from '@/lib/platform/env';
-import { getIsPlatformAdmin, getSessionUser } from '@/lib/platform/session';
+import { getIsCardOwner } from '@/lib/platform/session';
 import { buildCardCodeUrl, formatCardCode } from '@/lib/validators/velox';
 
 export const dynamic = 'force-dynamic';
@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic';
 /** One batch of card codes as CSV: for printing, or for writing cards with an NFC app. */
 export async function GET(request: NextRequest) {
   if (!getControlPlaneEnv()) return NextResponse.json({ error: 'Platform not configured.' }, { status: 503 });
-  if (!(await getSessionUser()) || !(await getIsPlatformAdmin())) {
+  if (!(await getIsCardOwner())) {
     return NextResponse.json({ error: 'Not found.' }, { status: 404 });
   }
   const batch = request.nextUrl.searchParams.get('batch') ?? '';

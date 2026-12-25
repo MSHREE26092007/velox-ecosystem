@@ -195,8 +195,7 @@ export default function PrivacyPolicyPage() {
             <SubHeading>Velox cards</SubHeading>
             <p>
               We record which Velox card is linked to which member’s card page, when it was linked, and the chip ID of
-              cards we write. If you tap a new card before signing in, a cookie remembers that card for up to 7 days so
-              it can be linked after you sign in.
+              cards we write. The card administrator assigns each physical card and manages its profile and tap destination.
             </p>
 
             <SubHeading>Card view counts</SubHeading>
@@ -209,7 +208,7 @@ export default function PrivacyPolicyPage() {
             <SubHeading>Technical data</SubHeading>
             <List>
               <li>
-                Cookies: when you sign in, we set cookies that keep you signed in, and the card cookie above. We
+                We use cookies to keep you signed in. We
                 don’t use advertising or analytics cookies.
               </li>
               <li>
@@ -292,7 +291,7 @@ export default function PrivacyPolicyPage() {
                 with the staff account, the member (when one member’s workspace is searched), the search words (up to
                 200 characters) and the time. Suspending, reactivating or repairing a member’s workspace is recorded
                 too, and so are switching off or unlinking their Velox cards, connecting their own database, checking
-                its storage use and changing their card details. If a member invites us to their Supabase
+                its storage use, assigning cards and opening or editing card profiles. If a member invites us to their Supabase
                 organization, we can also open their project there to install updates. Today, only the owner of
                 Velox Connect has this access.
               </li>
@@ -322,7 +321,7 @@ export default function PrivacyPolicyPage() {
           <Section id="other-apps" title="7. Links to other apps">
             <p>
               Buttons on cards open other services, such as WhatsApp, LinkedIn, Instagram, email, phone and UPI apps,
-              or a member’s website. A member can also set their card so that a tap goes straight to one of these.
+              or a member’s website. A card can also direct a tap straight to one of these services.
               Those services have their own privacy policies.
             </p>
           </Section>
@@ -339,7 +338,7 @@ export default function PrivacyPolicyPage() {
 
           <Section id="your-choices" title="9. Your choices and rights">
             <List>
-              <li>Edit or remove anything on your card at any time.</li>
+              <li>Ask us to change or remove details from your issued card at any time.</li>
               <li>Delete leads, saved contacts and products from your dashboard.</li>
               <li>Switch your directory listing off.</li>
               <li>

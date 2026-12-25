@@ -14,5 +14,5 @@ export const WORKS_ON_PHONES: Question = {
 
 export const LOST_CARD: Question = {
   q: 'What if I lose my card?',
-  a: 'Switch it off in your dashboard, so it stops opening your page. You can link a new card in its place, and your page stays the same.',
+  a: 'Contact Velox straight away with your order number. We can help secure your page and arrange a replacement.',
 };

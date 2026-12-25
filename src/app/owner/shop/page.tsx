@@ -5,7 +5,7 @@ import { SalesSummaryPanel } from '@/components/owner/SalesSummaryPanel';
 import { PlatformSetupNotice } from '@/components/ui/AuthShell';
 import { formatDateTime } from '@/lib/format';
 import { getControlPlaneEnv, missingPlatformSettings } from '@/lib/platform/env';
-import { requirePlatformAdmin } from '@/lib/platform/session';
+import { requirePlatformAdmin, showCardTools } from '@/lib/platform/session';
 import { getSalesSummary, getShopSettings, listOrdersForOwner, listShopProducts, shopAcceptsOrders } from '@/lib/platform/shop';
 import { EMPTY_SITE_CONTACT, getSiteContact, missingSellerDetails } from '@/lib/platform/support-inbox';
 import { formatRupees, ORDER_STATUS_LABEL, ORDER_STATUSES, type OrderStatus } from '@/lib/validators/shop';
@@ -19,7 +19,7 @@ export default async function OwnerShopPage({ searchParams }: { searchParams: Pr
   const { status: rawStatus } = await searchParams;
   const status = ORDER_STATUSES.find((value) => value === rawStatus) as OrderStatus | undefined;
   await requirePlatformAdmin(status ? `/owner/shop?status=${status}` : '/owner/shop');
-  const [settings, products, orders, contact, sales] = await Promise.all([
+  const [settings, products, orders, contact, sales, cardOwner] = await Promise.all([
     getShopSettings(),
     listShopProducts({ activeOnly: false }),
     listOrdersForOwner(status),
@@ -28,6 +28,7 @@ export default async function OwnerShopPage({ searchParams }: { searchParams: Pr
       console.error('[velox] loading the sales summary failed:', error);
       return null;
     }),
+    showCardTools(),
   ]);
   const missingDetails = missingSellerDetails(contact);
   const published = settings.is_open && products.some((product) => product.is_active);
@@ -134,6 +135,11 @@ export default async function OwnerShopPage({ searchParams }: { searchParams: Pr
                       {order.tracking_note ? <p className="mt-1">Tracking: {order.tracking_note}</p> : null}
                     </div>
                     <div className="w-full sm:w-64">
+                      {cardOwner && ['paid', 'shipped', 'delivered'].includes(order.status) ? (
+                        <Link href={`/owner/clients?q=${encodeURIComponent(order.order_number)}`} className="mb-3 inline-block text-sm font-semibold text-emerald-300 underline">
+                          Manage client cards
+                        </Link>
+                      ) : null}
                       <OwnerOrderActions orderId={order.id} status={order.status} trackingNote={order.tracking_note} />
                     </div>
                   </div>

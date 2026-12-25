@@ -1,6 +1,6 @@
-import { getControlPlaneAdmin, getTenantForOwner } from '@/lib/platform/control-plane';
+import { getControlPlaneAdmin } from '@/lib/platform/control-plane';
 
-// Not a server action: callers pass an already-verified user id and admin flag.
+// Not a server action: only called after verifying the card administrator.
 
 export interface EncoderCard {
   id: string;
@@ -20,21 +20,21 @@ export function toEncoderCard(tenant: EncoderCard): EncoderCard {
   };
 }
 
-/** Platform admins see every active member; a member sees only their own card. */
-export async function listEncoderCards(userId: string, isAdmin: boolean): Promise<EncoderCard[]> {
-  if (isAdmin) {
-    // The owner's own card comes first; the rest by name.
-    const mine = (tenant: { owner_user_id: string }) => (tenant.owner_user_id === userId ? 1 : 0);
+export async function listEncoderCards(userId: string) {
+  const cards: EncoderCard[] = [];
+  let ownCardId: string | null = null;
+  const pageSize = 500;
+  for (let start = 0; ; start += pageSize) {
     const { data, error } = await getControlPlaneAdmin().from('tenants')
       .select('id, owner_user_id, full_name, business_name, slug, card_uid')
       .eq('provisioning_state', 'active')
-      .order('created_at', { ascending: false })
-      .limit(1000);
+      .order('full_name').order('id')
+      .range(start, start + pageSize - 1);
     if (error) throw new Error(`Could not list cards: ${error.message}`);
-    return (data ?? [])
-      .sort((a, b) => mine(b) - mine(a) || a.full_name.localeCompare(b.full_name))
-      .map(toEncoderCard);
+    for (const row of data) {
+      if (row.owner_user_id === userId) ownCardId = row.id;
+      cards.push(toEncoderCard(row));
+    }
+    if (data.length < pageSize) return { cards, ownCardId };
   }
-  const own = await getTenantForOwner(userId);
-  return own && own.provisioning_state === 'active' ? [toEncoderCard(own)] : [];
 }

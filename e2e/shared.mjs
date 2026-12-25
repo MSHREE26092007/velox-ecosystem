@@ -426,18 +426,17 @@ await step('A searches their own workspace (lead, wallet card, product)', async 
   await shot(pageA, '12-search');
 });
 
-await step('card encoder page loads for A on a phone', async () => {
-  const phone = await newPage('A-phone', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, storageState: await pageA.context().storageState() });
-  await phone.goto(`${APP}/admin/encode`);
-  await phone.getByText(`/c/${A.slug}`).first().waitFor();
-  const overflow = await phone.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-  assert.ok(overflow <= 1, `encoder scrolls sideways by ${overflow}px`);
-  // Cards must point at this site (NEXT_PUBLIC_SITE_URL), never at a domain that is not connected.
-  const html = await phone.content();
-  assert.ok(html.includes(`${APP}/c/`), 'encoder shows the site address as the card link');
-  assert.ok(!html.includes('veloxconnect.app'), 'encoder never mentions veloxconnect.app');
-  await shot(phone, '13-encoder-mobile');
-  await phone.context().close();
+await step('members cannot see or open NFC production tools, including their own encoder', async () => {
+  for (const path of ['/', '/dashboard']) {
+    await pageA.goto(APP + path);
+    assert.equal(await pageA.locator('a[href^="/admin/encode"], a[href^="/owner/clients"], a[href="/owner/cards"]').count(), 0);
+    assert.equal(await pageA.getByRole('button', { name: /link a card|write.*card/i }).count(), 0);
+  }
+  for (const path of ['/admin/encode', '/owner/clients', '/owner/clients/new', '/owner/cards']) {
+    assert.equal((await pageA.request.get(APP + path)).status(), 404, path);
+    const guest = await visitor.request.get(APP + path, { maxRedirects: 0 });
+    assert.match(guest.headers().location, /login\?next=/);
+  }
 });
 
 await step('saved contact file and tap-mode text use the site address', async () => {
@@ -706,6 +705,8 @@ await step('Google sign-in: a new member continues with Google, lands on setup w
   await pageD.getByRole('link', { name: 'Go to the owner console' }).click();
   await pageD.waitForURL('**/owner');
   await pageD.getByText(A.business).first().waitFor();
+  assert.equal((await pageD.request.get(APP + '/admin/encode')).status(), 404, 'a second admin does not inherit card production');
+  await mockSql(`delete from public.platform_admins where user_id = (select id from auth.users where email = $1)`, ['meera.google@nair.example']);
 });
 
 await step('Google sign-in: cancelling, or an expired email link, returns to sign-in with a clear message', async () => {
@@ -759,29 +760,41 @@ await step('pre-written cards: the owner creates a batch, sees it, and downloads
   await shot(pageA, '17-owner-cards');
 });
 
-await step('pre-written cards: a newcomer taps a new card, signs up, sets up, and links it in one tap', async () => {
+async function assignCode(page, code) {
+  await page.getByLabel('Pre-written card code').fill(fmt(code));
+  await page.getByRole('button', { name: 'Assign code' }).click();
+  await page.getByText(`Card ${fmt(code)} assigned.`, { exact: false }).waitFor({ timeout: 15000 });
+}
+
+await step('pre-written cards: a tap never claims inventory and the founder can assign it to a new member', async () => {
   const pageE = await newPage('E-phone', { userAgent: PHONE_UA, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   await pageE.goto(`${APP}/t/${cardCodes[0]}`);
   await pageE.waitForURL(onPath('/activate', { code: cardCodes[0] }));
-  await pageE.getByRole('heading', { name: 'Your new Velox card is ready' }).waitFor();
-  await pageE.getByText(fmt(cardCodes[0]), { exact: true }).waitFor();
-  await shot(pageE, '18-activate-new-card');
-  const cookie = (await pageE.context().cookies()).find((c) => c.name === 'velox_pending_card');
-  assert.equal(cookie?.value, cardCodes[0]);
-  assert.equal(cookie.httpOnly, true);
-  await pageE.getByRole('button', { name: 'Create my free account' }).click();
-  await pageE.waitForURL(onPath('/signup'));
-  await signUpAndOnboard(pageE, E, { phone: '+91 93333 44444', onSignupPage: true });
+  await pageE.getByRole('heading', { name: 'This card is awaiting setup' }).waitFor();
+  assert.equal((await pageE.context().cookies()).some((c) => c.name === 'velox_pending_card'), false);
+  await shot(pageE, '18-unassigned-card');
+  await signUpAndOnboard(pageE, E, { phone: '+91 93333 44444' });
   await pageE.waitForURL('**/dashboard', { timeout: 30000 });
-  await pageE.getByText(`You tapped a new Velox card (${fmt(cardCodes[0])}).`).waitFor();
-  await pageE.getByRole('button', { name: 'Link this card', exact: true }).click();
-  await pageE.getByText('Card linked. A tap on it now opens your card page.').waitFor({ timeout: 15000 });
+  assert.equal(await pageE.getByRole('button', { name: /Link this card|Link a card/ }).count(), 0);
+  const [client] = await mockSql('select id from public.tenants where slug = $1', [E.slug]);
+  assert.equal((await pageE.request.get(`${APP}/owner/clients/${client.id}`)).status(), 404);
+  await pageA.goto(`${APP}/owner/clients?view=all&q=esha`);
+  await pageA.getByRole('link', { name: 'Manage card' }).click();
+  await pageA.waitForURL(onPath(`/owner/clients/${client.id}`));
+  await assignCode(pageA, cardCodes[0]);
+  // Even an editor left open before assignment cannot change the issued profile.
+  await pageE.getByLabel('Full name').fill('Other Name');
+  await pageE.getByRole('button', { name: 'Save card', exact: true }).click();
+  await pageE.getByText(/Your NFC card is managed by Velox/).waitFor({ timeout: 10000 });
+  await pageE.getByRole('button', { name: 'Direct WhatsApp' }).click();
+  await pageE.getByText(/Your NFC card is managed by Velox/).nth(1).waitFor({ timeout: 10000 });
+  const [unchanged] = await mockSql('select full_name, tap_mode from public.profiles where tenant_id = $1', [client.id]);
+  assert.deepEqual(unchanged, { full_name: E.name, tap_mode: 'hub' });
+  await pageE.reload();
   await pageE.locator('#my-cards').getByText(fmt(cardCodes[0]), { exact: true }).waitFor({ timeout: 15000 });
-  await pageE.waitForTimeout(1000);
-  await pageE.getByText('Card linked. A tap on it now opens your card page.').waitFor();
+  assert.equal(await pageE.getByRole('button', { name: 'Save card' }).count(), 0);
   const [row] = await mockSql(`select t.slug, c.claimed_at is not null as claimed from public.card_codes c join public.tenants t on t.id = c.tenant_id where c.code = $1`, [cardCodes[0]]);
   assert.deepEqual(row, { slug: E.slug, claimed: true });
-  assert.equal((await pageE.context().cookies()).some((c) => c.name === 'velox_pending_card'), false, 'the tapped card is forgotten once linked');
   await shot(pageE, '19-card-linked-mobile');
   await pageE.context().close();
 
@@ -799,34 +812,40 @@ await step('pre-written cards: a newcomer taps a new card, signs up, sets up, an
   assert.deepEqual(stats, { views: 1, nfc_taps: 1 });
 });
 
-await step('pre-written cards: a member links one from the tap page and one by its printed code; other people’s cards are refused', async () => {
+await step('pre-written cards: only the founder can assign additional cards or change issued details', async () => {
   await pageB.goto(`${APP}/t/${cardCodes[1]}`);
-  await pageB.waitForURL(onPath('/activate', { code: cardCodes[1] }));
-  await pageB.getByRole('heading', { name: 'Your new Velox card is ready' }).waitFor();
-  await pageB.getByText(`It will open ${APP}/c/${B.slug}`).waitFor();
-  await pageB.getByRole('button', { name: 'Link this card to my page' }).click();
-  await pageB.waitForURL(onPath('/dashboard', { card: 'claimed' }), { timeout: 15000 });
-  await pageB.getByText('Card linked. A tap on it now opens your card page.').waitFor();
+  await pageB.getByRole('heading', { name: 'This card is awaiting setup' }).waitFor();
+  assert.equal(await pageB.getByRole('button', { name: /link/i }).count(), 0);
+  await pageA.goto(`${APP}/owner/clients/${tenantB.id}`);
+  await pageA.getByLabel('Pre-written card code').fill(fmt(cardCodes[0]));
+  await pageA.getByRole('button', { name: 'Assign code' }).click();
+  await pageA.getByText(/already linked to another member/).waitFor();
+  await assignCode(pageA, cardCodes[1]);
+  await assignCode(pageA, cardCodes[2]);
+  await pageA.getByLabel('Short bio').fill('Prepared by the founder');
+  await pageA.getByRole('button', { name: 'Save card', exact: true }).click();
+  await pageA.getByText(/Card saved. Taps show/).waitFor();
+  const [edited] = await mockSql('select bio from public.profiles where tenant_id = $1', [tenantB.id]);
+  assert.equal(edited.bio, 'Prepared by the founder');
+  await pageA.getByRole('button', { name: 'Direct WhatsApp' }).click();
+  await pageA.getByText(/updated to Direct WhatsApp/).waitFor({ timeout: 10000 });
+  const [destination] = await mockSql('select tap_mode, direct_redirect_url from public.profiles where tenant_id = $1', [tenantB.id]);
+  assert.equal(destination.tap_mode, 'whatsapp');
+  assert.ok(destination.direct_redirect_url.includes('wa.me/'));
+  await pageA.getByRole('button', { name: 'Hub Mode' }).click();
+  await pageA.getByText(/Card switched to Hub Mode/).waitFor({ timeout: 10000 });
+  await pageB.goto(`${APP}/dashboard`);
   const cards = pageB.locator('#my-cards');
-  await cards.getByText(fmt(cardCodes[1]), { exact: true }).waitFor();
-
-  const box = cards.getByPlaceholder('Card code, e.g. ABCD-2345');
-  await box.fill(fmt(cardCodes[0]));
-  await cards.getByRole('button', { name: 'Link a card' }).click();
-  await cards.getByText('This card is already linked to another member.', { exact: false }).waitFor({ timeout: 15000 });
-  await box.fill('ZZZZ-2222');
-  await cards.getByRole('button', { name: 'Link a card' }).click();
-  await cards.getByText('We could not find that card code.', { exact: false }).waitFor({ timeout: 15000 });
-  await box.fill(fmt(cardCodes[2]).toLowerCase());
-  await cards.getByRole('button', { name: 'Link a card' }).click();
   await cards.getByText(fmt(cardCodes[2]), { exact: true }).waitFor({ timeout: 15000 });
+  assert.equal(await cards.getByRole('button').count(), 0);
   const mine = await mockSql(`select code from public.card_codes where tenant_id = $1 order by code`, [tenantB.id]);
   assert.deepEqual(mine.map((r) => r.code), [cardCodes[1], cardCodes[2]].sort());
   await shot(pageB, '20-my-cards');
 });
 
-await step('pre-written cards: a lost card switched off stops opening the page; the owner can unlink and switch cards', async () => {
-  const row = pageB.locator('#my-cards li', { hasText: fmt(cardCodes[2]) });
+await step('pre-written cards: the owner can switch a lost card off, unlink it and reactivate it', async () => {
+  await pageA.goto(`${APP}/owner/clients/${tenantB.id}`);
+  const row = pageA.locator('li', { hasText: fmt(cardCodes[2]) });
   await row.getByRole('button', { name: 'Switch off' }).click();
   await row.getByRole('button', { name: 'Switch on' }).waitFor({ timeout: 15000 });
   const [off] = await mockSql(`select disabled_at is not null as off from public.card_codes where code = $1`, [cardCodes[2]]);
@@ -843,7 +862,7 @@ await step('pre-written cards: a lost card switched off stops opening the page; 
   await stranger.getByRole('heading', { name: 'Card not found' }).waitFor();
   await stranger.goto(`${APP}/t/hello`);
   await stranger.waitForURL(onPath('/activate'));
-  await stranger.getByRole('heading', { name: 'Activate your Velox card' }).waitFor();
+  await stranger.getByRole('heading', { name: 'Check a Velox card' }).waitFor();
   await stranger.getByLabel(/Card code/).fill(fmt(cardCodes[1]).toLowerCase());
   await stranger.getByRole('button', { name: 'Continue' }).click();
   await stranger.getByRole('heading', { name: 'This card is already linked' }).waitFor();
@@ -862,12 +881,13 @@ await step('pre-written cards: a lost card switched off stops opening the page; 
   await shot(pageA, '21-owner-cards-linked');
 
   await stranger.goto(`${APP}/t/${cardCodes[1]}`);
-  await stranger.getByRole('heading', { name: 'Your new Velox card is ready' }).waitFor();
+  await stranger.getByRole('heading', { name: 'This card is awaiting setup' }).waitFor();
   await stranger.goto(`${APP}/t/${cardCodes[2]}`);
   await stranger.waitForURL(onPath(`/c/${B.slug}`, { src: 'nfc' }));
   await stranger.context().close();
-  const log = await mockSql(`select action, query, tenant_id from public.support_access_log where action like 'card%' order by id`);
+  const log = await mockSql(`select action, query, tenant_id from public.support_access_log where action in ('card_off','card_unlink','card_on') order by id`);
   assert.deepEqual(log, [
+    { action: 'card_off', query: fmt(cardCodes[2]), tenant_id: tenantB.id },
     { action: 'card_unlink', query: fmt(cardCodes[1]), tenant_id: tenantB.id },
     { action: 'card_on', query: fmt(cardCodes[2]), tenant_id: tenantB.id },
   ]);
@@ -999,6 +1019,8 @@ await step('card shop: a member orders 2 cards, pays by UPI and enters the refer
   await pageB.getByRole('button', { name: 'I have paid' }).click();
   await pageB.getByText('Payment being checked').first().waitFor({ timeout: 15000 });
   await pageB.getByText('We are checking payment reference 432109876543', { exact: false }).waitFor();
+  await pageA.goto(APP + '/owner/clients');
+  await pageA.getByText('No confirmed shop purchases yet.').waitFor({ timeout: 10000 });
   const [paid] = await mockSql(`select status, payment_reference from public.shop_orders where id = $1`, [firstOrderId]);
   assert.deepEqual(paid, { status: 'payment_submitted', payment_reference: '432109876543' });
   assert.equal((await pageA.request.get(`${APP}/shop/orders/${firstOrderId}`)).status(), 404, 'nobody else can open the order');
@@ -1078,7 +1100,7 @@ await step('card shop: the owner checks the payment, ships with tracking, and th
   );
   assert.deepEqual(done, { status: 'delivered', tracking_note: 'DTDC D12345678', paid: true, shipped: true, delivered: true });
   await pageB.reload();
-  await pageB.getByText('Delivered. Tap your new card on your phone to link it to your card page.').waitFor();
+  await pageB.getByText('Delivered. Tap your card to check your details. Contact us if you need changes.').waitFor();
   await shot(pageB, '27-order-delivered');
   // An order that is not paid yet cannot jump to shipped.
   const [wrong] = await mockSql(`select status from public.shop_orders where order_number = 'VC-1002'`);
@@ -1275,7 +1297,7 @@ await step('shop: how ordering works sits under the open catalog, with five step
   assert.equal(await buyer.getByText('The shop is closed right now').count(), 0, 'the shop is open at this point');
   const how = buyer.locator('section', { has: buyer.getByRole('heading', { name: 'How ordering works', level: 2 }) });
   assert.equal(await how.locator('ol > li').count(), 5);
-  for (const title of ['Choose your cards', 'Sign in and add your address', 'Pay by UPI', 'We ship it', 'Tap to activate']) {
+  for (const title of ['Choose your cards', 'Sign in and add your address', 'Pay by UPI', 'We ship it', 'Tap to share']) {
     await how.getByText(title, { exact: true }).waitFor();
   }
   await how.getByText('usually ship within 1–2 days', { exact: false }).waitFor();
@@ -1547,7 +1569,7 @@ await step('check-in and the links editor fit a phone screen', async () => {
   await phone.context().close();
 });
 
-await step('back buttons: the card writer, POS, check-in, directory, shop, owner console and A\u2019s own card each have a clear back button to the dashboard', async () => {
+await step('back buttons: card clients, POS, check-in, directory, shop, owner console and A\u2019s own card each have a clear back button to the dashboard', async () => {
   const phone = await newPage('A-back-phone', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, storageState: await pageA.context().storageState() });
   const back = phone.locator('[data-back-button]').first();
   const backToDashboard = async (where) => {
@@ -1557,7 +1579,7 @@ await step('back buttons: the card writer, POS, check-in, directory, shop, owner
     await back.click();
     await phone.waitForURL((url) => url.pathname === '/dashboard' && !url.search, { timeout: 15000 });
   };
-  for (const [name, path] of [['Encode card', '/admin/encode'], ['Velox Pay POS', '/pos'], ['Entry check-in', '/checkin'], ['Directory', '/directory'], ['Buy cards', '/shop'], ['Owner console', '/owner']]) {
+  for (const [name, path] of [['Card clients', '/owner/clients'], ['Velox Pay POS', '/pos'], ['Entry check-in', '/checkin'], ['Directory', '/directory'], ['Buy cards', '/shop'], ['Owner console', '/owner']]) {
     await phone.goto(`${APP}/dashboard`);
     await phone.getByRole('link', { name, exact: true }).first().click();
     await phone.waitForURL((url) => url.pathname === path, { timeout: 15000 });
@@ -1578,7 +1600,7 @@ await step('back buttons: the card writer, POS, check-in, directory, shop, owner
 });
 
 /** A stand-in for Android Chrome's Web NFC and a blank NTAG card: writes are kept, and reading returns them. */
-function fakeNfcReader() {
+function fakeNfcReader(serialNumber = '04:a1:b2:c3:d4:e5:f6') {
   window.__nfcWrites = [];
   window.NDEFReader = class FakeNDEFReader {
     constructor() {
@@ -1594,7 +1616,7 @@ function fakeNfcReader() {
         if (signal?.aborted) return;
         const bytes = new TextEncoder().encode(window.__nfcCardUrl ?? '');
         this.onreading?.({
-          serialNumber: '04:a1:b2:c3:d4:e5:f6',
+          serialNumber,
           message: { records: [{ recordType: 'url', data: new DataView(bytes.buffer), encoding: 'utf-8' }] },
         });
       }, 200);
@@ -1648,29 +1670,22 @@ await step('card writer: on Android it writes the card link to the chip, reads i
   await context.close();
 });
 
-await step('card writer: an owner\u2019s own card is chosen first; an owner with no card gets none chosen and a link to make one', async () => {
-  // B, made an owner for this step, opens the writer: B's own card is chosen, though A's name sorts first.
-  await mockSql(`insert into public.platform_admins (user_id) select id from auth.users where email = $1 on conflict do nothing`, [B.email]);
-  const ownerB = await newPage('B-writer', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, storageState: await pageB.context().storageState() });
-  await ownerB.goto(`${APP}/admin/encode`);
-  const chosen = await ownerB.locator('select').first().evaluate((el) => el.options[el.selectedIndex]?.textContent ?? '');
-  assert.ok(chosen.includes(`/${B.slug}`), `the writer chose "${chosen}" for B`);
-  await ownerB.context().close();
-  await mockSql(`delete from public.platform_admins where user_id = (select id from auth.users where email = $1)`, [B.email]);
-  // The Google owner from earlier has no card: nothing is chosen, writing is off, and the writer links to making a card.
-  const ownerD = await newPage('D-writer', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-  await ownerD.goto(`${APP}/login`);
-  await ownerD.getByRole('button', { name: 'Continue with Google' }).click();
-  await ownerD.waitForURL('**/onboarding', { timeout: 20000 });
-  await ownerD.goto(`${APP}/admin/encode`);
-  assert.equal(await ownerD.locator('select').first().inputValue(), '', 'a card is chosen for an owner without one');
-  assert.ok(await ownerD.getByRole('button', { name: 'Write & Verify Card' }).isDisabled(), 'writing is possible with no card chosen');
-  await ownerD.getByText('You don\u2019t have your own Velox card yet').waitFor();
-  assert.equal(await ownerD.getByText(/must be at least/).count(), 0, 'an error shows for the address before any card is chosen');
-  await ownerD.getByText('Choose whose card to write above').first().waitFor();
-  await ownerD.getByRole('link', { name: 'Make my card' }).click();
-  await ownerD.waitForURL('**/onboarding', { timeout: 15000 });
-  await ownerD.context().close();
+await step('card writer: stale sessions cannot refresh members or program after owner access is revoked', async () => {
+  const owner = await newPage('stale-owner', { storageState: await pageA.context().storageState() });
+  await owner.addInitScript(fakeNfcReader);
+  await owner.goto(`${APP}/admin/encode?client=${tenantB.id}`);
+  assert.equal(await owner.locator('#card-owner').inputValue(), tenantB.id);
+  await mockSql('delete from public.platform_admins where user_id = $1', [tenantA.owner_user_id]);
+  try {
+    await owner.getByRole('button', { name: 'Refresh members' }).click();
+    await owner.getByText(/Failed to load cards: Only Velox platform admins/).waitFor({ timeout: 10000 });
+    await owner.getByRole('button', { name: 'Write & Verify Card' }).click();
+    await owner.getByText('Only Velox platform admins can do this.', { exact: true }).waitFor({ timeout: 10000 });
+    assert.deepEqual(await owner.evaluate(() => window.__nfcWrites), []);
+  } finally {
+    await mockSql('insert into public.platform_admins (user_id) values ($1)', [tenantA.owner_user_id]);
+    await owner.context().close();
+  }
 });
 
 await step('closed checkout sends card enquiries to the owner inbox without creating an order', async () => {
@@ -1779,7 +1794,7 @@ await step('owner signs in and saves payment settings without client JavaScript,
 
 await step('every box has a name and every page one main heading, for people who listen to the page; filter buttons are easy to tap', async () => {
   const phone = await newPage('names', { viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, storageState: await pageA.context().storageState() });
-  const paths = ['/dashboard', '/admin/encode', '/pos', '/checkin', '/activate', '/directory', '/contact', '/bulk-orders', '/owner', '/owner/cards', '/owner/shop', '/owner/support', `/owner/t/${tenantB.id}`, '/shop/orders', `/c/${B.slug}`];
+  const paths = ['/dashboard', '/admin/encode', '/pos', '/checkin', '/activate', '/directory', '/contact', '/bulk-orders', '/owner', '/owner/clients', `/owner/clients/${tenantB.id}`, '/owner/cards', '/owner/shop', '/owner/support', `/owner/t/${tenantB.id}`, '/shop/orders', `/c/${B.slug}`];
   const wrong = [];
   for (const path of paths) {
     assert.equal((await phone.goto(`${APP}${path}`)).status(), 200, path);
@@ -1808,12 +1823,13 @@ async function failNext(method, pattern, status = 400) {
   assert.ok(response.ok);
 }
 
-await step('dashboard: signed-in home has direct access to the encoder and loads a fresh dashboard', async () => {
+await step('dashboard: founder home has direct access to card clients and loads a fresh dashboard', async () => {
   await pageA.goto(APP);
-  assert.equal(await pageA.getByRole('link', { name: 'Encode card' }).first().getAttribute('href'), '/admin/encode');
-  const navigation = pageA.waitForRequest((req) => req.isNavigationRequest() && req.url() === APP + '/dashboard', { timeout: 10000 });
-  await pageA.getByRole('link', { name: 'Open dashboard', exact: true }).click();
-  await navigation;
+  assert.equal(await pageA.getByRole('link', { name: 'Card clients' }).first().getAttribute('href'), '/owner/clients');
+  await Promise.all([
+    pageA.waitForRequest((req) => req.isNavigationRequest() && req.url() === APP + '/dashboard', { timeout: 30000 }),
+    pageA.getByRole('link', { name: 'Open dashboard', exact: true }).click(),
+  ]);
   await pageA.getByRole('button', { name: 'Save card' }).waitFor();
 });
 
@@ -1825,10 +1841,10 @@ await step('dashboard: optional lookups fail closed without blocking a member’
   assert.equal(await pageA.getByRole('link', { name: 'Owner console' }).count(), 0);
   assert.equal(await pageA.getByRole('button', { name: 'Save directory listing' }).count(), 0);
   await pageA.getByText(/Directory settings are temporarily unavailable/).waitFor();
-  await pageA.getByRole('link', { name: 'Check a card code' }).waitFor();
-  await pageA.getByRole('button', { name: 'Save card' }).waitFor();
-  await pageA.getByRole('link', { name: 'Encode card' }).click();
-  await pageA.getByRole('button', { name: 'Write & Verify Card' }).waitFor();
+  await pageA.getByText(/Linked cards are unavailable/).waitFor();
+  assert.equal(await pageA.getByRole('button', { name: 'Save card' }).count(), 0);
+  assert.equal(await pageA.getByRole('link', { name: 'Card clients' }).count(), 0);
+  await pageA.getByRole('heading', { name: 'Share with a QR code' }).waitFor();
 });
 
 await step('dashboard: a failed profile read can be retried without losing the rest of the workspace', async () => {
@@ -1836,7 +1852,7 @@ await step('dashboard: a failed profile read can be retried without losing the r
   assert.equal((await pageA.goto(APP + '/dashboard')).status(), 200);
   await pageA.getByRole('heading', { name: 'Card editor unavailable' }).waitFor();
   assert.equal(await pageA.getByRole('button', { name: 'Save card' }).count(), 0);
-  await pageA.getByRole('link', { name: 'Encode card' }).waitFor();
+  await pageA.getByRole('link', { name: 'Card clients' }).waitFor();
   await pageA.getByRole('link', { name: 'Reload card' }).click();
   await pageA.getByRole('button', { name: 'Save card' }).waitFor();
   await failNext('GET', '/rest/v1/products$');
@@ -1863,6 +1879,88 @@ await step('forgotten password: whoever gets no email is told what else to do', 
   await lost.getByText('Check your inbox and spam folder', { exact: false }).waitFor();
   assert.equal(await lost.getByRole('link', { name: 'contact us' }).getAttribute('href'), '/contact');
   await lost.context().close();
+});
+
+await step('card clients: confirmed purchases are matched by account, with client-specific encoding and handover', async () => {
+  const phone = await newPage('owner-clients', { viewport: { width: 360, height: 760 }, isMobile: true, hasTouch: true, storageState: await pageA.context().storageState() });
+  await phone.goto(APP + '/owner/clients');
+  await phone.getByRole('heading', { name: B.name, exact: true }).waitFor({ timeout: 10000 });
+  await phone.getByText('VC-1001', { exact: true }).waitFor();
+  assert.equal(await phone.getByText('VC-1002').count(), 0);
+  assert.equal(await phone.getByRole('heading', { name: A.name }).count(), 0);
+  const fits = async () => assert.ok(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), phone.url());
+  await fits();
+  await shot(phone, '40-client-list');
+  await phone.getByRole('link', { name: 'Manage card' }).click();
+  await phone.waitForURL(onPath(`/owner/clients/${tenantB.id}`));
+  await fits();
+  await phone.getByLabel('Card given on').fill('2026-12-25');
+  await phone.getByRole('button', { name: 'Save card details' }).click();
+  await phone.getByText('Card details saved.').waitFor({ timeout: 10000 });
+  await shot(phone, '41-client-detail');
+  await phone.getByRole('link', { name: 'Write NFC card' }).click();
+  await phone.waitForURL(onPath('/admin/encode', { client: tenantB.id }));
+  assert.equal(await phone.locator('#card-owner').inputValue(), tenantB.id);
+  assert.equal(await phone.locator('#card-address').inputValue(), B.slug);
+  await fits();
+  await shot(phone, '42-client-writer');
+  await phone.context().close();
+});
+
+await step('card clients: a paid buyer without a workspace can have a profile created by the founder', async () => {
+  const buyerPage = await newPage('unregistered-buyer');
+  await buyerPage.goto(APP + '/signup');
+  await buyerPage.getByLabel('Full name').fill('New Buyer');
+  await buyerPage.getByLabel('Work email').fill('buyer@example.org');
+  await buyerPage.getByLabel('Password').fill('Buyer-pass-2026');
+  await buyerPage.getByRole('button', { name: 'Create account' }).click();
+  await buyerPage.waitForURL('**/onboarding', { timeout: 20000 });
+  const [buyer] = await mockSql(`select id from auth.users where email = 'buyer@example.org'`);
+  const [order] = await mockSql(`insert into public.shop_orders
+    (user_id, items, subtotal, total, status, paid_at, upi_id, payee_name, contact_name, contact_phone, ship_line1, ship_city, ship_state, ship_pincode)
+    select $1, items, subtotal, subtotal, 'paid', now(), upi_id, payee_name, 'New Buyer', contact_phone, ship_line1, ship_city, ship_state, ship_pincode
+    from public.shop_orders where order_number = 'VC-1001' returning id`, [buyer.id]);
+  await pageA.goto(APP + '/owner/clients');
+  await pageA.getByRole('link', { name: 'Create profile' }).click({ timeout: 10000 });
+  await pageA.waitForURL(onPath('/owner/clients/new', { order: order.id }));
+  await pageA.getByRole('checkbox').check({ timeout: 10000 });
+  await pageA.getByLabel('Card address').fill('new-buyer');
+  await pageA.getByRole('button', { name: 'Create client profile' }).click();
+  await pageA.getByRole('heading', { name: 'Client profile' }).waitFor({ timeout: 15000 });
+  const [record] = await mockSql(`select owner_email, owner_user_id, provisioning_state from public.tenants where slug = 'new-buyer'`);
+  assert.deepEqual(record, { owner_email: 'buyer@example.org', owner_user_id: buyer.id, provisioning_state: 'active' });
+  // An externally programmed card can ship without any chip UID or inventory code.
+  await mockSql(`update public.shop_orders set status = 'shipped', shipped_at = now() where id = $1`, [order.id]);
+  await buyerPage.goto(APP + '/dashboard');
+  await buyerPage.getByRole('link', { name: 'Request a profile update' }).waitFor({ timeout: 10000 });
+  assert.equal(await buyerPage.getByRole('button', { name: /Save card|Direct WhatsApp/ }).count(), 0);
+  await buyerPage.context().close();
+});
+
+await step('batch writer: a stale queue cannot program a disabled code and a blank card is verified before recording it', async () => {
+  const writer = await newPage('batch-writer', { storageState: await pageA.context().storageState() });
+  await writer.addInitScript(fakeNfcReader, '04:a4:b2:c3:d4:e5:f6');
+  await writer.goto(APP + '/owner/cards');
+  await writer.getByLabel('Batch name').fill('Single tag');
+  await writer.getByLabel('How many').fill('1');
+  await writer.getByRole('button', { name: 'Create card codes' }).click();
+  await writer.waitForURL(onPath('/owner/cards', { batch: 'Single tag' }), { timeout: 15000 });
+  const start = writer.getByRole('button', { name: 'Start writing' });
+  await start.waitFor();
+  const [tag] = await mockSql("update public.card_codes set disabled_at = now() where batch = 'Single tag' returning code");
+  await start.click();
+  await writer.locator('table').last().getByText('Switched off', { exact: true }).waitFor({ timeout: 10000 });
+  await writer.getByText(/code is no longer available/).waitFor({ timeout: 10000 });
+  assert.deepEqual(await writer.evaluate(() => window.__nfcWrites), []);
+  await mockSql('update public.card_codes set disabled_at = null where code = $1', [tag.code]);
+  await writer.reload();
+  await start.click();
+  await writer.locator('table').last().getByText('Written, not linked', { exact: true }).waitFor({ timeout: 15000 });
+  const [message] = await writer.evaluate(() => window.__nfcWrites);
+  assert.equal(message.records[0].data, `${APP}/t/${tag.code}`);
+  const [saved] = await mockSql('select chip_uid, written_at is not null as written, tenant_id from public.card_codes where code = $1', [tag.code]);
+  assert.deepEqual(saved, { chip_uid: '04:A4:B2:C3:D4:E5:F6', written: true, tenant_id: null });
+  await writer.context().close();
 });
 
 await browser.close();

@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { runAction } from '@/lib/platform/action-result';
 import { getTenantById } from '@/lib/platform/control-plane';
 import { connectCustomerDatabase, moveWaitingMemberToShared, refreshTenantUsage, saveCardDetails } from '@/lib/platform/customer-db';
-import { ActionError, actionPlatformAdmin } from '@/lib/platform/session';
+import { ActionError, actionCardOwner, actionPlatformAdmin } from '@/lib/platform/session';
 import { logSupportAccess } from '@/lib/platform/support';
 import type { ActionResult } from '@/types/platform';
 
@@ -89,12 +89,14 @@ export async function ownerUseSharedDatabaseAction(tenantId: string): Promise<Ac
 /** The owner's private record of the member's card: model, date given and a note. */
 export async function ownerSaveCardDetailsAction(tenantId: string, input: unknown): Promise<ActionResult<null>> {
   return runAction('ownerSaveCardDetails', async () => {
-    const admin = await actionPlatformAdmin();
+    const admin = await actionCardOwner();
     const tenant = await loadTenant(tenantId);
     const values = cardDetailsSchema.parse(input);
     await logSupportAccess({ adminUserId: admin.id, tenantId: tenant.id, action: 'card_details' });
     await saveCardDetails(tenant.id, values);
     refresh(tenant.id);
+    revalidatePath('/owner/clients');
+    revalidatePath(`/owner/clients/${tenant.id}`);
     return null;
   });
 }

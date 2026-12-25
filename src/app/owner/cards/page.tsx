@@ -5,7 +5,7 @@ import { PlatformSetupNotice } from '@/components/ui/AuthShell';
 import { formatDateTime } from '@/lib/format';
 import { cardBatches, cardCodeStatus, listCardCodes, type CardCodeStatus } from '@/lib/platform/card-codes';
 import { getControlPlaneEnv, missingPlatformSettings } from '@/lib/platform/env';
-import { requirePlatformAdmin } from '@/lib/platform/session';
+import { requireCardOwner } from '@/lib/platform/session';
 import { buildCardCodeUrl, formatCardCode } from '@/lib/validators/velox';
 import { BackButton } from '@/components/site/BackButton';
 
@@ -22,7 +22,7 @@ const STATUS_STYLE: Record<CardCodeStatus, string> = {
 
 export default async function OwnerCardsPage({ searchParams }: { searchParams: Promise<{ batch?: string }> }) {
   if (!getControlPlaneEnv()) return <PlatformSetupNotice missing={missingPlatformSettings()} />;
-  await requirePlatformAdmin('/owner/cards');
+  await requireCardOwner('/owner/cards');
   const { batch } = await searchParams;
   const [batches, codes] = await Promise.all([cardBatches(), batch !== undefined ? listCardCodes({ batch, limit: 1000 }) : Promise.resolve([])]);
   const unwritten = codes
@@ -38,8 +38,7 @@ export default async function OwnerCardsPage({ searchParams }: { searchParams: P
           <p className="text-xs font-bold uppercase tracking-wider text-sky-300">Velox owner console</p>
           <h1 className="mt-1 text-2xl font-bold text-white">Pre-written cards</h1>
           <p className="mt-1 max-w-3xl text-sm text-zinc-400">
-            Write blank NFC cards before you sell them. Each card gets its own short link. The buyer taps the card, signs up and links it
-            to their card page: no writing needed on their side.
+            Write blank NFC cards before you sell them. Each card gets its own short link. Only you can assign that link to a client.
           </p>
         </header>
 
@@ -51,8 +50,8 @@ export default async function OwnerCardsPage({ searchParams }: { searchParams: P
               Write the cards: open this page in Chrome on an Android phone with NFC and press Start writing, or download the CSV and
               write each link with an NFC writing app.
             </li>
-            <li>Print each code (like ABCD-2345) on the card or its sleeve, so buyers can also type it in.</li>
-            <li>Sell or hand out the cards. A tap on a new card opens the activation page; once linked, it opens the member’s card.</li>
+            <li>Print each code on the card or its sleeve to identify it.</li>
+            <li>Open <Link href="/owner/clients" className="text-emerald-300 underline">Card clients</Link>, select the client and assign the code. Test the card before delivery.</li>
           </ol>
         </section>
 

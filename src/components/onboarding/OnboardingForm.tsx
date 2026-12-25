@@ -3,7 +3,7 @@
 import { useEffect, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { CheckCircle2, Loader2, XCircle } from 'lucide-react';
-import { checkSlugAction, createWorkspaceAction } from '@/app/onboarding/actions';
+import { checkSlugAction, createBuyerWorkspaceAction, createWorkspaceAction } from '@/app/onboarding/actions';
 import { Field, Notice, PrimaryButton, TextInput } from '@/components/ui/form';
 import {
   buildVeloxCardUrl,
@@ -16,7 +16,7 @@ import {
 
 type SlugCheck = { state: 'idle' | 'checking' | 'available' | 'taken' | 'invalid'; message?: string };
 
-export function OnboardingForm({ defaultName }: { defaultName: string }) {
+export function OnboardingForm({ defaultName, purchase }: { defaultName: string; purchase?: { order: string; email: string } }) {
   const router = useRouter();
   const [fullName, setFullName] = useState(defaultName);
   const [businessName, setBusinessName] = useState('');
@@ -41,7 +41,7 @@ export function OnboardingForm({ defaultName }: { defaultName: string }) {
     setSlugCheck({ state: 'checking' });
     let cancelled = false;
     const timer = setTimeout(async () => {
-      const result = await checkSlugAction(parsed.data);
+      const result = await checkSlugAction(parsed.data, Boolean(purchase));
       if (cancelled) return;
       if (!result.ok) setSlugCheck({ state: 'invalid', message: result.error });
       else setSlugCheck({ state: result.data.available ? 'available' : 'taken' });
@@ -50,7 +50,7 @@ export function OnboardingForm({ defaultName }: { defaultName: string }) {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [slug]);
+  }, [slug, purchase]);
 
   const cardUrl = buildVeloxCardUrl(slug || 'your-name');
   const bytes = getUtf8ByteLength(cardUrl);
@@ -62,13 +62,20 @@ export function OnboardingForm({ defaultName }: { defaultName: string }) {
         event.preventDefault();
         setError(null);
         startTransition(async () => {
-          const result = await createWorkspaceAction({
+          const values = {
             full_name: fullName,
             business_name: businessName,
             job_title: jobTitle,
             phone,
             slug,
-          });
+          };
+          if (purchase) {
+            const result = await createBuyerWorkspaceAction(purchase.order, purchase.email, values);
+            if (result.ok) router.push(`/owner/clients/${result.data}`);
+            else setError(result.error);
+            return;
+          }
+          const result = await createWorkspaceAction(values);
           if (!result.ok) {
             setError(result.error);
             return;
@@ -78,7 +85,7 @@ export function OnboardingForm({ defaultName }: { defaultName: string }) {
       }}
     >
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Your full name">
+        <Field label={purchase ? 'Client name' : 'Your full name'}>
           <TextInput value={fullName} onChange={(e) => setFullName(e.target.value)} required autoComplete="name" />
         </Field>
         <Field label="Business name">
@@ -140,13 +147,19 @@ export function OnboardingForm({ defaultName }: { defaultName: string }) {
       {slugCheck.state === 'invalid' && slugCheck.message ? <Notice tone="error">{slugCheck.message}</Notice> : null}
       {error ? <Notice tone="error">{error}</Notice> : null}
 
+      {purchase ? (
+        <label className="flex items-start gap-2 break-all text-sm text-zinc-300">
+          <input type="checkbox" required className="mt-1" />
+          The buyer approved publishing {purchase.email} and these details.
+        </label>
+      ) : null}
       <PrimaryButton
         type="submit"
         pending={pending}
         disabled={slugCheck.state === 'taken' || slugCheck.state === 'invalid'}
         className="w-full"
       >
-        Create my private workspace
+        {purchase ? 'Create client profile' : 'Create my private workspace'}
       </PrimaryButton>
     </form>
   );

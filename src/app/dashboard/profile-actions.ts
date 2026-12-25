@@ -1,5 +1,6 @@
 'use server';
 
+import { cardEditTenant } from '@/lib/platform/card-access';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { dbError, runAction } from '@/lib/platform/action-result';
@@ -81,9 +82,9 @@ async function syncDirectory(tenant: TenantWithSecret, profile: VendorProfile) {
 // ---------------------------------------------------------------------------
 // Card profile
 // ---------------------------------------------------------------------------
-export async function updateProfileAction(input: unknown): Promise<ActionResult<VendorProfile>> {
+export async function updateProfileAction(input: unknown, clientId?: string): Promise<ActionResult<VendorProfile>> {
   return runAction('updateProfile', async () => {
-    const { tenant } = await actionTenant();
+    const tenant = await cardEditTenant(clientId);
     const values = profileUpdateSchema.parse(input);
     const db = getTenantDb(tenant);
     const current = await loadProfile(db, tenant.owner_user_id);
@@ -151,10 +152,11 @@ const uploadRequestSchema = z.object({
 /** A one-time upload slot in this customer's public media storage. */
 export async function createMediaUploadAction(
   kind: MediaKind,
-  file: { name: string; type: string; size: number }
+  file: { name: string; type: string; size: number },
+  clientId?: string
 ): Promise<ActionResult<SignedUploadTarget>> {
   return runAction('createMediaUpload', async () => {
-    const { tenant } = await actionTenant();
+    const tenant = kind === 'product' && clientId === undefined ? (await actionTenant()).tenant : await cardEditTenant(clientId);
     const spec = MEDIA_KINDS[z.enum(['avatar', 'product', 'catalog', 'file']).parse(kind)];
     const meta = uploadRequestSchema.parse(file);
     if (!spec.types.includes(meta.type)) {
@@ -176,9 +178,9 @@ export async function createMediaUploadAction(
 export async function setProfileMediaAction(input: {
   field: 'avatar_url' | 'catalog_pdf_url';
   path: string | null;
-}): Promise<ActionResult<VendorProfile>> {
+}, clientId?: string): Promise<ActionResult<VendorProfile>> {
   return runAction('setProfileMedia', async () => {
-    const { tenant } = await actionTenant();
+    const tenant = await cardEditTenant(clientId);
     const field = z.enum(['avatar_url', 'catalog_pdf_url']).parse(input.field);
     const kind: MediaKind = field === 'avatar_url' ? 'avatar' : 'catalog';
     if (input.path !== null && !mediaPathPattern(kind).test(input.path)) {
@@ -205,9 +207,9 @@ export async function setProfileMediaAction(input: {
 }
 
 /** Adds an uploaded file (PDF or picture) to the card's links, saved straight away. */
-export async function addFileLinkAction(input: { path: string; label: string }): Promise<ActionResult<VendorProfile>> {
+export async function addFileLinkAction(input: { path: string; label: string }, clientId?: string): Promise<ActionResult<VendorProfile>> {
   return runAction('addFileLink', async () => {
-    const { tenant } = await actionTenant();
+    const tenant = await cardEditTenant(clientId);
     if (typeof input?.path !== 'string' || !mediaPathPattern('file').test(input.path)) {
       throw new ActionError('That upload is not valid. Please choose the file again.');
     }

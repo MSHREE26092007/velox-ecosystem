@@ -41,15 +41,6 @@ export default function ErrorPage({ error, reset }: { error: Error & { digest?: 
           Go to home
         </Link>
       </div>
-      {workspace && (
-        <div className="mt-5 space-y-2 text-sm text-zinc-300">
-          <p>Already have a card? Open its tools directly.</p>
-          <div className="flex flex-wrap gap-x-5 gap-y-2 font-semibold text-emerald-300">
-            <Link href="/activate">Activate with a code</Link>
-            <Link href="/admin/encode">Encode a blank card</Link>
-          </div>
-        </div>
-      )}
     </AuthShell>
   );
 }

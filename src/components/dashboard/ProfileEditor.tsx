@@ -43,7 +43,7 @@ function initialValues(profile: VendorProfile): Record<TextField, string> {
   >;
 }
 
-export function ProfileEditor({ profile: initialProfile }: { profile: VendorProfile }) {
+export function ProfileEditor({ profile: initialProfile, clientId }: { profile: VendorProfile; clientId?: string }) {
   const router = useRouter();
   const [profile, setProfile] = useState(initialProfile);
   const [values, setValues] = useState(() => initialValues(initialProfile));
@@ -71,10 +71,10 @@ export function ProfileEditor({ profile: initialProfile }: { profile: VendorProf
         name: file.name,
         type: file.type,
         size: file.size,
-      });
+      }, clientId);
       if (!slot.ok) throw new Error(slot.error);
       const path = await uploadToSignedTarget(slot.data, file);
-      const saved = await setProfileMediaAction({ field, path });
+      const saved = await setProfileMediaAction({ field, path }, clientId);
       if (!saved.ok) throw new Error(saved.error);
       setProfile(saved.data);
       setValues((current) => ({ ...current, catalog_pdf_url: saved.data.catalog_pdf_url ?? '' }));
@@ -91,7 +91,7 @@ export function ProfileEditor({ profile: initialProfile }: { profile: VendorProf
     setUploading(field);
     setFeedback(null);
     try {
-      const saved = await setProfileMediaAction({ field, path: null });
+      const saved = await setProfileMediaAction({ field, path: null }, clientId);
       if (!saved.ok) throw new Error(saved.error);
       setProfile(saved.data);
       setValues((current) => ({ ...current, catalog_pdf_url: saved.data.catalog_pdf_url ?? '' }));
@@ -116,11 +116,11 @@ export function ProfileEditor({ profile: initialProfile }: { profile: VendorProf
     setUploading('link_file');
     setFeedback(null);
     try {
-      const slot = await createMediaUploadAction('file', { name: file.name, type: file.type, size: file.size });
+      const slot = await createMediaUploadAction('file', { name: file.name, type: file.type, size: file.size }, clientId);
       if (!slot.ok) throw new Error(slot.error);
       const path = await uploadToSignedTarget(slot.data, file);
       const label = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim().slice(0, MAX_LINK_LABEL);
-      const saved = await addFileLinkAction({ path, label });
+      const saved = await addFileLinkAction({ path, label }, clientId);
       if (!saved.ok) throw new Error(saved.error);
       setProfile(saved.data);
       const added = saved.data.links[saved.data.links.length - 1];
@@ -155,8 +155,8 @@ export function ProfileEditor({ profile: initialProfile }: { profile: VendorProf
           )}
         </div>
         <div className="min-w-0 flex-1">
-          <h2 className="text-base font-bold text-white">Your card</h2>
-          <p className="text-xs text-zinc-400">What people see when they tap your Velox card.</p>
+          <h2 className="text-base font-bold text-white">{clientId ? 'Client profile' : 'Your card'}</h2>
+          <p className="text-xs text-zinc-400">{clientId ? 'Changes appear on the public card page immediately.' : 'What people see when they tap your Velox card.'}</p>
           <div className="mt-3 flex flex-wrap gap-2">
             <SecondaryButton type="button" pending={uploading === 'avatar_url'} onClick={() => avatarInput.current?.click()}>
               <Camera className="h-3.5 w-3.5 shrink-0" />
@@ -194,7 +194,7 @@ export function ProfileEditor({ profile: initialProfile }: { profile: VendorProf
             return;
           }
           startSaving(async () => {
-            const result = await updateProfileAction({ ...values, links: prepared.links });
+            const result = await updateProfileAction({ ...values, links: prepared.links }, clientId);
             if (!result.ok) {
               setFeedback({ tone: 'error', text: result.error });
               return;

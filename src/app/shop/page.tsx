@@ -29,7 +29,7 @@ export default async function ShopPage() {
   return (
     <ShopShell
       title="NFC business cards"
-      subtitle={`Each card comes ready to use: tap it on your phone, link it to your Velox card page, and share your details with one tap.${checkout ? ' Pay by UPI.' : ''}`}
+      subtitle={`We prepare and link your card before delivery. Share your details with one tap.${checkout ? ' Pay by UPI.' : ''}`}
     >
       {isAdmin ? (
         <Link

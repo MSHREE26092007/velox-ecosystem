@@ -37,15 +37,13 @@ type EncodePhase = 'idle' | 'writing' | 'verifying' | 'binding' | 'success' | 'e
 
 interface CardEncoderProps {
   initialCards: EncoderCard[];
-  isAdmin: boolean;
-  offline: boolean;
+  initialId: string | null;
   /** The signed-in user's own active card, if they have one. */
   ownCardId: string | null;
 }
 
-export function CardEncoder({ initialCards, isAdmin, offline, ownCardId }: CardEncoderProps) {
-  // Only the user's own card is chosen at first. An owner can write any member's card, but must choose it.
-  const firstCard = initialCards.find((card) => card.id === ownCardId) ?? (isAdmin ? undefined : initialCards[0]);
+export function CardEncoder({ initialCards, initialId, ownCardId }: CardEncoderProps) {
+  const firstCard = initialCards.find((card) => card.id === initialId);
   const abortRef = useRef<AbortController | null>(null);
 
   const [nfcSupported, setNfcSupported] = useState<boolean | null>(null);
@@ -64,7 +62,6 @@ export function CardEncoder({ initialCards, isAdmin, offline, ownCardId }: CardE
   }, []);
 
   const loadProfiles = async () => {
-    if (offline) return;
     setLoadingProfiles(true);
     try {
       const result = await listEncoderCardsAction();
@@ -73,7 +70,7 @@ export function CardEncoder({ initialCards, isAdmin, offline, ownCardId }: CardE
         setPhase('error');
       } else {
         setProfiles(result.data);
-        const current = result.data.find((card) => card.id === selectedProfileId) ?? (isAdmin ? undefined : result.data[0]);
+        const current = result.data.find((card) => card.id === selectedProfileId);
         if (current) {
           setSelectedProfileId(current.id);
           setLastBoundUid(current.card_uid);
@@ -116,7 +113,7 @@ export function CardEncoder({ initialCards, isAdmin, offline, ownCardId }: CardE
   const qrUrl = buildQrCardUrl(normalizedSlug);
   const urlByteLength = getUtf8ByteLength(targetUrl);
   const slugValidation = ntag213SlugSchema.safeParse(normalizedSlug);
-  const canShare = slugValidation.success && (offline || normalizedSlug === selectedProfile?.slug);
+  const canShare = slugValidation.success && normalizedSlug === selectedProfile?.slug;
   const byteRatio = Math.min(100, Math.round((urlByteLength / NTAG213_MAX_URL_BYTES) * 100));
 
   const handleWriteAndBind = async () => {
@@ -157,7 +154,7 @@ export function CardEncoder({ initialCards, isAdmin, offline, ownCardId }: CardE
       if (controller.signal.aborted) return;
       if (!check.ok) throw new Error(check.error);
       if (tag.records.some((record) => /^https?:\/\/[^/]+\/t\//i.test(record))) {
-        throw new Error('This card already has an activation link. Tap it outside the writer to activate it.');
+        throw new Error('This card already has an activation link. Assign its code from the client page.');
       }
       const overwrite = tag.records.length > 0;
       if (overwrite && !window.confirm('This card already contains data. Replace it with ' + targetUrl + '?')) {
@@ -252,26 +249,20 @@ export function CardEncoder({ initialCards, isAdmin, offline, ownCardId }: CardE
               Web NFC Encoder & Reverse QR Studio
             </h1>
             <p className="mt-1 text-sm text-zinc-400">
-              Write compact card links, read back hardware <code className="text-emerald-300">card_uid</code>, and export print-ready QR codes.
+              Verify the link on a second phone before delivery. Use a compatible tag tool to protect the chip against outside writes.
             </p>
           </div>
 
           <button
             type="button"
             onClick={loadProfiles}
-            disabled={loadingProfiles || offline || busy}
+            disabled={loadingProfiles || busy}
             className="inline-flex items-center gap-2 self-start rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-2 text-xs font-semibold text-zinc-300 transition hover:bg-zinc-800 disabled:opacity-50"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loadingProfiles ? 'animate-spin' : ''}`} />
-            {isAdmin ? 'Refresh members' : 'Refresh'}
+            Refresh members
           </button>
         </header>
-
-        {offline && (
-          <div className="mb-6 rounded-2xl border border-cyan-500/40 bg-cyan-500/10 p-4 text-xs text-cyan-200">
-            <strong className="text-cyan-300">Offline / Setup Mode:</strong> The Velox platform is not configured yet (see <code className="text-white">docs/PLATFORM_SETUP.md</code>). You can still check that the card address fits the chip and export 1200px PNG / SVG backup QR codes; configure the platform to link cards to members.
-          </div>
-        )}
 
         {nfcSupported === false && (
           <div className="mb-6 flex items-start gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-200" data-testid="iphone-write-help">
@@ -303,7 +294,7 @@ export function CardEncoder({ initialCards, isAdmin, offline, ownCardId }: CardE
                 </button>
               </div>
               <p className="mt-2 text-[11px] text-amber-200/70">
-                A card written this way works the same; only its chip number is not saved here.
+                The chip number is not saved this way. Record the handover date under Manage card to restrict profile updates.
               </p>
             </div>
           </div>
@@ -312,7 +303,7 @@ export function CardEncoder({ initialCards, isAdmin, offline, ownCardId }: CardE
         <div className="grid gap-6 lg:grid-cols-12">
           {/* Left Column: Vendor + Byte Budget + NFC Actions */}
           <section className="space-y-6 rounded-3xl border border-zinc-800/90 bg-zinc-900/60 p-6 shadow-xl lg:col-span-7">
-            {isAdmin && !ownCardId && !offline ? (
+            {!ownCardId && !initialId ? (
               <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-100" data-testid="no-own-card">
                 <p className="font-semibold text-amber-300">You don’t have your own Velox card yet</p>
                 <p className="mt-1 text-xs leading-relaxed text-amber-100/80">
@@ -329,17 +320,17 @@ export function CardEncoder({ initialCards, isAdmin, offline, ownCardId }: CardE
             ) : null}
             <div>
               <label htmlFor="card-owner" className="block text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                1. {isAdmin ? 'Select member' : 'Card owner'}
+                1. Select member
               </label>
               <select
                 id="card-owner"
                 value={selectedProfileId}
                 onChange={(e) => handleSelectProfile(e.target.value)}
-                disabled={loadingProfiles || busy || (!isAdmin && profiles.length <= 1)}
+                disabled={loadingProfiles || busy}
                 className="mt-2 w-full rounded-xl border border-zinc-700 bg-zinc-950 px-4 py-3 text-sm text-white outline-none transition focus:border-emerald-500 disabled:opacity-90"
               >
                 {profiles.length === 0 ? <option value="">No cards available</option> : null}
-                {isAdmin && profiles.length > 0 ? <option value="">Choose whose card to write…</option> : null}
+                {profiles.length > 0 ? <option value="">Choose whose card to write…</option> : null}
                 {profiles.map((vendor) => (
                   <option key={vendor.id} value={vendor.id}>
                     {vendor.full_name} {vendor.business_name ? `(${vendor.business_name})` : ''} — /{vendor.slug}
@@ -404,13 +395,13 @@ export function CardEncoder({ initialCards, isAdmin, offline, ownCardId }: CardE
               </div>
             </div>
 
-            {selectedProfile && !offline && (
+            {selectedProfile && (
               <p className="text-xs text-zinc-400">
                 <a href={`/c/${selectedProfile.slug}`} target="_blank" rel="noopener noreferrer" className="font-semibold text-emerald-300 underline">
                   Test the current card page
                 </a>{' '}
-                before writing. If your card has an eight-character code,{' '}
-                <Link href="/activate" className="font-semibold text-emerald-300 underline">activate it instead</Link>.
+                before writing. For a pre-written card,{' '}
+                <Link prefetch={false} href={`/owner/clients/${selectedProfile.id}`} className="font-semibold text-emerald-300 underline">assign its code instead</Link>.
               </p>
             )}
 

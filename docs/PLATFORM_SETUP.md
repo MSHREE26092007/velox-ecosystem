@@ -8,7 +8,7 @@ shop and pre-written cards.
 
 | Piece | Where it lives | What it holds |
 | --- | --- | --- |
-| NFC card (NTAG213/215/216) | The physical card | Only a short link: `<your site>/c/<card-address>` on cards members write themselves, or `<your site>/t/<CODE>` on cards you write before selling them |
+| NFC card (NTAG213/215/216) | The physical card | Only a short link: `<your site>/c/<card-address>` on individually prepared cards, or `<your site>/t/<CODE>` on cards you write before selling them |
 | Central project | One Supabase project | Accounts (sign-in), the member registry, every member's card profile, products and photos, leads and received brochures, saved contacts and wallets (each record marked with its member), card codes, card view counts, the shop and its orders, owner admins and the support access log |
 
 - Member data is locked down: browsers never receive a key that can read it. Only the Velox server reads it, with
@@ -156,17 +156,22 @@ A written card keeps its link for life, so choose the address before you write c
 Card addresses can be up to 18 characters, so the full link is at most 120 bytes. It fits every common card chip
 with room to spare: NTAG213 (144 bytes), NTAG215 (504 bytes) and NTAG216 (888 bytes).
 
-The chip holds only this link, not the details themselves. The details live on the card page, so a member can
-change them, add links or switch the tap mode at any time without rewriting the card, the same card works on
-iPhone and Android, and taps are counted. **Encode card** writes cards from Chrome on an Android phone; on an
-iPhone it shows the link to copy and the steps to write it with the free NFC Tools app (iPhone XS or newer).
+The chip holds a link. Once you issue a card, use **Card clients → Manage card** to update the public
+profile and tap destination without touching the chip. Keep the saved card address stable. If you change
+a direct card address, earlier cards and QR codes still point to the old one.
+
+**Protect the physical card before handing it over.** Test the final URL on another phone. Web NFC cannot
+set a chip password. If you need to rewrite the tag later, use a compatible chip and a vendor tool that
+supports authenticated writes while leaving reading public. Keep the write credential private. If the
+URL will never change, a permanent read-only lock is another option. That cannot be undone, even by you.
+A site login cannot stop another NFC app writing to an unprotected chip or copying a public URL to another tag.
 
 ### Troubleshooting a card or dashboard
 
 1. Open the existing public `/c/<card-address>` in a signed-out browser. Confirm the correct details and test **Save contact** before writing. A working public card can be shared while its owner is signed out.
-2. For a blank NDEF tag, sign in and go straight to `/admin/encode`. Select the correct member and keep the saved address. In Android Chrome, turn on NFC and choose **Write & Verify Card**. Hold the same card against the phone through the initial read, the write and verification. Lift and tap it again if prompted.
-3. If the web writer is unavailable, use a phone NFC app to write a **URL/URI** record with the verified public link ending in `?src=nfc`. This shares the profile without registering the chip number in Velox. Test with the writing app closed. Leave the tag writable until testing is complete.
-4. For a card with an existing `/t/<code>` link, tap it or use `/activate`. Rewriting it would break its activation and lost-card controls.
+2. For a blank NDEF tag, sign in as the card administrator and open `/admin/encode`. Select the correct member and keep the saved address. In Android Chrome, turn on NFC and choose **Write & Verify Card**. Hold the same card against the phone through the initial read, the write and verification. Lift and tap it again if prompted.
+3. If the web writer is unavailable, use a phone NFC app to write a **URL/URI** record with the verified public link ending in `?src=nfc`. This shares the profile without registering the chip number in Velox. Test with the writing app closed. Record the handover date under **Manage card** and protect the chip after testing.
+4. For a card with an existing `/t/<code>` link, assign the code in **Manage card**. Rewriting it would bypass the lost-card controls.
 5. If `/dashboard` still fails after a fresh load, record the time, route and error reference if one is shown. Match them in the Vercel project's **Runtime Logs**. Check Supabase **Logs** for failed Auth and REST requests around the same time. Avoid sharing authorization headers, sign-in URLs or session cookies.
 6. For a Google account, use **Continue with Google** with the original email address. If Auth logs show SMTP 535, verify the sender and replace the SMTP credential in Supabase **Authentication → Emails → SMTP Settings**. For Gmail with two-step verification, use a valid [app password](https://support.google.com/accounts/answer/185833) if available. Test delivery to a mailbox you control.
 
@@ -183,6 +188,32 @@ iPhone it shows the link to copy and the steps to write it with the free NFC Too
    ```
 
 3. Open `/owner` (or **Owner console** on your dashboard, or **Go to the owner console** on the setup page).
+
+### Card clients and NFC access
+
+Open **Owner console → Card clients** at `/owner/clients`. With a single row in `public.platform_admins`,
+that account is the card administrator by default. To keep the role pinned to your account even when
+adding staff, set **NFC_OWNER_USER_ID** in the server environment to your Supabase Auth user UUID and
+redeploy. The account must also be a platform admin. If there are multiple admins and no pin, the site
+blocks all card production. No browser setting or signup grants this permission.
+
+1. Check **Shop buyers** for confirmed orders. This view groups paid, shipped and delivered orders by
+   account. Orders awaiting payment or verification and cancelled orders do not count. You can also go
+   from a paid order to **Manage client cards**. A buyer without a profile has a **Create profile** link.
+   Confirm the details and the public email address with the buyer before creating their page.
+2. For an in-person sale, find the registered client under **All accounts**. For a team order, choose
+   each intended recipient's account. **Cards on file** also lists manually recorded cards. A manual
+   record does not add revenue to shop sales.
+3. Open **Manage card**, check the name and address and edit the profile and tap mode. For one blank
+   card choose **Write NFC card**. For stock with printed codes, use section 6. Test before delivery.
+4. Save the card model, handover date and any private notes. A linked chip, assigned code (even if
+   switched off), handover date, or shipped or delivered order makes the profile and tap destination editable only by the card
+   administrator in the app. For older cards written outside the site, enter the handover date now.
+   Members can edit their digital profile before issuance. Their workspace, catalog and QR sharing
+   remain available afterwards. Anyone with independent database access, such as a customer who
+   owns their own database, retains the permissions granted by that database.
+
+### Other owner tools
 
 The owner console lets you:
 
@@ -206,14 +237,14 @@ who did it, when, and what was searched; the console lists it with each member's
 
 1. They create an account (email and password, or Google) and choose their card address (up to 18 characters).
 2. Their workspace is ready at once: the app creates their card profile in the central project.
-3. If they tapped a new pre-written card before signing up, the dashboard offers to link it with one tap.
+3. They can prepare a digital profile. Only the card administrator can program and assign physical cards.
 
 Setup is safe to retry. If it fails, the app tries again by itself; after six failed attempts in a row the member
 sees **Try again**, and the owner console shows the error and a **Try setup again** button.
 
 ## 6. Pre-written cards
 
-Sell cards that work out of the box: you write them, the buyer only taps and links.
+Prepare and assign stock before handover so buyers can share their profile on the first tap.
 
 1. **Owner console → Pre-written cards → New batch:** give the batch a name and say how many cards (up to 500 at a
    time). Each card gets an 8-character code such as `ABCD-2345` and its own link, `<your site>/t/ABCD2345`. Set your
@@ -221,13 +252,14 @@ Sell cards that work out of the box: you write them, the buyer only taps and lin
 2. **Write the cards.** Open the batch on an Android phone in Chrome (over https), press **Start writing** and hold
    blank cards to the back of the phone one after another: each card is written, read back to check it, and
    marked as written. On other phones, download the batch's **CSV** and write each `link` with an NFC writing app.
-3. **Print each code** on the card or its sleeve, so buyers can also type it in.
-4. **The buyer taps the card.** A new card opens the activation page: they create an account or sign in, and link
-   the card to their card page with one tap. They can also type the code under **Dashboard → My Velox cards**.
-   After that, a tap opens their card page. A member can link up to 25 cards.
-
-A member who loses a card switches it off under **My Velox cards**. From the batch page you can switch any card off
-or on, or unlink it from its member so it can be linked again.
+3. **Print each code** on the card or its sleeve for identification.
+4. **Assign the card.** In **Card clients → Manage card**, enter the printed code and confirm the client.
+   The limit is 25 assigned codes per member. A tap on an assigned card opens the member's page. An
+   unassigned code only shows setup status. The old `/activate` link is now a read-only lookup.
+5. You can switch a lost card off or unlink a returned card in **Manage card** or the batch page.
+   Only the card administrator can switch it on again or assign it to a different client. For control
+   over individual cards in a multi-card order, give each its own code. Direct `/c/` links share a
+   single public page and cannot be individually disabled.
 
 ## 7. Card shop
 
@@ -279,7 +311,7 @@ and resolve them within one month.
 
 ## 10. Links, files and Save Contact
 
-**Dashboard → Your card → Links on your card** holds up to 20 buttons for the card page: social media (Facebook,
+**Links on your card** in the profile editor holds up to 20 buttons for the card page: social media (Facebook,
 YouTube, X, Telegram and others), an online store, payment pages (Razorpay, PayPal, Instamojo and similar), Google
 Maps and Google review links, a booking page, or any web address. **Upload a file** adds a PDF or photo of up to
 10 MB (a price list, brochure or menu) as a button that opens it. The icon follows the address, links can be

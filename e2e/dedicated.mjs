@@ -428,18 +428,17 @@ await step('A searches their own workspace (lead, wallet card, product)', async 
   await shot(pageA, '12-search');
 });
 
-await step('card encoder page loads for A on a phone', async () => {
-  const phone = await newPage('A-phone', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, storageState: await pageA.context().storageState() });
-  await phone.goto(`${APP}/admin/encode`);
-  await phone.getByText(`/c/${A.slug}`).first().waitFor();
-  const overflow = await phone.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-  assert.ok(overflow <= 1, `encoder scrolls sideways by ${overflow}px`);
-  // Cards must point at this site (NEXT_PUBLIC_SITE_URL), never at a domain that is not connected.
-  const html = await phone.content();
-  assert.ok(html.includes(`${APP}/c/`), 'encoder shows the site address as the card link');
-  assert.ok(!html.includes('veloxconnect.app'), 'encoder never mentions veloxconnect.app');
-  await shot(phone, '13-encoder-mobile');
-  await phone.context().close();
+await step('members cannot see or open NFC production tools, including their own encoder', async () => {
+  for (const path of ['/', '/dashboard']) {
+    await pageA.goto(APP + path);
+    assert.equal(await pageA.locator('a[href^="/admin/encode"], a[href^="/owner/clients"], a[href="/owner/cards"]').count(), 0);
+    assert.equal(await pageA.getByRole('button', { name: /link a card|write.*card/i }).count(), 0);
+  }
+  for (const path of ['/admin/encode', '/owner/clients', '/owner/clients/new', '/owner/cards']) {
+    assert.equal((await pageA.request.get(APP + path)).status(), 404, path);
+    const guest = await visitor.request.get(APP + path, { maxRedirects: 0 });
+    assert.match(guest.headers().location, /login\?next=/);
+  }
 });
 
 await step('saved contact file and tap-mode text use the site address', async () => {

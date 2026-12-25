@@ -1,0 +1,86 @@
+import { getControlPlaneAdmin } from '@/lib/platform/control-plane';
+import { formatCardCode } from '@/lib/validators/velox';
+import type { ShopOrder } from '@/lib/platform/shop';
+import type { TenantRecord } from '@/types/platform';
+
+export const PURCHASE_STATUSES = ['paid', 'shipped', 'delivered'] as const;
+
+type Purchase = Pick<ShopOrder, 'id' | 'user_id' | 'order_number' | 'contact_name' | 'contact_phone' | 'contact_email' | 'status' | 'items' | 'paid_at' | 'total'>;
+type Member = Pick<TenantRecord, 'id' | 'owner_user_id' | 'full_name' | 'owner_email' | 'business_name' | 'phone' | 'slug' | 'provisioning_state' | 'card_model' | 'card_given_on' | 'card_uid'>;
+type Assignment = { tenant_id: string; code: string; disabled_at: string | null };
+
+export type CardClient = {
+  member: Member | null;
+  purchases: Purchase[];
+  assignments: Assignment[];
+};
+
+async function allRows<T>(load: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>) {
+  const result: T[] = [];
+  const size = 500;
+  for (let start = 0; ; start += size) {
+    const { data, error } = await load(start, start + size - 1);
+    if (error) throw new Error(`Could not load card clients: ${error.message}`);
+    if (data) result.push(...data);
+    if (!data || data.length < size) return result;
+  }
+}
+
+// The shop accepts orders before onboarding. Never match by shipping name, phone or email.
+// Keep orders whose account is gone visible as separate records without an editable target.
+export async function listCardClients(): Promise<CardClient[]> {
+  const admin = getControlPlaneAdmin();
+  const [purchases, members, codes] = await Promise.all([
+    allRows<Purchase>((from, to) => admin.from('shop_orders')
+      .select('id, user_id, order_number, contact_name, contact_phone, contact_email, status, items, paid_at, total')
+      .in('status', PURCHASE_STATUSES).order('paid_at', { ascending: false }).order('id').range(from, to)),
+    allRows<Member>((from, to) => admin.from('tenants')
+      .select('id, owner_user_id, full_name, owner_email, business_name, phone, slug, provisioning_state, card_model, card_given_on, card_uid')
+      .order('full_name').order('id').range(from, to)),
+    allRows<Assignment>((from, to) => admin.from('card_codes')
+      .select('tenant_id, code, disabled_at').not('tenant_id', 'is', null).order('code').range(from, to)),
+  ]);
+
+  const clients = new Map<string, CardClient>();
+  for (const purchase of purchases) {
+    const key = purchase.user_id ?? `order:${purchase.id}`;
+    const client: CardClient = clients.get(key) ?? { member: null, purchases: [], assignments: [] };
+    client.purchases.push(purchase);
+    clients.set(key, client);
+  }
+  const byTenant = new Map<string, CardClient>();
+  for (const member of members) {
+    const client = clients.get(member.owner_user_id) ?? { member, purchases: [], assignments: [] };
+    client.member = member;
+    clients.set(member.owner_user_id, client);
+    byTenant.set(member.id, client);
+  }
+  for (const code of codes) byTenant.get(code.tenant_id)?.assignments.push(code);
+  return [...clients.values()];
+}
+
+export function hasCardRecord(client: CardClient): boolean {
+  return Boolean(client.assignments.length || client.member?.card_uid || client.member?.card_given_on || client.member?.card_model ||
+    client.purchases.some((purchase) => purchase.status === 'shipped' || purchase.status === 'delivered'));
+}
+
+export function matchesClient({ member, purchases, assignments }: CardClient, query: string) {
+  const term = query.toLowerCase();
+  return !term || [
+    member?.full_name, member?.owner_email, member?.business_name, member?.slug, member?.phone, member?.card_uid, member?.card_model,
+    ...purchases.flatMap((order) => [order.order_number, order.contact_name, order.contact_phone, order.contact_email]),
+    ...assignments.flatMap(({ code }) => [code, formatCardCode(code)]),
+  ].some((value) => value?.toLowerCase().includes(term));
+}
+
+/** Resolve the Auth account again on submit, even if the page was opened on a paid order. */
+export async function buyerForSetup(orderId: string) {
+  const admin = getControlPlaneAdmin();
+  const { data: order, error } = await admin.from('shop_orders')
+    .select('user_id, order_number, contact_name').eq('id', orderId).in('status', PURCHASE_STATUSES).maybeSingle();
+  if (error) throw new Error('Could not check the order.');
+  if (!order?.user_id) return null;
+  const { data, error: userError } = await admin.auth.admin.getUserById(order.user_id);
+  if (userError || !data.user?.email) throw new Error('Could not verify the buyer’s account.');
+  return { id: order.user_id as string, email: data.user.email, name: order.contact_name as string, orderNumber: order.order_number as string };
+}

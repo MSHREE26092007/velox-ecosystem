@@ -15,7 +15,7 @@ import { getTenantById } from '@/lib/platform/control-plane';
 import { FREE_PLAN_DATABASE_BYTES, FREE_PLAN_FILE_BYTES } from '@/lib/platform/customer-db';
 import { getControlPlaneEnv, missingPlatformSettings } from '@/lib/platform/env';
 import { MAX_AUTOMATIC_ATTEMPTS } from '@/lib/platform/provisioning';
-import { requirePlatformAdmin } from '@/lib/platform/session';
+import { requirePlatformAdmin, showCardTools } from '@/lib/platform/session';
 import { recentSupportAccess, tenantStats } from '@/lib/platform/support';
 import { loadTenantMigrations } from '@/lib/platform/tenant-schema';
 import { isCustomerOwned, isSharedTenant } from '@/lib/platform/tenant-db';
@@ -52,10 +52,11 @@ export default async function OwnerTenantPage({ params }: { params: Promise<{ id
   if (!tenant) notFound();
 
   const hasDatabase = tenant.provisioning_state === 'active' || tenant.provisioning_state === 'suspended';
-  const [migrations, stats, accessLog] = await Promise.all([
+  const [migrations, stats, accessLog, cardOwner] = await Promise.all([
     loadTenantMigrations().catch(() => []),
     hasDatabase ? tenantStats(tenant).catch(() => null) : Promise.resolve(null),
     recentSupportAccess(10, tenant.id),
+    showCardTools(),
   ]);
   const shared = isSharedTenant(tenant);
   const customerOwned = isCustomerOwned(tenant);
@@ -80,7 +81,12 @@ export default async function OwnerTenantPage({ params }: { params: Promise<{ id
             <h1 className="break-words text-2xl font-bold text-white">{tenant.full_name}</h1>
             <p className="text-sm text-zinc-400">{[tenant.job_title, tenant.business_name].filter(Boolean).join(' · ')}</p>
           </div>
-          <StateBadge state={tenant.provisioning_state} />
+          <div className="flex flex-wrap items-center gap-3">
+            <StateBadge state={tenant.provisioning_state} />
+            {cardOwner && tenant.provisioning_state === 'active' ? (
+              <Link prefetch={false} href={`/owner/clients/${tenant.id}`} className="rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-bold text-zinc-950">Manage client card</Link>
+            ) : null}
+          </div>
         </header>
 
         <section className="rounded-3xl border border-zinc-800/90 bg-zinc-900/70 p-5 sm:p-6">
@@ -223,19 +229,21 @@ export default async function OwnerTenantPage({ params }: { params: Promise<{ id
           )}
         </section>
 
-        <section className="rounded-3xl border border-zinc-800/90 bg-zinc-900/70 p-5 sm:p-6">
-          <h2 className="text-base font-bold text-white">Card details</h2>
-          <p className="mb-4 mt-1 text-xs text-zinc-400">
-            Your own record of this member’s card. The member does not see it.
-            {tenant.card_model || tenant.card_given_on
-              ? ` Now: ${[tenant.card_model, tenant.card_given_on ? `given ${formatDay(tenant.card_given_on)}` : null].filter(Boolean).join(', ')}.`
-              : ''}
-          </p>
-          <CardDetailsForm
-            tenantId={tenant.id}
-            initial={{ card_model: tenant.card_model, card_given_on: tenant.card_given_on, owner_note: tenant.owner_note }}
-          />
-        </section>
+        {cardOwner ? (
+          <section className="rounded-3xl border border-zinc-800/90 bg-zinc-900/70 p-5 sm:p-6">
+            <h2 className="text-base font-bold text-white">Card details</h2>
+            <p className="mb-4 mt-1 text-xs text-zinc-400">
+              Your own record of this member’s card. The member does not see it.
+              {tenant.card_model || tenant.card_given_on
+                ? ` Now: ${[tenant.card_model, tenant.card_given_on ? `given ${formatDay(tenant.card_given_on)}` : null].filter(Boolean).join(', ')}.`
+                : ''}
+            </p>
+            <CardDetailsForm
+              tenantId={tenant.id}
+              initial={{ card_model: tenant.card_model, card_given_on: tenant.card_given_on, owner_note: tenant.owner_note }}
+            />
+          </section>
+        ) : null}
 
         {hasDatabase ? (
           <section className="rounded-3xl border border-zinc-800/90 bg-zinc-900/70 p-5 sm:p-6">

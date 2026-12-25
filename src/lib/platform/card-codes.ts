@@ -2,11 +2,7 @@ import { randomInt } from 'node:crypto';
 import { getControlPlaneAdmin } from '@/lib/platform/control-plane';
 import { CARD_CODE_ALPHABET } from '@/lib/validators/velox';
 
-// Pre-written cards. Velox writes blank NFC cards with <site>/t/<code> before
-// anyone owns them; the member who activates a code links that card to their
-// card page. Stored in the central project (card_codes).
-
-export const PENDING_CARD_COOKIE = 'velox_pending_card';
+// Only the card administrator assigns /t/<code> inventory to member profiles.
 export const MAX_CARDS_PER_MEMBER = 25;
 export const MAX_BATCH_SIZE = 500;
 
@@ -42,15 +38,15 @@ export function cardCodeStatus(card: Pick<CardCode, 'tenant_id' | 'written_at' |
 export function claimMessage(result: ClaimResult): string {
   switch (result) {
     case 'claimed':
-      return 'Card linked. A tap on it now opens your card page.';
+      return 'Card linked. A tap now opens the client’s card page.';
     case 'already_yours':
-      return 'This card is already linked to your card page.';
+      return 'This card is already linked to this client.';
     case 'taken':
-      return 'This card is already linked to another member. Check the code, or contact Velox support.';
+      return 'This card is already linked to another member. Check the code.';
     case 'disabled':
-      return 'This card has been switched off. Contact Velox support.';
+      return 'This card has been switched off.';
     case 'limit':
-      return `You can link up to ${MAX_CARDS_PER_MEMBER} cards. Remove one first, or contact Velox support.`;
+      return `You can link up to ${MAX_CARDS_PER_MEMBER} cards. Unlink one first.`;
     default:
       return 'We could not find that card code. Check the 8 characters printed on your card.';
   }
@@ -119,29 +115,6 @@ export async function listMemberCards(tenantId: string): Promise<CardCode[]> {
   return (data ?? []) as CardCode[];
 }
 
-/** Switches one of the member's own cards off (lost card) or back on. */
-export async function setMemberCardOff(code: string, tenantId: string, off: boolean): Promise<boolean> {
-  const { data, error } = await getControlPlaneAdmin()
-    .from('card_codes')
-    .update({ disabled_at: off ? new Date().toISOString() : null })
-    .eq('code', code)
-    .eq('tenant_id', tenantId)
-    .select('code');
-  if (error) throw new Error(`Could not update the card: ${error.message}`);
-  return (data ?? []).length === 1;
-}
-
-export async function setMemberCardLabel(code: string, tenantId: string, label: string | null): Promise<boolean> {
-  const { data, error } = await getControlPlaneAdmin()
-    .from('card_codes')
-    .update({ label })
-    .eq('code', code)
-    .eq('tenant_id', tenantId)
-    .select('code');
-  if (error) throw new Error(`Could not rename the card: ${error.message}`);
-  return (data ?? []).length === 1;
-}
-
 // ---------------------------------------------------------------------------
 // Owner console
 // ---------------------------------------------------------------------------
@@ -202,10 +175,13 @@ export async function markCardWritten(code: string, chipUid: string | null): Pro
   const { data, error } = await getControlPlaneAdmin()
     .from('card_codes')
     .update({ written_at: new Date().toISOString(), chip_uid: chipUid })
+    .is('tenant_id', null)
+    .is('disabled_at', null)
+    .is('written_at', null)
     .eq('code', code)
     .select('code');
   if (error) throw new Error(`Could not mark the card as written: ${error.message}`);
-  if (!(data ?? []).length) throw new Error('That card code does not exist.');
+  if (!(data ?? []).length) throw new Error('That code is no longer available.');
 }
 
 export async function setCardCodeOff(code: string, off: boolean): Promise<CardCode> {

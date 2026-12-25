@@ -37,7 +37,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
     payment_submitted: `Thanks! We are checking payment reference ${order.payment_reference}. This usually takes a few hours on working days.`,
     paid: 'Payment received. We are preparing your cards.',
     shipped: 'Your cards are on the way.',
-    delivered: 'Delivered. Tap your new card on your phone to link it to your card page.',
+    delivered: 'Delivered. Tap your card to check your details. Contact us if you need changes.',
     cancelled: 'This order was cancelled.',
   };
 

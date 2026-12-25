@@ -316,7 +316,7 @@ export function VeloxProfileHub({ profile }: VeloxProfileHubProps) {
             <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-200">
               <span>This is your card. Visitors see this page when they tap it.</span>
               <Link href="/dashboard" className="font-bold text-emerald-300 underline-offset-2 hover:underline">
-                Edit card
+                Open dashboard
               </Link>
             </div>
           ) : viewer?.hasWorkspace ? (

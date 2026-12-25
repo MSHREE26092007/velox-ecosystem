@@ -142,7 +142,7 @@ await step('home: before the closing band a buyer sees the card, three steps and
     const [brand, owner] = [await card.getByText('CONNECT', { exact: true }).boundingBox(), await card.getByText('M. Shree', { exact: true }).boundingBox()];
     assert.ok(owner.y - (brand.y + brand.height) >= 16, `${who}: only ${Math.round(owner.y - (brand.y + brand.height))}px between the lines on the card`);
     const how = buyer.getByRole('region', { name: 'How it works' });
-    assert.deepEqual(await how.locator('ol > li h3').allTextContents(), ['Order', 'Activate', 'Tap & share']);
+    assert.deepEqual(await how.locator('ol > li h3').allTextContents(), ['Order', 'We set it up', 'Tap & share']);
     const answers = buyer.getByRole('region', { name: 'Quick answers' });
     assert.deepEqual(await answers.locator('dt').allTextContents(), [
       'Does it work with iPhone and Android?',

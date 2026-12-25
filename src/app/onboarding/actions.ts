@@ -1,18 +1,21 @@
 'use server';
 
+import { z } from 'zod';
+import { buyerForSetup } from '@/lib/platform/card-clients';
+import { logSupportAccess } from '@/lib/platform/support';
 import { runAction } from '@/lib/platform/action-result';
 import { createTenantRecord, getTenantForOwner, isPlatformAdmin, isSlugTaken } from '@/lib/platform/control-plane';
 import { DEFAULT_TENANT_REGION, getProvisioningBase, getTenantDatabaseMode } from '@/lib/platform/env';
 import { advanceProvisioning, toProvisioningStatus } from '@/lib/platform/provisioning';
-import { ActionError, actionUser } from '@/lib/platform/session';
+import { ActionError, actionCardOwner, actionUser } from '@/lib/platform/session';
 import { ntag213SlugSchema, workspaceSchema } from '@/lib/validators/velox';
 import type { ActionResult, ProvisioningStatus } from '@/types/platform';
 
-export async function checkSlugAction(rawSlug: string): Promise<ActionResult<{ slug: string; available: boolean }>> {
+export async function checkSlugAction(rawSlug: string, forBuyer = false): Promise<ActionResult<{ slug: string; available: boolean }>> {
   return runAction('checkSlug', async () => {
     const user = await actionUser();
     const slug = ntag213SlugSchema.parse(rawSlug);
-    const mine = await getTenantForOwner(user.id);
+    const mine = forBuyer ? null : await getTenantForOwner(user.id);
     const available = mine?.slug === slug || !(await isSlugTaken(slug));
     return { slug, available };
   });
@@ -26,20 +29,38 @@ export async function createWorkspaceAction(input: unknown): Promise<ActionResul
 
     const existing = await getTenantForOwner(user.id);
     if (existing) return toProvisioningStatus(await advanceProvisioning(existing.id));
-    if (await isSlugTaken(values.slug)) throw new ActionError('That card address is already taken. Try another.');
-
-    const tenant = await createTenantRecord({
-      ownerUserId: user.id,
-      ownerEmail: user.email,
-      slug: values.slug,
-      fullName: values.full_name,
-      businessName: values.business_name || null,
-      jobTitle: values.job_title || null,
-      phone: values.phone || null,
-      region: getProvisioningBase()?.region ?? DEFAULT_TENANT_REGION,
-      databaseMode: await databaseModeFor(user.id),
-    });
+    const tenant = await startWorkspace(user.id, user.email, values);
     return toProvisioningStatus(await advanceProvisioning(tenant.id));
+  });
+}
+
+export async function createBuyerWorkspaceAction(order: string, approvedEmail: string, input: unknown): Promise<ActionResult<string>> {
+  return runAction('createBuyerWorkspace', async () => {
+    const owner = await actionCardOwner();
+    const buyer = await buyerForSetup(z.string().uuid().parse(order));
+    if (!buyer || buyer.email !== approvedEmail) throw new ActionError('The order or buyer changed. Check the order again.');
+    if (await getTenantForOwner(buyer.id)) throw new ActionError('The buyer has a profile already. Refresh the client list.');
+    const values = workspaceSchema.parse(input);
+    await logSupportAccess({ adminUserId: owner.id, tenantId: null, action: 'card_create', query: buyer.orderNumber });
+    const tenant = await startWorkspace(buyer.id, buyer.email, values);
+    await advanceProvisioning(tenant.id);
+    return tenant.id;
+  });
+}
+
+async function startWorkspace(userId: string, email: string, values: z.infer<typeof workspaceSchema>) {
+  if (await isSlugTaken(values.slug)) throw new ActionError('That card address is already taken. Try another.');
+
+  return createTenantRecord({
+    ownerUserId: userId,
+    ownerEmail: email,
+    slug: values.slug,
+    fullName: values.full_name,
+    businessName: values.business_name || null,
+    jobTitle: values.job_title || null,
+    phone: values.phone || null,
+    region: getProvisioningBase()?.region ?? DEFAULT_TENANT_REGION,
+    databaseMode: await databaseModeFor(userId),
   });
 }
 

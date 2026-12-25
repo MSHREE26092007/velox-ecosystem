@@ -45,8 +45,7 @@ export default function ShippingPage() {
 
       <Section id="after" title="6. When your card arrives">
         <p>
-          Tap the new card on your phone. It opens the activation page, where you link the card to your Velox Connect card page. You
-          can also type the code printed on the card at the activation page.
+          We link your card before delivery. Tap it with an NFC phone to check the details. If anything needs changing, contact us with your order number.
         </p>
       </Section>
     </PolicyPage>

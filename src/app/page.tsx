@@ -5,7 +5,7 @@ import BuyerBlocks from '@/components/home/BuyerBlocks';
 import HomeStory from '@/components/home/HomeStory';
 import { HOME_FEATURES, type FeatureId } from '@/lib/home/features';
 import { getControlPlaneEnv, missingPlatformSettings } from '@/lib/platform/env';
-import { getSessionUser } from '@/lib/platform/session';
+import { getSessionUser, showCardTools } from '@/lib/platform/session';
 import { getShopOffer } from '@/lib/platform/shop';
 import { publishedPolicyLinks } from '@/lib/site/policies';
 
@@ -41,7 +41,7 @@ function ButtonLink({ href, main = false, children }: { href: string; main?: boo
 
 export default async function HomePage() {
   const configured = Boolean(getControlPlaneEnv());
-  const [user, offer] = configured ? await Promise.all([getSessionUser().catch(() => null), getShopOffer()]) : [null, null];
+  const [user, offer, cardOwner] = configured ? await Promise.all([getSessionUser().catch(() => null), getShopOffer(), showCardTools()]) : [null, null, false];
 
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100">
@@ -100,7 +100,7 @@ export default async function HomePage() {
                 {user ? (
                   <>
                     <ButtonLink main href="/dashboard">Open your dashboard</ButtonLink>
-                    <ButtonLink href="/admin/encode">Encode card</ButtonLink>
+                    {cardOwner ? <ButtonLink href="/owner/clients">Card clients</ButtonLink> : <ButtonLink href="/shop">Buy cards</ButtonLink>}
                   </>
                 ) : (
                   <ButtonLink main href={offer ? '/shop' : '/signup'}>Get your Velox card</ButtonLink>

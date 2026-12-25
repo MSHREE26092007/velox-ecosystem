@@ -1,5 +1,6 @@
 'use server';
 
+import { cardEditTenant } from '@/lib/platform/card-access';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { dbError, runAction } from '@/lib/platform/action-result';
@@ -23,10 +24,11 @@ const idSchema = z.string().uuid('Invalid id.');
 // ---------------------------------------------------------------------------
 export async function updateTapModeAction(
   mode: TapMode,
-  linkTarget?: string | null
+  linkTarget?: string | null,
+  clientId?: string
 ): Promise<ActionResult<{ tapMode: TapMode; directRedirectUrl: string | null }>> {
   return runAction('updateTapMode', async () => {
-    const { tenant } = await actionTenant();
+    const tenant = await cardEditTenant(clientId);
     const tapMode = tapModeSchema.parse(mode);
     const target = tapMode === 'link' ? z.string().max(500).nullish().parse(linkTarget) ?? null : null;
     const db = getTenantDb(tenant);

@@ -8,7 +8,7 @@ import { formatBytes, formatDateTime, formatDay } from '@/lib/format';
 import { countTenantsByState, searchTenants } from '@/lib/platform/control-plane';
 import { getControlPlaneEnv, getTenantDatabaseMode, missingPlatformSettings } from '@/lib/platform/env';
 import { missingPlatformSettingsNow } from '@/lib/platform/platform-settings';
-import { requirePlatformAdmin } from '@/lib/platform/session';
+import { requirePlatformAdmin, showCardTools } from '@/lib/platform/session';
 import { countOpenOrders } from '@/lib/platform/shop';
 import { recentSupportAccess } from '@/lib/platform/support';
 import { countNewSupportMessages } from '@/lib/platform/support-inbox';
@@ -60,7 +60,7 @@ export default async function OwnerConsolePage({ searchParams }: { searchParams:
   const { q = '' } = await searchParams;
   const query = q.trim().slice(0, 120);
 
-  const [tenants, counts, accessLog, newMessages, openOrders] = await Promise.all([
+  const [tenants, counts, accessLog, newMessages, openOrders, cardOwner] = await Promise.all([
     searchTenants(query, 100),
     countTenantsByState(),
     recentSupportAccess(10),
@@ -72,6 +72,7 @@ export default async function OwnerConsolePage({ searchParams }: { searchParams:
       console.error('[velox] counting orders failed:', error);
       return 0;
     }),
+    showCardTools(),
   ]);
   const missing = await missingPlatformSettingsNow();
   const customerMode = getTenantDatabaseMode() === 'customer';
@@ -87,13 +88,20 @@ export default async function OwnerConsolePage({ searchParams }: { searchParams:
             Every member has a private workspace. Find a member, check their setup, and help them.
           </p>
           <nav className="mt-4 flex flex-wrap gap-2" aria-label="Owner tools">
-            <Link
-              href="/owner/cards"
-              className="inline-flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:bg-zinc-800"
-            >
-              <CreditCard className="h-4 w-4 text-emerald-400" />
-              Pre-written cards
-            </Link>
+            {cardOwner ? (
+              <>
+                <Link href="/owner/clients" className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-bold text-zinc-950 hover:bg-emerald-400">
+                  <CreditCard className="h-4 w-4" />
+                  Card clients
+                </Link>
+                <Link href="/owner/cards" className="inline-flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:bg-zinc-800">
+                  Pre-written cards
+                </Link>
+                <Link href="/admin/encode" className="inline-flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:bg-zinc-800">
+                  Encode card
+                </Link>
+              </>
+            ) : null}
             <Link
               href="/owner/shop"
               className="inline-flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:bg-zinc-800"

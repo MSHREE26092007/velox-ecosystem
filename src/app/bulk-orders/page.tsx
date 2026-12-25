@@ -11,7 +11,7 @@ import { NEEDS_NO_APP, WORKS_ON_PHONES, type Question } from '@/lib/site/questio
 export const dynamic = 'force-dynamic';
 export const metadata = policyMetadata(
   'Bulk & corporate orders',
-  'Velox NFC cards for startups, companies and teams: how team orders, delivery and activation work, and how to get a quote.',
+  'Velox NFC cards for startups, companies and teams: how team orders, delivery and setup work, and how to get a quote.',
   '/bulk-orders'
 );
 
@@ -32,7 +32,7 @@ const GROUPS: Array<{ icon: LucideIcon; title: string; points: string[] }> = [
     title: 'Companies and enterprises',
     points: [
       'A card for every employee, each with their own card page',
-      'Cards arrive ready to activate, each with its own code',
+      'Cards arrive linked to each person’s page',
       'A lost card can be switched off, so it stops opening the page',
       'Each person sees how often their card is opened: taps, QR scans and shared links',
     ],
@@ -51,9 +51,9 @@ const STEPS: Array<{ title: string; text: string }> = [
   { title: 'Tell us what you need', text: 'How many cards, which card type, where to deliver and by when. Use the form below.' },
   { title: 'Get your quote', text: 'We reply by email or phone with the price, how to pay and the dispatch date.' },
   { title: 'Confirm and pay', text: 'Pay as your quote sets out. We start once your payment is confirmed.' },
-  { title: 'We prepare your cards', text: 'Each card is written and checked, and comes with its own activation code.' },
+  { title: 'We prepare your cards', text: 'We link each card to the right person and check it before dispatch.' },
   { title: 'Shipped with tracking', text: 'To your office or any address in India, with the courier name and tracking number.' },
-  { title: 'Your team taps to start', text: 'Each person taps their card on their phone, signs up and links it to their own card page.' },
+  { title: 'Your team taps to start', text: 'Each person can share their details with a tap as soon as their card arrives.' },
 ];
 
 const QUESTIONS: Question[] = [
@@ -61,7 +61,7 @@ const QUESTIONS: Question[] = [
   WORKS_ON_PHONES,
   {
     q: 'Can we change our details later?',
-    a: 'Yes. Each person edits their own card page at any time. The card only holds the link to that page, so it never needs rewriting.',
+    a: 'Yes. Send us the changes and we update the page. The link on the card stays the same.',
   },
   {
     q: 'What if someone loses a card or leaves?',

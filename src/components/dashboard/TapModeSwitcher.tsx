@@ -22,6 +22,7 @@ import type { TapMode, VendorProfile } from '@/types/velox';
 
 interface TapModeSwitcherProps {
   profile: VendorProfile;
+  clientId?: string;
   onModeUpdated?: (tapMode: TapMode, directRedirectUrl: string | null) => void;
 }
 
@@ -39,7 +40,7 @@ const MODE_OPTIONS: Array<{
   { id: 'link', label: 'Direct link', shortDesc: 'Opens one link you choose', icon: Link2 },
 ];
 
-export function TapModeSwitcher({ profile, onModeUpdated }: TapModeSwitcherProps) {
+export function TapModeSwitcher({ profile, onModeUpdated, clientId }: TapModeSwitcherProps) {
   const [activeMode, setActiveMode] = useState<TapMode>(profile.tap_mode || 'hub');
   const [activeRedirectUrl, setActiveRedirectUrl] = useState<string | null>(
     profile.direct_redirect_url
@@ -87,7 +88,7 @@ export function TapModeSwitcher({ profile, onModeUpdated }: TapModeSwitcherProps
 
     let errorText: string | null = null;
     try {
-      const result = await updateTapModeAction(nextMode, linkTarget ?? null);
+      const result = await updateTapModeAction(nextMode, linkTarget ?? null, clientId);
       if (!result.ok) errorText = result.error;
       else setActiveRedirectUrl(result.data.directRedirectUrl);
     } catch {

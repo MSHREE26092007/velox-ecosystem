@@ -31,6 +31,16 @@ function describe(entry: SupportAccessEntry, showMember: boolean): ReactNode {
       return showMember ? <>Started {member} over with a new project</> : <>Started over with a new project</>;
     case 'schema_update':
       return showMember ? <>Applied schema updates to {member}’s database</> : <>Applied schema updates</>;
+    case 'card_create':
+      return <>Started a client profile for order {entry.query}</>;
+    case 'card_profile':
+      return <>Opened {showMember ? member : 'the client'}’s card profile</>;
+    case 'card_edit':
+      return <>Requested a profile change for {showMember ? member : 'this client'}</>;
+    case 'card_bind':
+      return <>Requested a chip binding for {showMember ? member : 'this client'} at /c/{entry.query}</>;
+    case 'card_assign':
+      return <>Requested assignment of {entry.query} to {showMember ? member : 'this client'}</>;
     case 'card_off':
       return showMember ? <>Switched off {member}’s Velox card {entry.query}</> : <>Switched off Velox card {entry.query}</>;
     case 'card_on':

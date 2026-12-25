@@ -1,5 +1,6 @@
 'use server';
 
+import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { dbError, runAction } from '@/lib/platform/action-result';
 import {
@@ -12,7 +13,8 @@ import {
 } from '@/lib/platform/control-plane';
 import { loadPublicCard } from '@/lib/platform/cards';
 import { listEncoderCards, toEncoderCard, type EncoderCard } from '@/lib/platform/encoder';
-import { ActionError, actionUser, getIsPlatformAdmin } from '@/lib/platform/session';
+import { ActionError, actionCardOwner } from '@/lib/platform/session';
+import { logSupportAccess } from '@/lib/platform/support';
 import { getTenantDb } from '@/lib/platform/tenant-db';
 import { normalizeCardUid } from '@/lib/nfc/web-nfc';
 import { ntag213SlugSchema } from '@/lib/validators/velox';
@@ -20,20 +22,17 @@ import type { ActionResult } from '@/types/platform';
 
 export async function listEncoderCardsAction(): Promise<ActionResult<EncoderCard[]>> {
   return runAction('listEncoderCards', async () => {
-    const user = await actionUser();
-    return listEncoderCards(user.id, await getIsPlatformAdmin());
+    const user = await actionCardOwner();
+    return (await listEncoderCards(user.id)).cards;
   });
 }
 
 type Binding = { tenantId: string; cardUid: string; slug: string };
 
 async function validateBinding(input: Binding) {
-  const user = await actionUser();
+  const user = await actionCardOwner();
   const tenant = await getTenantById(z.string().uuid().parse(input.tenantId));
   if (!tenant) throw new ActionError('That member no longer exists.');
-  if (tenant.owner_user_id !== user.id && !(await getIsPlatformAdmin())) {
-    throw new ActionError('You can only encode your own card.');
-  }
   if (tenant.provisioning_state !== 'active') throw new ActionError('This workspace is not ready yet.');
 
   const slug = ntag213SlugSchema.parse(input.slug);
@@ -44,7 +43,7 @@ async function validateBinding(input: Binding) {
   if (await isCardUidTaken(cardUid, tenant.id)) {
     throw new ActionError('This NFC card is already linked to another member. Use a blank card.');
   }
-  return { tenant, slug, cardUid };
+  return { tenant, slug, cardUid, user };
 }
 
 /** Check the physical tag and card page before touching the tag's contents. */
@@ -62,7 +61,8 @@ export async function checkCardWriteAction(input: Binding): Promise<ActionResult
 /** Recheck permissions and uniqueness after the physical write, even when preflight passed. */
 export async function bindCardAction(input: Binding): Promise<ActionResult<EncoderCard>> {
   return runAction('bindCard', async () => {
-    const { tenant, slug, cardUid } = await validateBinding(input);
+    const { tenant, slug, cardUid, user } = await validateBinding(input);
+    await logSupportAccess({ adminUserId: user.id, tenantId: tenant.id, action: 'card_bind', query: slug });
 
     // The registry decides routing, so update it first and roll it back if the member database fails.
     const previous = { slug: tenant.slug, card_uid: tenant.card_uid };
@@ -83,6 +83,8 @@ export async function bindCardAction(input: Binding): Promise<ActionResult<Encod
       const listing = await getDirectoryListing(tenant.id);
       if (listing) await upsertDirectoryListing({ ...listing, slug });
     }
+    revalidatePath('/owner/clients');
+    revalidatePath(`/owner/clients/${tenant.id}`);
     return toEncoderCard(updated);
   });
 }

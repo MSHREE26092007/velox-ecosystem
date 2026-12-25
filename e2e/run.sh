@@ -68,7 +68,7 @@ export NEXT_PUBLIC_SITE_URL=http://localhost:3000
 export NEXT_TELEMETRY_DISABLED=1
 # Next.js fills in any setting that isn't set from .env files such as .env.local, so every other
 # setting the app reads is set here too, empty meaning "not set". Real values never reach the test app.
-export SUPABASE_ACCESS_TOKEN= TENANT_DEFAULT_REGION= NEXT_PUBLIC_CARD_BASE_URL= \
+export NFC_OWNER_USER_ID= SUPABASE_ACCESS_TOKEN= TENANT_DEFAULT_REGION= NEXT_PUBLIC_CARD_BASE_URL= \
   NEXT_PUBLIC_VERCEL_PROJECT_PRODUCTION_URL= VERCEL_PROJECT_PRODUCTION_URL= VERCEL= VELOX_PREVIEW_DRAFT_POLICIES=
 # One build serves every mode: the app reads the database mode when it runs.
 export TENANT_DATABASE_MODE=shared

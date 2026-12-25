@@ -8,7 +8,7 @@ import { formatRupees } from '@/lib/validators/shop';
 
 const STEPS = [
   { title: 'Order', text: 'Pick your card in the card shop, or ask us for a quote for your team.' },
-  { title: 'Activate', text: 'Tap your new card on your phone and link it to your card page. Making the page is free.' },
+  { title: 'We set it up', text: 'We link your NFC card to your profile and test it before delivery.' },
   { title: 'Tap & share', text: 'Tap it on any phone. Your page opens, and they save your contact.' },
 ];
 

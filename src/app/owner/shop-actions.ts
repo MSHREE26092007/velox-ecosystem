@@ -113,6 +113,7 @@ export async function ownerUpdateOrderAction(
     if (!order) throw new ActionError('Order not found.');
     await updateOrderByOwner(id, from, status, tracking_note);
     revalidatePath('/owner/shop');
+    revalidatePath('/owner/clients');
     revalidatePath(`/shop/orders/${id}`);
     return null;
   });

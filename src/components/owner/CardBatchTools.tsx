@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { Nfc, Plus, Power, Square, Unlink } from 'lucide-react';
 import {
+  ownerCheckBatchWriteAction,
   ownerCreateCardBatchAction,
   ownerMarkCardWrittenAction,
   ownerSetCardOffAction,
@@ -108,7 +109,10 @@ export function CardBatchWriter({ codes }: { codes: string[] }) {
       abortRef.current = controller;
       setMessage({ tone: 'info', text: `Hold a blank card to the back of the phone: card ${formatCardCode(code)} (${remaining.length} left).` });
       try {
-        const { cardUid } = await writeAndVerifyNtag213Url(buildCardCodeUrl(code), { signal: controller.signal });
+        const check = await ownerCheckBatchWriteAction(code);
+        if (controller.signal.aborted) return;
+        if (!check.ok) throw new Error(check.error);
+        const { cardUid } = await writeAndVerifyNtag213Url(buildCardCodeUrl(code), { signal: controller.signal, overwrite: false });
         const saved = await ownerMarkCardWrittenAction(code, cardUid || null);
         if (!saved.ok) throw new Error(`Card written, but not saved: ${saved.error}`);
         remaining = remaining.slice(1);
@@ -116,6 +120,7 @@ export function CardBatchWriter({ codes }: { codes: string[] }) {
         setWritten((count) => count + 1);
         // A short pause so the same card is not written twice while still on the phone.
         await new Promise((resolve) => setTimeout(resolve, 1500));
+        if (controller.signal.aborted) return;
       } catch (error) {
         if (controller.signal.aborted) {
           setMessage({ tone: 'info', text: 'Stopped. Press Start to carry on.' });
@@ -128,11 +133,14 @@ export function CardBatchWriter({ codes }: { codes: string[] }) {
       }
     }
     setRunning(false);
-    setMessage({ tone: 'success', text: 'Every card in this batch is written.' });
+    setMessage({ tone: 'success', text: 'Finished writing the available codes. Check the card list below.' });
     router.refresh();
   };
 
-  if (!queue.length && !written) return <p className="text-xs text-zinc-500">Every card in this batch is written.</p>;
+  if (!queue.length && !written) {
+    if (message?.tone === 'error') return <Notice tone="error">{message.text}</Notice>;
+    return <p className="text-xs text-zinc-500">No codes in this batch are waiting to be written.</p>;
+  }
 
   return (
     <div className="space-y-3">
@@ -202,7 +210,7 @@ export function CardCodeActions({ code, off, linked }: { code: string; off: bool
         <button
           type="button"
           disabled={busy}
-          onClick={() => run(() => ownerUnlinkCardAction(code), `Unlink card ${formatCardCode(code)} from its member? Anyone can then link it again.`)}
+          onClick={() => run(() => ownerUnlinkCardAction(code), `Unlink card ${formatCardCode(code)} from its member? Only you can assign it again.`)}
           className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 px-2 py-1 text-[11px] font-semibold text-zinc-300 hover:bg-zinc-800 disabled:opacity-60"
         >
           <Unlink className="h-3 w-3" />
