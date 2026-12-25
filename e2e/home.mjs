@@ -458,6 +458,84 @@ await step('workflows: a device too slow for both keeps the big 3D phone and get
   }
 });
 
+/** Counts the taps heard on a page: each one plays three tones. */
+const listen = (page) => page.evaluate(() => {
+  window.tones = 0;
+  const start = OscillatorNode.prototype.start;
+  OscillatorNode.prototype.start = function (...when) {
+    window.tones += 1;
+    return start.apply(this, when);
+  };
+});
+const tones = (page) => page.evaluate(() => window.tones);
+
+await step('tap sound: silent until the visitor clicks, then heard each time the card touches; the button turns it off, and it stays off', async () => {
+  const { page: view, frames } = await steadyHome('tap-sound');
+  await listen(view);
+  const waiting = view.getByRole('button', { name: 'Turn on sound' });
+  await waiting.waitFor();
+  // A whole loop is 218 frames.
+  await frames(225);
+  assert.equal(await tones(view), 0, 'a sound before the visitor did anything');
+  await view.getByRole('heading', { level: 1 }).click();
+  const off = view.getByRole('button', { name: 'Turn off sound' });
+  await off.waitFor();
+  await view.waitForFunction(() => window.tones === 3, null, { timeout: 40000 });
+  await view.waitForFunction(() => window.tones === 6, null, { timeout: 40000 });
+  await shot(view, 'tap-sound-on', false);
+  await off.click();
+  await waiting.waitFor();
+  const heard = await tones(view);
+  await view.getByRole('heading', { level: 1 }).click();
+  await frames(225);
+  assert.equal(await tones(view), heard, 'a sound after it was turned off');
+  // Moving around the site and coming back keeps it off, also after another click.
+  await view.locator('[data-story-anchor="hero"]').getByRole('link', { name: 'Get your Velox card' }).click();
+  await view.waitForURL('**/signup');
+  await view.goBack();
+  await view.locator('[data-tap-sound="off"]').waitFor({ timeout: 30000 });
+  await view.getByRole('heading', { level: 1 }).click();
+  await view.waitForTimeout(700);
+  assert.equal(await view.locator('[data-tap-sound]').getAttribute('data-tap-sound'), 'off');
+  // The button itself brings it back, and is heard at once.
+  const before = await tones(view);
+  await waiting.click();
+  await view.waitForFunction((n) => window.tones >= n + 3, before, { timeout: 5000 });
+  await view.context().close();
+});
+
+await step('tap sound: on a phone it is heard in the contact and payment workflows, not in the others; the button is easy to hit; without 3D there is none', async () => {
+  const { page: view, frames } = await steadyHome('tap-sound-phone', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await listen(view);
+  for (const id of ['catalog', 'contact', 'pay']) {
+    await centre(view, id);
+    const button = view.locator('[data-tap-sound]');
+    if (id === 'catalog') {
+      const box = await button.boundingBox();
+      assert.ok(box.height >= 44 && box.width >= 44 && box.x >= 0 && box.x + box.width <= 390 && box.y >= 0, `the button is ${JSON.stringify(box)}`);
+      await shot(view, 'tap-sound-phone', false);
+      // Touching the text is enough, also where the phone sends no click for it (as iPhones do).
+      await view.evaluate(() => document.addEventListener('click', (event) => event.stopImmediatePropagation(), { capture: true, once: true }));
+      await view.locator('[data-story-anchor="catalog"] h2').tap();
+      await view.getByRole('button', { name: 'Turn off sound' }).waitFor();
+    }
+    await view.locator(`canvas[data-drawn="${id}"]`).waitFor({ state: 'attached', timeout: 30000 });
+    // Let anything already on its way be heard first, then listen to a whole play (152 frames).
+    await frames(40);
+    const before = await tones(view);
+    await frames(160);
+    const heard = (await tones(view)) - before;
+    if (id === 'catalog') assert.equal(heard, 0, 'a sound where no card touches anything');
+    else assert.ok(heard >= 3 && heard <= 6, `${id}: ${heard} tones in one play`);
+  }
+  await view.context().close();
+  const calm = await newPage('tap-sound-calm', { reducedMotion: 'reduce' });
+  await calm.goto(APP);
+  await calm.locator('[data-home-stage][data-state="still"]').waitFor();
+  assert.equal(await calm.locator('[data-tap-sound]').count(), 0);
+  await calm.context().close();
+});
+
 await step('cursor: on a computer the NFC cursor replaces the arrow and locks onto links', async () => {
   await page.goto(APP);
   await page.locator('[data-nfc-cursor][data-ready="1"]').waitFor();

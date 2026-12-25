@@ -1,12 +1,14 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Volume2, VolumeX } from 'lucide-react';
 import type { HomeEngine } from '@/lib/home3d/engine';
 import { stepAt, storyPosition, type StoryStep } from '@/lib/home3d/story';
 import type { ScreenId } from '@/lib/home3d/screens';
 import { workflowInView } from '@/lib/home3d/workflow-beats';
 import type { WorkflowEngine } from '@/lib/home3d/workflow-engine';
 import StillPhone from './StillPhone';
+import { useTapSound } from './useTapSound';
 
 type StageState = 'loading' | '3d' | 'still';
 type Fallback = 'no-webgl' | 'reduced-motion' | 'slow' | 'lost' | 'error';
@@ -36,6 +38,9 @@ function hasWebGL2(): boolean {
  * Under each step's text the page leaves a space (`data-workflow`). The step in view gets a small 3D workflow there, on
  * a canvas of its own that lies in the page, so it scrolls with the text. Where 3D can't run, or when the device is too
  * slow for both, each space shows a still picture instead (the page's styles read `data-workflows`).
+ *
+ * When a card touches a phone or a terminal in the 3D it makes a sound, once the browser allows it; a button on the
+ * stage turns it off and on.
  */
 export default function HomeStory({ children }: { children: ReactNode }) {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -51,6 +56,7 @@ export default function HomeStory({ children }: { children: ReactNode }) {
   const [stage, setStage] = useState<{ state: StageState; fallback?: Fallback }>({ state: 'loading' });
   const [firstFrame, setFirstFrame] = useState(false);
   const [workflows, setWorkflows] = useState<'off' | '3d' | 'still'>('off');
+  const { sound, play, toggle } = useTapSound(stage.state === '3d');
 
   const stopWorkflows = useCallback(() => {
     workflowRef.current?.dispose();
@@ -155,6 +161,12 @@ export default function HomeStory({ children }: { children: ReactNode }) {
             stopWorkflows();
             return true;
           },
+          onTap: () => {
+            // On phones the stage can still be partly below the screen: no sound without seeing the card touch.
+            const box = stageRef.current?.getBoundingClientRect();
+            const touch = box ? box.top + box.height * 0.2 : -1;
+            if (touch >= 0 && touch <= window.innerHeight) play();
+          },
         });
         engineRef.current = engine;
         const box = stageRef.current?.getBoundingClientRect();
@@ -169,7 +181,7 @@ export default function HomeStory({ children }: { children: ReactNode }) {
       engineRef.current?.dispose();
       engineRef.current = null;
     };
-  }, [stopWorkflows]);
+  }, [stopWorkflows, play]);
 
   // The workflows start once the big phone draws and the page has a quiet moment. Without 3D there are still pictures.
   useEffect(() => {
@@ -184,6 +196,7 @@ export default function HomeStory({ children }: { children: ReactNode }) {
           workflowRef.current = createWorkflowEngine(canvas, {
             coarse: window.matchMedia('(pointer: coarse)').matches,
             onFail: stopWorkflows,
+            onTap: play,
           });
           setWorkflows('3d');
           measureRef.current();
@@ -202,7 +215,7 @@ export default function HomeStory({ children }: { children: ReactNode }) {
       workflowRef.current?.dispose();
       workflowRef.current = null;
     };
-  }, [stage.state, stopWorkflows]);
+  }, [stage.state, stopWorkflows, play]);
 
   // Keep the scene sized to the stage, and pause it while the stage is off screen or the tab is hidden.
   useEffect(() => {
@@ -234,10 +247,7 @@ export default function HomeStory({ children }: { children: ReactNode }) {
 
   return (
     <div ref={rootRef} data-story data-workflows={workflows} className="group/story relative flex flex-col">
-      <div
-        aria-hidden="true"
-        className="sticky top-0 z-0 order-1 h-[56svh] sm:top-16 md:absolute md:inset-y-0 md:left-1/2 md:right-0 md:order-none md:h-auto"
-      >
+      <div className="sticky top-0 z-0 order-1 h-[56svh] sm:top-16 md:absolute md:inset-y-0 md:left-1/2 md:right-0 md:order-none md:h-auto">
         <div
           ref={stageRef}
           data-home-stage
@@ -248,14 +258,29 @@ export default function HomeStory({ children }: { children: ReactNode }) {
           className="relative h-full w-full overflow-hidden md:sticky md:top-16 md:h-[calc(100svh-4rem)]"
         >
           {stage.state === 'still' ? (
-            <StillPhone screen={screen} />
+            <div aria-hidden="true" className="h-full w-full">
+              <StillPhone screen={screen} />
+            </div>
           ) : (
             <>
-              <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(closest-side,rgba(16,185,129,0.12),transparent)]" />
+              <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[radial-gradient(closest-side,rgba(16,185,129,0.12),transparent)]" />
               <canvas
                 ref={canvasRef}
+                aria-hidden="true"
                 className={`home-stage-canvas absolute inset-0 block h-full w-full transition-opacity duration-700 ${stage.state === '3d' ? 'opacity-100' : 'opacity-0'}`}
               />
+              {stage.state === '3d' && sound !== 'none' ? (
+                <button
+                  type="button"
+                  data-tap-sound={sound}
+                  onClick={toggle}
+                  aria-label={sound === 'on' ? 'Turn off sound' : 'Turn on sound'}
+                  className="absolute right-3 top-3 flex h-11 min-w-11 items-center justify-center gap-2 rounded-full border border-zinc-700 bg-zinc-950/80 px-3 text-xs font-semibold text-zinc-200 hover:border-emerald-500/60 hover:text-white md:bottom-6 md:right-6 md:top-auto"
+                >
+                  {sound === 'on' ? <Volume2 className="h-5 w-5 text-emerald-300" /> : <VolumeX className="h-5 w-5" />}
+                  {sound === 'waiting' ? 'Turn on sound' : null}
+                </button>
+              ) : null}
             </>
           )}
         </div>

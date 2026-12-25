@@ -20,6 +20,8 @@ const CARD_LEAVES = 0.6;
 const CARD_ARRIVES = 1.9;
 const CARD_RETURNS = 2.6;
 const CARD_RESTS = 3.8;
+/** The moment the card touches the phone. */
+export const TAP_SECONDS = CARD_ARRIVES;
 const BUMP_RISES = 1.84;
 const BUMP_ENDS = 2.25;
 const WAVE_STARTS = [1.9, 2.08, 2.26] as const;
@@ -61,6 +63,11 @@ function revealAt(t: number): number {
   if (t < REVEAL_ENDS) return easeInOutCubic(progress(t, REVEAL_STARTS, REVEAL_ENDS));
   if (t < HIDE_STARTS) return 1;
   return 1 - easeInOutCubic(progress(t, HIDE_STARTS, HIDE_ENDS));
+}
+
+/** Whether a loop of `period` seconds reaches `moment` between two frames, `from` exclusive and `to` inclusive. */
+export function passes(moment: number, period: number, from: number, to: number): boolean {
+  return to > from && Math.floor((to - moment) / period) > Math.floor((from - moment) / period);
 }
 
 /** The state of the tap loop at `seconds` (wrapped to the loop). */
