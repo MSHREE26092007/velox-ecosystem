@@ -132,9 +132,12 @@ export async function requestPasswordResetAction(input: { email: string }): Prom
     const { error } = await supabase.auth.resetPasswordForEmail(email, {
       redirectTo: `${await siteOrigin()}/auth/callback?next=/reset-password`,
     });
-    // Same answer whether or not the email has an account.
-    if (error && /rate limit/i.test(error.message)) {
-      throw new ActionError('Too many requests. Please wait a minute and try again.');
+    // Do not reveal which addresses have accounts, even when the mail provider rejects delivery.
+    if (error) {
+      if (error.status === 429 || /rate limit/i.test(error.message)) {
+        throw new ActionError('Too many requests. Please wait a minute and try again.');
+      }
+      console.error('[velox] password recovery request failed', { status: error.status, code: error.code });
     }
     return undefined;
   });

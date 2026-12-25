@@ -34,7 +34,7 @@ function GoogleMark() {
 }
 
 /** "Continue with Google": shown only when Google sign-in is switched on in Supabase. */
-export function GoogleSignInButton({ next }: { next: string }) {
+export function GoogleSignInButton({ next, showDivider = true }: { next: string; showDivider?: boolean }) {
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -56,11 +56,13 @@ export function GoogleSignInButton({ next }: { next: string }) {
         {pending ? 'Opening Google…' : 'Continue with Google'}
       </button>
       {error ? <Notice tone="error">{error}</Notice> : null}
-      <div className="flex items-center gap-3 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
-        <span className="h-px flex-1 bg-zinc-800" />
-        or use your email
-        <span className="h-px flex-1 bg-zinc-800" />
-      </div>
+      {showDivider && (
+        <div className="flex items-center gap-3 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+          <span className="h-px flex-1 bg-zinc-800" />
+          or use your email
+          <span className="h-px flex-1 bg-zinc-800" />
+        </div>
+      )}
     </div>
   );
 }
@@ -167,16 +169,19 @@ export function SignupForm({ next }: { next?: string } = {}) {
 
 export function ForgotPasswordForm({ google }: { google: boolean }) {
   const [error, setError] = useState<string | null>(null);
-  const [sent, setSent] = useState(false);
+  const [requested, setRequested] = useState(false);
   const [pending, startTransition] = useTransition();
 
-  if (sent) {
+  if (requested) {
     return (
-      <Notice tone="success">
-        If that email has a Velox account, a reset link is on its way. Open it on this device. Nothing after a few minutes?
-        Look in your spam folder{google ? ', sign in with Google using the same email,' : ''} or{' '}
-        <Link href="/contact" className="font-semibold underline">contact us</Link>.
-      </Notice>
+      <div className="space-y-4">
+        <Notice tone="info">
+          Check your inbox and spam folder. If you receive a reset link, open it on this device.
+          If it doesn’t arrive, {google ? 'sign in with Google using the same email or ' : ''}
+          <Link href="/contact" className="font-semibold underline">contact us</Link>.
+        </Notice>
+        {google ? <GoogleSignInButton next="/dashboard" showDivider={false} /> : null}
+      </div>
     );
   }
 
@@ -188,7 +193,7 @@ export function ForgotPasswordForm({ google }: { google: boolean }) {
         setError(null);
         startTransition(async () => {
           const result = await requestPasswordResetAction({ email: String(form.get('email') ?? '') });
-          if (result.ok) setSent(true);
+          if (result.ok) setRequested(true);
           else setError(result.error);
         });
       }}

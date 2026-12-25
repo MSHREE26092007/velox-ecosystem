@@ -6,7 +6,7 @@ import { OnboardingForm } from '@/components/onboarding/OnboardingForm';
 import { WorkspaceSetup } from '@/components/onboarding/WorkspaceSetup';
 import { getControlPlaneEnv, missingPlatformSettings } from '@/lib/platform/env';
 import { toProvisioningStatus } from '@/lib/platform/provisioning';
-import { getIsPlatformAdmin, getMyTenant, requireUser } from '@/lib/platform/session';
+import { getMyTenant, requireUser, showAdminTools } from '@/lib/platform/session';
 import { isCustomerOwned, isSharedTenant } from '@/lib/platform/tenant-db';
 
 export const dynamic = 'force-dynamic';
@@ -21,7 +21,7 @@ export default async function OnboardingPage() {
   if (!tenant) {
     const metadataName = typeof user.user_metadata?.full_name === 'string' ? user.user_metadata.full_name : '';
     // The owner can run the console without a card of their own (which would use a member database).
-    const isOwner = await getIsPlatformAdmin();
+    const isOwner = await showAdminTools();
     return (
       <AuthShell
         title="Set up your Velox workspace"

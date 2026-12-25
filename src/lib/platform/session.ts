@@ -37,6 +37,15 @@ export const getIsPlatformAdmin = cache(async (): Promise<boolean> => {
   return isPlatformAdmin(user.id);
 });
 
+// A missing admin badge must never grant access or take a member's own card offline.
+// Owner routes and privileged actions still require the full check above.
+export async function showAdminTools(): Promise<boolean> {
+  return getIsPlatformAdmin().catch((error) => {
+    console.error('[velox] admin tools unavailable:', error);
+    return false;
+  });
+}
+
 function loginPath(nextPath: string): string {
   return `/login?next=${encodeURIComponent(nextPath)}`;
 }

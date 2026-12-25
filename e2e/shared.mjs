@@ -1639,6 +1639,12 @@ await step('card writer: on Android it writes the card link to the chip, reads i
   await phone.getByRole('button', { name: 'Write & Verify Card' }).click();
   assert.ok((await asked).includes(`Write ${B.name}'s card link to this chip?`), 'the owner is asked before writing another member\u2019s card');
   await says('This NFC card is already linked to another member');
+  assert.deepEqual(await phone.evaluate(() => window.__nfcWrites), written, 'a rejected chip must keep its original URL');
+  await pick(A.slug);
+  await phone.evaluate(() => { window.__nfcCardUrl = 'https://example.com/t/ABCD2345'; });
+  await phone.getByRole('button', { name: 'Write & Verify Card' }).click();
+  await says(/already has an activation link/);
+  assert.deepEqual(await phone.evaluate(() => window.__nfcWrites), written, 'a pre-written activation link is preserved');
   await context.close();
 });
 
@@ -1794,12 +1800,67 @@ await step('every box has a name and every page one main heading, for people who
   await phone.context().close();
 });
 
+// Fail a single read without changing member data or database grants.
+async function failNext(method, pattern, status = 400) {
+  const response = await fetch(`${MOCK}/__mock/delays`, {
+    method: 'POST', body: JSON.stringify({ method, pattern, ms: 5, status }),
+  });
+  assert.ok(response.ok);
+}
+
+await step('dashboard: signed-in home has direct access to the encoder and loads a fresh dashboard', async () => {
+  await pageA.goto(APP);
+  assert.equal(await pageA.getByRole('link', { name: 'Encode card' }).first().getAttribute('href'), '/admin/encode');
+  const navigation = pageA.waitForRequest((req) => req.isNavigationRequest() && req.url() === APP + '/dashboard', { timeout: 10000 });
+  await pageA.getByRole('link', { name: 'Open dashboard', exact: true }).click();
+  await navigation;
+  await pageA.getByRole('button', { name: 'Save card' }).waitFor();
+});
+
+await step('dashboard: optional lookups fail closed without blocking a member’s card', async () => {
+  await failNext('GET', '/rest/v1/platform_admins$');
+  await failNext('GET', '/rest/v1/directory_listings$');
+  await failNext('GET', '/rest/v1/card_codes$');
+  assert.equal((await pageA.goto(APP + '/dashboard')).status(), 200);
+  assert.equal(await pageA.getByRole('link', { name: 'Owner console' }).count(), 0);
+  assert.equal(await pageA.getByRole('button', { name: 'Save directory listing' }).count(), 0);
+  await pageA.getByText(/Directory settings are temporarily unavailable/).waitFor();
+  await pageA.getByRole('link', { name: 'Check a card code' }).waitFor();
+  await pageA.getByRole('button', { name: 'Save card' }).waitFor();
+  await pageA.getByRole('link', { name: 'Encode card' }).click();
+  await pageA.getByRole('button', { name: 'Write & Verify Card' }).waitFor();
+});
+
+await step('dashboard: a failed profile read can be retried without losing the rest of the workspace', async () => {
+  await failNext('GET', '/rest/v1/profiles$');
+  assert.equal((await pageA.goto(APP + '/dashboard')).status(), 200);
+  await pageA.getByRole('heading', { name: 'Card editor unavailable' }).waitFor();
+  assert.equal(await pageA.getByRole('button', { name: 'Save card' }).count(), 0);
+  await pageA.getByRole('link', { name: 'Encode card' }).waitFor();
+  await pageA.getByRole('link', { name: 'Reload card' }).click();
+  await pageA.getByRole('button', { name: 'Save card' }).waitFor();
+  await failNext('GET', '/rest/v1/products$');
+  await visitor.goto(APP + '/c/' + A.slug + '?src=nfc');
+  await visitor.getByRole('link', { name: /Save contact/i }).first().waitFor();
+});
+
+await step('password reset: a mail service error never promises delivery and offers Google sign-in', async () => {
+  const page = await newPage('mail-error');
+  await page.goto(APP + '/forgot-password');
+  await failNext('POST', '/auth/v1/recover$', 500);
+  await page.getByLabel('Email').fill(A.email);
+  await page.getByRole('button', { name: 'Send reset link' }).click();
+  await page.getByRole('button', { name: 'Continue with Google' }).waitFor();
+  assert.doesNotMatch(await page.locator('body').innerText(), /on its way|XX000|failed on purpose/i);
+  await page.context().close();
+});
+
 await step('forgotten password: whoever gets no email is told what else to do', async () => {
   const lost = await newPage('lost');
   await lost.goto(`${APP}/forgot-password`);
   await lost.getByLabel('Email').fill('nobody@example.com');
   await lost.getByRole('button', { name: 'Send reset link' }).click();
-  await lost.getByText('a reset link is on its way', { exact: false }).waitFor();
+  await lost.getByText('Check your inbox and spam folder', { exact: false }).waitFor();
   assert.equal(await lost.getByRole('link', { name: 'contact us' }).getAttribute('href'), '/contact');
   await lost.context().close();
 });

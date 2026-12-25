@@ -25,7 +25,7 @@ import {
 import { loadCardStats } from '@/lib/platform/card-stats';
 import { getDirectoryListing } from '@/lib/platform/control-plane';
 import { getControlPlaneEnv, missingPlatformSettings } from '@/lib/platform/env';
-import { getIsPlatformAdmin, requireActiveTenant } from '@/lib/platform/session';
+import { requireActiveTenant, showAdminTools } from '@/lib/platform/session';
 import { countOpenOrders } from '@/lib/platform/shop';
 import { countNewSupportMessages } from '@/lib/platform/support-inbox';
 import { getTenantDb } from '@/lib/platform/tenant-db';
@@ -80,30 +80,37 @@ export default async function VendorDashboardPage({
 
   const db = getTenantDb(tenant);
   const ownerId = tenant.owner_user_id;
+  const admin = showAdminTools();
   const [profile, isAdmin, ownerTasks] = await Promise.all([
-    loadProfile(db, ownerId),
-    getIsPlatformAdmin(),
-    getIsPlatformAdmin().then((admin) => (admin ? countOwnerTasks() : 0)),
+    // Only the card editor needs the full profile. Other tabs can use the member registry.
+    tab === 'card' ? loadProfile(db, ownerId).catch((error) => {
+      console.error('[velox] dashboard profile unavailable:', error);
+      return undefined;
+    }) : undefined,
+    admin,
+    admin.then((enabled) => (enabled ? countOwnerTasks() : 0)),
   ]);
 
-  if (!profile) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-zinc-950 p-6 text-zinc-200">
-        <div className="max-w-md rounded-3xl border border-amber-500/40 bg-zinc-900 p-6 text-center">
-          <h1 className="text-lg font-bold text-white">Card profile missing</h1>
-          <p className="mt-2 text-sm text-zinc-400">
-            Your workspace is ready but has no card profile. Contact Velox support with your card address{' '}
-            <code className="text-emerald-300">/c/{tenant.slug}</code>.
-          </p>
-        </div>
-      </div>
-    );
-  }
-
   let content: ReactNode = null;
-  if (tab === 'card') {
+  if (tab === 'card' && !profile) {
+    content = (
+      <section role="alert" className="space-y-3 rounded-3xl border border-amber-500/40 bg-zinc-900 p-6">
+        <h2 className="text-lg font-bold text-white">{profile === null ? 'Card profile missing' : 'Card editor unavailable'}</h2>
+        <p className="text-sm text-zinc-300">
+          Please check your public card before writing a tag. If this continues,{' '}
+          <Link href="/contact" className="text-emerald-300 underline">contact Velox support</Link> with your
+          card address <code className="break-all text-emerald-300">/c/{tenant.slug}</code>.
+        </p>
+        <a href="/dashboard" className="inline-block font-semibold text-emerald-300 underline">Reload card</a>
+      </section>
+    );
+  } else if (tab === 'card' && profile) {
     const [listing, stats, cards, pendingCode] = await Promise.all([
-      getDirectoryListing(tenant.id),
+      // null means there is no listing. An unavailable listing must not be edited as if it were empty.
+      getDirectoryListing(tenant.id).catch((error) => {
+        console.error('[velox] directory listing unavailable:', error);
+        return undefined;
+      }),
       loadCardStats(tenant.id).catch((error) => {
         console.error('[velox] card stats unavailable:', error instanceof Error ? error.message : error);
         return null;
@@ -124,9 +131,11 @@ export default async function VendorDashboardPage({
       : null;
     content = (
       <div className="space-y-6">
-        {cards ? <CardLinkNotice pendingCode={pendingCode} notice={cardNotice} /> : null}
+        <CardLinkNotice pendingCode={pendingCode} notice={cardNotice} />
         {stats ? <CardStatsPanel stats={stats} /> : null}
-        {cards ? <MyCardsPanel initialCards={cards} /> : null}
+        {cards ? <MyCardsPanel initialCards={cards} /> : (
+          <p className="text-sm text-amber-200">Linked cards are unavailable. <Link href="/activate" className="underline">Check a card code</Link></p>
+        )}
         <ProfileEditor key={profile.id} profile={profile} />
         <TapModeSwitcher key={`${profile.tap_mode}:${profile.direct_redirect_url ?? ''}`} profile={profile} />
         <section className="rounded-3xl border border-zinc-800/90 bg-zinc-900/70 p-5 shadow-xl sm:p-6">
@@ -139,10 +148,14 @@ export default async function VendorDashboardPage({
             <QrCodePanel value={qrUrl} filenamePrefix={`velox-qr-${tenant.slug}`} size={200} caption={qrUrl} />
           </div>
         </section>
-        <DirectoryOptIn
-          listing={listing}
-          defaults={{ industry: profile.industry ?? '', city: profile.location ?? '', bio: profile.bio ?? '' }}
-        />
+        {listing === undefined ? (
+          <p className="text-sm text-amber-200">Directory settings are temporarily unavailable. Your listing is unchanged.</p>
+        ) : (
+          <DirectoryOptIn
+            listing={listing}
+            defaults={{ industry: profile.industry ?? '', city: profile.location ?? '', bio: profile.bio ?? '' }}
+          />
+        )}
         <section className="rounded-3xl border border-zinc-800/90 bg-zinc-900/70 p-5 shadow-xl sm:p-6">
           <h2 className="text-base font-bold text-white">Your data</h2>
           <p className="mt-1 text-xs text-zinc-400">
@@ -171,7 +184,7 @@ export default async function VendorDashboardPage({
   } else if (tab === 'leads') {
     content = (
       <ReceivedCatalogsList
-        vendorName={profile.business_name || profile.full_name}
+        vendorName={tenant.business_name || tenant.full_name}
         initialConnections={await loadLeads(db, ownerId)}
       />
     );
@@ -193,7 +206,7 @@ export default async function VendorDashboardPage({
               <ShieldCheck className="h-4 w-4 shrink-0" />
               Velox Connect
             </Link>
-            <h1 className="mt-1 break-words text-2xl font-bold text-white">Welcome, {profile.full_name}</h1>
+            <h1 className="mt-1 break-words text-2xl font-bold text-white">Welcome, {profile?.full_name ?? tenant.full_name}</h1>
             <Link
               href={`/c/${tenant.slug}`}
               className="mt-1 inline-flex max-w-full items-center gap-1.5 break-all font-mono text-xs text-zinc-400 hover:text-emerald-300"

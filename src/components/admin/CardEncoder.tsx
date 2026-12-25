@@ -14,7 +14,7 @@ import {
   Smartphone,
   Sparkles,
 } from 'lucide-react';
-import { bindCardAction, listEncoderCardsAction } from '@/app/admin/encode/actions';
+import { bindCardAction, checkCardWriteAction, listEncoderCardsAction } from '@/app/admin/encode/actions';
 import type { EncoderCard } from '@/lib/platform/encoder';
 import {
   isWebNfcSupported,
@@ -77,6 +77,9 @@ export function CardEncoder({ initialCards, isAdmin, offline, ownCardId }: CardE
         if (current) {
           setSelectedProfileId(current.id);
           setLastBoundUid(current.card_uid);
+          setSlugInput(current.slug);
+        } else {
+          handleSelectProfile('');
         }
       }
     } catch {
@@ -106,12 +109,14 @@ export function CardEncoder({ initialCards, isAdmin, offline, ownCardId }: CardE
     setStatusMessage('');
   };
 
+  const busy = phase === 'writing' || phase === 'verifying' || phase === 'binding';
   const normalizedSlug = slugInput.trim().toLowerCase();
   // The chip gets the link marked as an NFC tap; the printed QR code gets the one marked as a scan.
   const targetUrl = buildNfcCardUrl(normalizedSlug);
   const qrUrl = buildQrCardUrl(normalizedSlug);
   const urlByteLength = getUtf8ByteLength(targetUrl);
   const slugValidation = ntag213SlugSchema.safeParse(normalizedSlug);
+  const canShare = slugValidation.success && (offline || normalizedSlug === selectedProfile?.slug);
   const byteRatio = Math.min(100, Math.round((urlByteLength / NTAG213_MAX_URL_BYTES) * 100));
 
   const handleWriteAndBind = async () => {
@@ -129,6 +134,11 @@ export function CardEncoder({ initialCards, isAdmin, offline, ownCardId }: CardE
       return;
     }
 
+    if (normalizedSlug !== selectedProfile.slug &&
+        !window.confirm(`Change this card address from /c/${selectedProfile.slug} to /c/${normalizedSlug}? Existing links and QR codes using the old address will stop working.`)) {
+      return;
+    }
+
     if (!slugValidation.success) {
       setPhase('error');
       setStatusMessage(slugValidation.error.issues[0]?.message || 'Invalid slug.');
@@ -141,24 +151,34 @@ export function CardEncoder({ initialCards, isAdmin, offline, ownCardId }: CardE
 
     try {
       setPhase('writing');
-      setStatusMessage(`Hold the NFC card (NTAG213, 215 or 216) against the back of the phone to write ${targetUrl}...`);
-
+      setStatusMessage('Hold your NFC card against the phone to check the chip and your profile before writing.');
+      const tag = await scanNfcTagOnce({ signal: controller.signal });
+      const check = await checkCardWriteAction({ tenantId: selectedProfile.id, cardUid: tag.cardUid, slug: normalizedSlug });
+      if (controller.signal.aborted) return;
+      if (!check.ok) throw new Error(check.error);
+      if (tag.records.some((record) => /^https?:\/\/[^/]+\/t\//i.test(record))) {
+        throw new Error('This card already has an activation link. Tap it outside the writer to activate it.');
+      }
+      const overwrite = tag.records.length > 0;
+      if (overwrite && !window.confirm('This card already contains data. Replace it with ' + targetUrl + '?')) {
+        handleCancelNfc();
+        return;
+      }
+      setStatusMessage(`Ready to write ${targetUrl}. Keep the same card against the phone or tap it again.`);
       const { cardUid, verifiedUrl } = await writeAndVerifyNtag213Url(targetUrl, {
         signal: controller.signal,
+        overwrite,
         onPhase: (next) => {
           if (next === 'verifying') {
             setPhase('verifying');
-            setStatusMessage('Write succeeded. Keep card steady for read-back URL verification...');
+            setStatusMessage('Written. Hold the same card steady or lift and tap it again to verify the link.');
           }
         },
       });
 
+      if (tag.cardUid !== cardUid) throw new Error('A different card was read back. No chip was linked. Check both cards.');
       setPhase('binding');
       setStatusMessage(`Verified ${verifiedUrl}. Binding UID ${cardUid} to ${selectedProfile.full_name}...`);
-
-      if (offline) {
-        throw new Error(`Card written (${cardUid}), but the platform is not configured, so it was not linked.`);
-      }
 
       const bound = await bindCardAction({ tenantId: selectedProfile.id, cardUid, slug: normalizedSlug });
       if (!bound.ok) {
@@ -172,6 +192,7 @@ export function CardEncoder({ initialCards, isAdmin, offline, ownCardId }: CardE
         `Encoded & verified (${urlByteLength}B) and bound UID ${cardUid} to ${selectedProfile.full_name}.`
       );
     } catch (err) {
+      if (controller.signal.aborted) return;
       if (err instanceof DOMException && err.name === 'AbortError') {
         setPhase('idle');
         setStatusMessage('NFC operation cancelled.');
@@ -238,7 +259,7 @@ export function CardEncoder({ initialCards, isAdmin, offline, ownCardId }: CardE
           <button
             type="button"
             onClick={loadProfiles}
-            disabled={loadingProfiles || offline}
+            disabled={loadingProfiles || offline || busy}
             className="inline-flex items-center gap-2 self-start rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-2 text-xs font-semibold text-zinc-300 transition hover:bg-zinc-800 disabled:opacity-50"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loadingProfiles ? 'animate-spin' : ''}`} />
@@ -274,7 +295,7 @@ export function CardEncoder({ initialCards, isAdmin, offline, ownCardId }: CardE
                 <button
                   type="button"
                   onClick={() => void handleCopyLink()}
-                  disabled={!slugValidation.success}
+                  disabled={!canShare}
                   className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-amber-400 px-3 py-2 text-xs font-bold text-zinc-950 hover:bg-amber-300 disabled:opacity-50"
                 >
                   <Copy className="h-3.5 w-3.5" />
@@ -314,7 +335,7 @@ export function CardEncoder({ initialCards, isAdmin, offline, ownCardId }: CardE
                 id="card-owner"
                 value={selectedProfileId}
                 onChange={(e) => handleSelectProfile(e.target.value)}
-                disabled={loadingProfiles || (!isAdmin && profiles.length <= 1)}
+                disabled={loadingProfiles || busy || (!isAdmin && profiles.length <= 1)}
                 className="mt-2 w-full rounded-xl border border-zinc-700 bg-zinc-950 px-4 py-3 text-sm text-white outline-none transition focus:border-emerald-500 disabled:opacity-90"
               >
                 {profiles.length === 0 ? <option value="">No cards available</option> : null}
@@ -349,6 +370,7 @@ export function CardEncoder({ initialCards, isAdmin, offline, ownCardId }: CardE
                   id="card-address"
                   type="text"
                   value={slugInput}
+                  disabled={busy || loadingProfiles}
                   onChange={(e) => setSlugInput(e.target.value.toLowerCase())}
                   placeholder="shree-traders"
                   spellCheck={false}
@@ -382,6 +404,22 @@ export function CardEncoder({ initialCards, isAdmin, offline, ownCardId }: CardE
               </div>
             </div>
 
+            {selectedProfile && !offline && (
+              <p className="text-xs text-zinc-400">
+                <a href={`/c/${selectedProfile.slug}`} target="_blank" rel="noopener noreferrer" className="font-semibold text-emerald-300 underline">
+                  Test the current card page
+                </a>{' '}
+                before writing. If your card has an eight-character code,{' '}
+                <Link href="/activate" className="font-semibold text-emerald-300 underline">activate it instead</Link>.
+              </p>
+            )}
+
+            {selectedProfile && normalizedSlug !== selectedProfile.slug && (
+              <p className="text-xs text-amber-200">
+                This address is not saved. Use your current address for manual writing and QR codes.
+              </p>
+            )}
+
             {/* Bound UID Badge */}
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-zinc-800 bg-zinc-950/70 p-4">
               <div>
@@ -403,7 +441,7 @@ export function CardEncoder({ initialCards, isAdmin, offline, ownCardId }: CardE
               <button
                 type="button"
                 onClick={handleWriteAndBind}
-                disabled={!nfcSupported || !slugValidation.success || !selectedProfile || phase === 'writing' || phase === 'verifying' || phase === 'binding'}
+                disabled={!nfcSupported || !slugValidation.success || !selectedProfile || busy || loadingProfiles}
                 className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl bg-emerald-500 px-5 py-3.5 text-sm font-bold text-zinc-950 shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-45"
               >
                 <Nfc className="h-4 w-4 shrink-0" />
@@ -413,14 +451,14 @@ export function CardEncoder({ initialCards, isAdmin, offline, ownCardId }: CardE
               <button
                 type="button"
                 onClick={handleScanInspect}
-                disabled={!nfcSupported || phase === 'writing' || phase === 'verifying' || phase === 'binding'}
+                disabled={!nfcSupported || busy || loadingProfiles}
                 className="inline-flex items-center justify-center gap-2 rounded-2xl border border-zinc-700 bg-zinc-800 px-4 py-3.5 text-sm font-semibold text-zinc-200 transition hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-45"
               >
                 <ScanLine className="h-4 w-4 shrink-0" />
                 Read Tag
               </button>
 
-              {(phase === 'writing' || phase === 'verifying' || phase === 'binding') && (
+              {(phase === 'writing' || phase === 'verifying') && (
                 <button
                   type="button"
                   onClick={handleCancelNfc}
@@ -435,6 +473,7 @@ export function CardEncoder({ initialCards, isAdmin, offline, ownCardId }: CardE
             <AnimatePresence mode="wait">
               {statusMessage && (
                 <motion.div
+                  role="status"
                   key={`${phase}-${statusMessage}`}
                   initial={{ opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
@@ -454,7 +493,7 @@ export function CardEncoder({ initialCards, isAdmin, offline, ownCardId }: CardE
                   ) : (
                     <Sparkles className="mt-0.5 h-4 w-4 shrink-0 animate-pulse text-cyan-400" />
                   )}
-                  <p className="leading-relaxed">{statusMessage}</p>
+                  <p className="min-w-0 break-words leading-relaxed">{statusMessage}</p>
                 </motion.div>
               )}
             </AnimatePresence>
@@ -463,7 +502,7 @@ export function CardEncoder({ initialCards, isAdmin, offline, ownCardId }: CardE
               <div className="rounded-2xl border border-zinc-800 bg-zinc-950/80 p-4 text-xs">
                 <p className="font-semibold text-zinc-300">Last Inspected Tag</p>
                 <p className="mt-1 font-mono text-emerald-300">UID: {scanResult.cardUid}</p>
-                <p className="mt-1 font-mono text-zinc-400">
+                <p className="mt-1 break-all font-mono text-zinc-400">
                   Records: {scanResult.records.length ? scanResult.records.join(' | ') : '(blank / unformatted)'}
                 </p>
               </div>
@@ -482,7 +521,7 @@ export function CardEncoder({ initialCards, isAdmin, offline, ownCardId }: CardE
               </p>
 
               <div className="mt-6 flex justify-center">
-                {slugValidation.success ? (
+                {canShare ? (
                   <QrCodePanel
                     value={qrUrl}
                     filenamePrefix={`velox-card-${normalizedSlug}`}
@@ -491,7 +530,8 @@ export function CardEncoder({ initialCards, isAdmin, offline, ownCardId }: CardE
                   />
                 ) : (
                   <div className="flex h-56 w-56 items-center justify-center rounded-2xl border border-dashed border-zinc-700 p-4 text-center text-xs text-zinc-500">
-                    {slugInput.trim() ? 'Enter a valid card address to render the backup QR.' : 'Choose whose card to write above to see its backup QR.'}
+                    {!slugInput.trim() ? 'Choose whose card to write above to see its backup QR.' :
+                      slugValidation.success ? 'Use the saved address to generate a working QR code.' : 'Enter a valid card address to render the backup QR.'}
                   </div>
                 )}
               </div>

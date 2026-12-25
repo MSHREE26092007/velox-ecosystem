@@ -29,14 +29,14 @@ export const loadPublicCard = cache(async (rawSlug: string): Promise<CardLookup>
   const slug = rawSlug.trim().toLowerCase();
   if (!/^[a-z0-9-]{2,40}$/.test(slug)) return { status: 'missing' };
 
-  const tenant = await getActiveTenantBySlug(slug);
-  if (!tenant) {
-    const state = await getTenantStateBySlug(slug);
-    if (!state) return { status: 'missing' };
-    return state === 'suspended' ? { status: 'paused' } : { status: 'setting_up' };
-  }
-
   try {
+    const tenant = await getActiveTenantBySlug(slug);
+    if (!tenant) {
+      const state = await getTenantStateBySlug(slug);
+      if (!state) return { status: 'missing' };
+      return state === 'suspended' ? { status: 'paused' } : { status: 'setting_up' };
+    }
+
     const db = getTenantDb(tenant);
     const [profileResult, productResult] = await Promise.all([
       db.from('profiles').select(PROFILE_COLUMNS).eq('id', tenant.owner_user_id).maybeSingle(),
@@ -49,7 +49,7 @@ export const loadPublicCard = cache(async (rawSlug: string): Promise<CardLookup>
         .order('name', { ascending: true }),
     ]);
     if (profileResult.error) throw profileResult.error;
-    if (productResult.error) throw productResult.error;
+    if (productResult.error) console.error('[velox] card catalog unavailable:', productResult.error.message);
     if (!profileResult.data) return { status: 'missing' };
 
     const products = ((productResult.data ?? []) as CatalogProduct[]).map((product) => ({

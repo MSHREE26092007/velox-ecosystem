@@ -49,6 +49,7 @@ Check the current numbers: [Supabase pricing](https://supabase.com/pricing), [Ve
    | `20261221140000_support_inbox.sql` | Messages from the Contact us page, and the contact details it shows |
    | `20261221150000_card_links_and_entry_check_in.sql` | Links on cards (social media, shop, payments, maps, files), and entry passes and the entry log |
    | `20261221160000_customer_owned_databases.sql` | Members' own databases: card details, storage use and the connection to each member's project |
+   | `20261224120000_bulk_orders.sql` | Bulk quote requests in the support inbox |
 
    Paste a whole file, press **Run** and wait for "Success" before the next one. Every file is safe to run again.
    If the editor warns about destructive operations, that is the `drop policy if exists` and `drop trigger if
@@ -60,12 +61,16 @@ Check the current numbers: [Supabase pricing](https://supabase.com/pricing), [Ve
    ```sql
    -- Velox central project check: every column should say true.
    select
-     (select count(*) = 19 from pg_tables
+     (select count(*) = 20 from pg_tables
         where schemaname = 'public'
-          and tablename in ('tenants', 'platform_admins', 'directory_listings', 'support_access_log',
+          and tablename in ('tenants', 'platform_settings', 'platform_admins', 'directory_listings', 'support_access_log',
                             'profiles', 'products', 'connections', 'saved_contacts', 'wallets', 'wallet_transactions',
                             'card_view_stats', 'card_codes', 'shop_settings', 'shop_products', 'shop_orders',
                             'site_settings', 'support_messages', 'entry_passes', 'entry_logs')) as tables_created,
+     exists (select 1 from information_schema.columns
+               where table_schema = 'public' and table_name = 'profiles' and column_name = 'links') as card_links_ready,
+     exists (select 1 from information_schema.columns
+               where table_schema = 'public' and table_name = 'support_messages' and column_name = 'card_count') as quotes_ready,
      coalesce((select bool_and(rowsecurity) from pg_tables where schemaname = 'public'), false) as row_security_on,
      coalesce(not has_table_privilege('anon', to_regclass('public.tenants'), 'select'), false) as member_list_private,
      coalesce(not has_table_privilege('anon', to_regclass('public.connections'), 'select'), false) as leads_private,
@@ -155,6 +160,15 @@ The chip holds only this link, not the details themselves. The details live on t
 change them, add links or switch the tap mode at any time without rewriting the card, the same card works on
 iPhone and Android, and taps are counted. **Encode card** writes cards from Chrome on an Android phone; on an
 iPhone it shows the link to copy and the steps to write it with the free NFC Tools app (iPhone XS or newer).
+
+### Troubleshooting a card or dashboard
+
+1. Open the existing public `/c/<card-address>` in a signed-out browser. Confirm the correct details and test **Save contact** before writing. A working public card can be shared while its owner is signed out.
+2. For a blank NDEF tag, sign in and go straight to `/admin/encode`. Select the correct member and keep the saved address. In Android Chrome, turn on NFC and choose **Write & Verify Card**. Hold the same card against the phone through the initial read, the write and verification. Lift and tap it again if prompted.
+3. If the web writer is unavailable, use a phone NFC app to write a **URL/URI** record with the verified public link ending in `?src=nfc`. This shares the profile without registering the chip number in Velox. Test with the writing app closed. Leave the tag writable until testing is complete.
+4. For a card with an existing `/t/<code>` link, tap it or use `/activate`. Rewriting it would break its activation and lost-card controls.
+5. If `/dashboard` still fails after a fresh load, record the time, route and error reference if one is shown. Match them in the Vercel project's **Runtime Logs**. Check Supabase **Logs** for failed Auth and REST requests around the same time. Avoid sharing authorization headers, sign-in URLs or session cookies.
+6. For a Google account, use **Continue with Google** with the original email address. If Auth logs show SMTP 535, verify the sender and replace the SMTP credential in Supabase **Authentication → Emails → SMTP Settings**. For Gmail with two-step verification, use a valid [app password](https://support.google.com/accounts/answer/185833) if available. Test delivery to a mailbox you control.
 
 ## 4. Make yourself the owner
 

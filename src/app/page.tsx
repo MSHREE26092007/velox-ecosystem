@@ -22,8 +22,10 @@ const FEATURE_ICONS: Record<FeatureId, LucideIcon> = {
 
 /** The page's two kinds of button: the one thing to do next, and the other choice beside it. */
 function ButtonLink({ href, main = false, children }: { href: string; main?: boolean; children: ReactNode }) {
+  // A tab left open across a deploy can have an outdated dashboard bundle.
+  const Component = href === '/dashboard' ? 'a' : Link;
   return (
-    <Link
+    <Component
       href={href}
       className={
         main
@@ -33,7 +35,7 @@ function ButtonLink({ href, main = false, children }: { href: string; main?: boo
     >
       {children}
       {main ? <ArrowRight className="h-4 w-4" /> : null}
-    </Link>
+    </Component>
   );
 }
 
@@ -62,9 +64,9 @@ export default async function HomePage() {
               Directory
             </Link>
             {user ? (
-              <Link href="/dashboard" className="rounded-xl bg-emerald-500 px-3.5 py-2 font-bold text-zinc-950 hover:bg-emerald-400">
+              <a href="/dashboard" className="rounded-xl bg-emerald-500 px-3.5 py-2 font-bold text-zinc-950 hover:bg-emerald-400">
                 Open dashboard
-              </Link>
+              </a>
             ) : (
               <Link href="/login" className="rounded-xl border border-zinc-700 px-3.5 py-2 text-zinc-200 hover:border-emerald-500/50 hover:text-white">
                 Sign in
@@ -96,7 +98,10 @@ export default async function HomePage() {
               <div className="mt-6 flex flex-wrap gap-3">
                 {/* Until the shop takes orders, a card starts with a free account. */}
                 {user ? (
-                  <ButtonLink main href="/dashboard">Open your dashboard</ButtonLink>
+                  <>
+                    <ButtonLink main href="/dashboard">Open your dashboard</ButtonLink>
+                    <ButtonLink href="/admin/encode">Encode card</ButtonLink>
+                  </>
                 ) : (
                   <ButtonLink main href={offer ? '/shop' : '/signup'}>Get your Velox card</ButtonLink>
                 )}

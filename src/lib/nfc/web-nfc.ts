@@ -60,30 +60,28 @@ export async function scanNfcTagOnce(options?: {
   const controller = new AbortController();
   const timeoutMs = options?.timeoutMs ?? 45_000;
 
-  const forwardAbort = () => controller.abort(options?.signal?.reason);
-  if (options?.signal) {
-    if (options.signal.aborted) {
-      throw new DOMException('NFC scan aborted.', 'AbortError');
-    }
-    options.signal.addEventListener('abort', forwardAbort, { once: true });
-  }
-
+  if (options?.signal?.aborted) throw new DOMException('NFC scan aborted.', 'AbortError');
   return new Promise((resolve, reject) => {
+    const abort = () => {
+      cleanup();
+      reject(new DOMException('NFC scan aborted.', 'AbortError'));
+    };
     const timer = setTimeout(() => {
-      controller.abort();
-      reject(new Error('Timed out waiting for NFC card tap. Hold card steadily against the phone back.'));
+      cleanup();
+      reject(new Error('Timed out waiting for the card. Lift it and tap it against the phone again.'));
     }, timeoutMs);
 
     const cleanup = () => {
       clearTimeout(timer);
-      options?.signal?.removeEventListener('abort', forwardAbort);
+      options?.signal?.removeEventListener('abort', abort);
       ndef.onreading = null;
       ndef.onreadingerror = null;
+      controller.abort();
     };
+    options?.signal?.addEventListener('abort', abort, { once: true });
 
     ndef.onreadingerror = () => {
       cleanup();
-      controller.abort();
       reject(new Error('Failed to read NFC tag. Hold the card still and try again.'));
     };
 
@@ -91,7 +89,6 @@ export async function scanNfcTagOnce(options?: {
       const cardUid = normalizeCardUid(event.serialNumber || '');
       const records = (event.message?.records || []).map(decodeNdefRecordText).filter(Boolean);
       cleanup();
-      controller.abort();
       if (!cardUid) {
         reject(new Error('NFC tag detected, but hardware serialNumber (card_uid) was empty.'));
         return;
@@ -108,7 +105,7 @@ export async function scanNfcTagOnce(options?: {
 
 export async function writeAndVerifyNtag213Url(
   url: string,
-  options?: { signal?: AbortSignal; onPhase?: (phase: 'writing' | 'verifying') => void }
+  options?: { signal?: AbortSignal; overwrite?: boolean; onPhase?: (phase: 'writing' | 'verifying') => void }
 ): Promise<{ cardUid: string; verifiedUrl: string }> {
   const byteLength = getUtf8ByteLength(url);
   if (byteLength > NTAG213_MAX_URL_BYTES) {
@@ -137,7 +134,7 @@ export async function writeAndVerifyNtag213Url(
     {
       records: [{ recordType: 'url', data: url }],
     },
-    { overwrite: true, signal: options?.signal }
+    { overwrite: options?.overwrite ?? true, signal: options?.signal }
   );
 
   options?.onPhase?.('verifying');
