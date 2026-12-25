@@ -85,6 +85,7 @@ export function SupportSearch({ tenantId }: { tenantId?: string }) {
         <div className="relative flex-1">
           <Search className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-zinc-500" />
           <input
+            aria-label={tenantId ? 'Search this workspace' : 'Search all workspaces'}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder={tenantId ? 'Lead, phone, wallet UID, product…' : 'Phone, email, name or card UID across all members'}

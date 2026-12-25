@@ -29,13 +29,22 @@ export function useTapSound(enabled: boolean): { sound: SoundState; play(): void
   }, []);
 
   useEffect(() => {
-    if (turnedOff) setSound('off');
+    if (!enabled) return;
+    setSound(turnedOff ? 'off' : 'waiting');
+    // A hidden tab lets go of the speaker, which saves battery.
+    const onVisibility = () => {
+      if (!onRef.current) return;
+      if (document.hidden) playerRef.current?.rest();
+      else void playerRef.current?.unlock();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
       onRef.current = false;
       playerRef.current?.close();
       playerRef.current = null;
     };
-  }, []);
+  }, [enabled]);
 
   useEffect(() => {
     if (!enabled || sound !== 'waiting') return;

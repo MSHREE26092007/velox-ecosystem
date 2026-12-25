@@ -165,7 +165,7 @@ export function SignupForm({ next }: { next?: string } = {}) {
   );
 }
 
-export function ForgotPasswordForm() {
+export function ForgotPasswordForm({ google }: { google: boolean }) {
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
   const [pending, startTransition] = useTransition();
@@ -173,7 +173,9 @@ export function ForgotPasswordForm() {
   if (sent) {
     return (
       <Notice tone="success">
-        If that email has a Velox account, a reset link is on its way. Open it on this device.
+        If that email has a Velox account, a reset link is on its way. Open it on this device. Nothing after a few minutes?
+        Look in your spam folder{google ? ', sign in with Google using the same email,' : ''} or{' '}
+        <Link href="/contact" className="font-semibold underline">contact us</Link>.
       </Notice>
     );
   }

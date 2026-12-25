@@ -83,7 +83,7 @@ export default async function OwnerSupportPage({ searchParams }: { searchParams:
               <Link
                 key={filter.show}
                 href={`/owner/support?show=${filter.show}`}
-                className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
+                className={`inline-flex min-h-9 items-center rounded-lg px-3 text-xs font-semibold ${
                   show === filter.show ? 'bg-emerald-500 text-zinc-950' : 'border border-zinc-700 text-zinc-300 hover:bg-zinc-800'
                 }`}
               >

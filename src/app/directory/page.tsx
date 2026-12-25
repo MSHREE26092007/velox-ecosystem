@@ -132,6 +132,7 @@ export default async function DirectoryPage({ searchParams }: { searchParams: Pr
               <Search className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-zinc-500" />
               <input
                 name="q"
+                aria-label="Search founders"
                 type="search"
                 defaultValue={query}
                 placeholder="e.g. packaging Ahmedabad, fintech, textiles"

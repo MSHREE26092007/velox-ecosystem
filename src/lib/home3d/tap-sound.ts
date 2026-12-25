@@ -2,7 +2,10 @@
 // is nothing to download. Browsers stay silent until the visitor has clicked, tapped or pressed a key on the page.
 
 export type TapSound = {
-  /** Call from a click, tap or key press. False when the browser still doesn't allow sound. */
+  /**
+   * Call from a click, tap or key press. Answers once sound runs, which can take a moment with Bluetooth earphones.
+   * If the browser doesn't allow sound yet, the answer waits for a call that it does allow.
+   */
   unlock(): Promise<boolean>;
   play(): void;
   rest(): void;
@@ -44,8 +47,7 @@ export function createTapSound(): TapSound | null {
   let last = -REST_SECONDS;
   return {
     async unlock() {
-      // Without the visitor's say-so, resume() can stay unanswered for good.
-      await Promise.race([context.resume().catch(() => {}), new Promise((resolve) => setTimeout(resolve, 500))]);
+      await context.resume().catch(() => {});
       return context.state === 'running';
     },
     play() {

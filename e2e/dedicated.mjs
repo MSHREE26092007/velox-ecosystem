@@ -393,7 +393,7 @@ await step('POS: charge ₹120 to the card, then refuse an amount above the bala
   await pageA.goto(`${APP}/pos`);
   await pageA.getByPlaceholder('0.00').fill('120');
   await pageA.getByPlaceholder('Canteen combo / Event pass').fill('Lunch combo');
-  await pageA.getByRole('button', { name: 'Desktop QA / Manual UID Entry' }).click();
+  await pageA.getByRole('button', { name: 'Type the card number instead' }).click();
   await pageA.getByPlaceholder('04:A1:B2:C3:D4:E5:80').fill('04:A1:B2:C3:D4:E5:80');
   await pageA.getByRole('button', { name: 'Charge', exact: true }).click();
   await pageA.getByText('Remaining Balance').waitFor({ timeout: 15000 });
@@ -408,7 +408,7 @@ await step('POS: charge ₹120 to the card, then refuse an amount above the bala
 await step('POS refuses a charge larger than the balance', async () => {
   await pageA.goto(`${APP}/pos`);
   await pageA.getByPlaceholder('0.00').fill('5000');
-  await pageA.getByRole('button', { name: 'Desktop QA / Manual UID Entry' }).click();
+  await pageA.getByRole('button', { name: 'Type the card number instead' }).click();
   await pageA.getByPlaceholder('04:A1:B2:C3:D4:E5:80').fill('04:A1:B2:C3:D4:E5:80');
   await pageA.getByRole('button', { name: 'Charge', exact: true }).click();
   await pageA.getByText(/insufficient/i).first().waitFor({ timeout: 15000 });
