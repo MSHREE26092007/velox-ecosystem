@@ -119,7 +119,11 @@ export async function createTenantRecord(input: {
   region: string;
   /** customer: the member's data goes into their own database, which the owner connects later. */
   databaseMode: 'shared' | 'dedicated' | 'customer';
+  /** Defaults to waiting_for_owner when customer-owned; set explicitly for customer submissions awaiting approval. */
+  initialState?: 'pending' | 'waiting_for_owner';
 }): Promise<TenantWithSecret> {
+  const state: ProvisioningState | undefined =
+    input.initialState ?? (input.databaseMode === 'customer' ? 'waiting_for_owner' : undefined);
   const { data, error } = await getControlPlaneAdmin()
     .from('tenants')
     .insert({
@@ -133,9 +137,8 @@ export async function createTenantRecord(input: {
       project_region: input.region,
       database_mode: input.databaseMode === 'shared' ? 'shared' : 'dedicated',
       database_owner: input.databaseMode === 'customer' ? 'customer' : 'velox',
-      // A member with a database of their own waits for the owner from the start, so an interrupted
-      // sign-up still shows under Need a database.
-      ...(input.databaseMode === 'customer' ? { provisioning_state: 'waiting_for_owner' } : {}),
+      // A member waiting for approval or their own database stays out of public view until approved.
+      ...(state ? { provisioning_state: state } : {}),
     })
     .select(TENANT_WITH_SECRET_COLUMNS)
     .single();
@@ -328,6 +331,15 @@ export async function countTenantsByState(): Promise<Record<ProvisioningState, n
     counts[row.provisioning_state] = (counts[row.provisioning_state] ?? 0) + 1;
   }
   return counts;
+}
+
+export async function countPendingApprovals(): Promise<number> {
+  const { count, error } = await getControlPlaneAdmin()
+    .from('tenants')
+    .select('id', { count: 'exact', head: true })
+    .eq('provisioning_state', 'waiting_for_owner');
+  if (error) fail('Could not count pending submissions', error);
+  return count ?? 0;
 }
 
 export async function isPlatformAdmin(userId: string): Promise<boolean> {

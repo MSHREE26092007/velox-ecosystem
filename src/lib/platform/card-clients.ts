@@ -6,7 +6,7 @@ import type { TenantRecord } from '@/types/platform';
 export const PURCHASE_STATUSES = ['paid', 'shipped', 'delivered'] as const;
 
 type Purchase = Pick<ShopOrder, 'id' | 'user_id' | 'order_number' | 'contact_name' | 'contact_phone' | 'contact_email' | 'status' | 'items' | 'paid_at' | 'total'>;
-type Member = Pick<TenantRecord, 'id' | 'owner_user_id' | 'full_name' | 'owner_email' | 'business_name' | 'phone' | 'slug' | 'provisioning_state' | 'card_model' | 'card_given_on' | 'card_uid'>;
+type Member = Pick<TenantRecord, 'id' | 'owner_user_id' | 'full_name' | 'owner_email' | 'business_name' | 'phone' | 'slug' | 'provisioning_state' | 'database_mode' | 'database_owner' | 'card_model' | 'card_given_on' | 'card_uid'>;
 type Assignment = { tenant_id: string; code: string; disabled_at: string | null };
 
 export type CardClient = {
@@ -35,7 +35,7 @@ export async function listCardClients(): Promise<CardClient[]> {
       .select('id, user_id, order_number, contact_name, contact_phone, contact_email, status, items, paid_at, total')
       .in('status', PURCHASE_STATUSES).order('paid_at', { ascending: false }).order('id').range(from, to)),
     allRows<Member>((from, to) => admin.from('tenants')
-      .select('id, owner_user_id, full_name, owner_email, business_name, phone, slug, provisioning_state, card_model, card_given_on, card_uid')
+      .select('id, owner_user_id, full_name, owner_email, business_name, phone, slug, provisioning_state, database_mode, database_owner, card_model, card_given_on, card_uid')
       .order('full_name').order('id').range(from, to)),
     allRows<Assignment>((from, to) => admin.from('card_codes')
       .select('tenant_id, code, disabled_at').not('tenant_id', 'is', null).order('code').range(from, to)),

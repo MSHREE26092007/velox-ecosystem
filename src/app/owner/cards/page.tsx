@@ -40,6 +40,14 @@ export default async function OwnerCardsPage({ searchParams }: { searchParams: P
           <p className="mt-1 max-w-3xl text-sm text-zinc-400">
             Write blank NFC cards before you sell them. Each card gets its own short link. Only you can assign that link to a client.
           </p>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Link href="/admin/encode" className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-bold text-zinc-950 hover:bg-emerald-400">
+              Read / Write NFC card
+            </Link>
+            <Link href="/owner/clients" className="inline-flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:bg-zinc-800">
+              Card clients
+            </Link>
+          </div>
         </header>
 
         <section className="rounded-3xl border border-zinc-800/90 bg-zinc-900/70 p-5 sm:p-6">

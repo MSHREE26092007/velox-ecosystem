@@ -5,7 +5,7 @@ import { runAction } from '@/lib/platform/action-result';
 import { getProvisioningBase, getProvisioningEnv } from '@/lib/platform/env';
 import { saveManagementToken } from '@/lib/platform/platform-settings';
 import { enforceRateLimit } from '@/lib/platform/rate-limit';
-import { ActionError, getSessionUser } from '@/lib/platform/session';
+import { ActionError, actionPlatformAdmin } from '@/lib/platform/session';
 import type { ActionResult } from '@/types/platform';
 
 const tokenSchema = z
@@ -62,6 +62,7 @@ async function verifyManagementToken(token: string): Promise<void> {
 /** Saves the access token that creates each member's private database. */
 export async function connectSupabaseAction(input: { token: string }): Promise<ActionResult> {
   return runAction('connectSupabase', async () => {
+    const user = await actionPlatformAdmin();
     await enforceRateLimit('setup-token', 10, 10 * 60_000);
     if (getProvisioningEnv()) {
       throw new ActionError('Supabase is already connected through the hosting settings (SUPABASE_ACCESS_TOKEN). Change it there.');
@@ -74,8 +75,7 @@ export async function connectSupabaseAction(input: { token: string }): Promise<A
     }
     const token = tokenSchema.parse(raw);
     await verifyManagementToken(token);
-    const user = await getSessionUser();
-    await saveManagementToken(token, user?.email ? `setup page (${user.email})` : 'setup page');
+    await saveManagementToken(token, user.email ? `setup page (${user.email})` : 'setup page');
     return undefined;
   });
 }

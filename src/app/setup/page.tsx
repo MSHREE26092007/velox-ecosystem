@@ -5,6 +5,7 @@ import { AuthShell, PlatformSetupNotice } from '@/components/ui/AuthShell';
 import { formatDateTime } from '@/lib/format';
 import { getControlPlaneEnv, getTenantDatabaseMode, missingPlatformSettings } from '@/lib/platform/env';
 import { getSupabaseConnection } from '@/lib/platform/platform-settings';
+import { requirePlatformAdmin } from '@/lib/platform/session';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Connect Supabase | Velox Connect', robots: { index: false, follow: false } };
@@ -12,10 +13,7 @@ export const metadata = { title: 'Connect Supabase | Velox Connect', robots: { i
 const TOKENS_PAGE = 'https://supabase.com/dashboard/account/tokens';
 
 // One-time platform setup for dedicated mode (TENANT_DATABASE_MODE=dedicated): the owner
-// pastes the Supabase access token that creates each member's private database. Anyone may submit, but only a token from the Velox Supabase
-// organization is accepted, so only the owner (or their team in Supabase) can set it.
-// With members' own databases (TENANT_DATABASE_MODE=customer) the token is optional: it lets Velox install
-// tables and updates in members' projects whose organizations invited the owner.
+// pastes the Supabase access token that creates each member's private database.
 export default async function SetupPage() {
   if (!getControlPlaneEnv()) return <PlatformSetupNotice missing={missingPlatformSettings()} />;
   const footer = (
@@ -33,12 +31,13 @@ export default async function SetupPage() {
       >
         <p className="flex items-center gap-2 text-sm text-emerald-300">
           <CheckCircle2 className="h-5 w-5" />
-          Members can sign up and get their card right away.
+          Members can submit their details for founder approval right away.
         </p>
       </AuthShell>
     );
   }
 
+  await requirePlatformAdmin('/setup');
   const connection = await getSupabaseConnection();
   const customerMode = getTenantDatabaseMode() === 'customer';
   const whatItDoes = customerMode

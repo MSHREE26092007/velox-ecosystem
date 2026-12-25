@@ -53,6 +53,10 @@ function describe(entry: SupportAccessEntry, showMember: boolean): ReactNode {
       return showMember ? <>Checked {member}’s storage use</> : <>Checked storage use</>;
     case 'card_details':
       return showMember ? <>Updated {member}’s card details</> : <>Updated card details</>;
+    case 'card_approve':
+      return showMember ? <>Approved {member}’s card submission (/c/{entry.query})</> : <>Approved card submission (/c/{entry.query})</>;
+    case 'card_reject':
+      return showMember ? <>Paused or declined {member}’s card submission (/c/{entry.query})</> : <>Paused or declined card submission (/c/{entry.query})</>;
     case 'card_unlink':
       return showMember ? <>Unlinked Velox card {entry.query} from {member}</> : <>Unlinked Velox card {entry.query}</>;
     default:

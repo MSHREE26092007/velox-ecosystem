@@ -88,3 +88,101 @@ export async function bindCardAction(input: Binding): Promise<ActionResult<Encod
     return toEncoderCard(updated);
   });
 }
+
+export interface ScannedTagOwner {
+  matchedBy: 'card_uid' | 'chip_uid' | 'card_code' | 'slug' | null;
+  cardCode: string | null;
+  cardCodeDisabled: boolean;
+  member: {
+    id: string;
+    full_name: string;
+    business_name: string | null;
+    owner_email: string;
+    slug: string;
+    provisioning_state: string;
+    card_uid: string | null;
+    card_given_on: string | null;
+    card_model: string | null;
+  } | null;
+}
+
+/** Founder-only Read NFC lookup: finds who owns a tapped card by chip UID, /t/<code> or /c/<slug>. */
+export async function lookupScannedTagAction(input: {
+  cardUid: string;
+  records: string[];
+}): Promise<ActionResult<ScannedTagOwner>> {
+  return runAction('lookupScannedTag', async () => {
+    await actionCardOwner();
+    const { getControlPlaneAdmin } = await import('@/lib/platform/control-plane');
+    const { parseVeloxTagUrl } = await import('@/lib/nfc/tag-url');
+    const admin = getControlPlaneAdmin();
+    const uid = normalizeCardUid(z.string().max(80).parse(input.cardUid ?? ''));
+    const records = z.array(z.string().max(500)).max(20).parse(input.records ?? []);
+
+    const selectMember =
+      'id, full_name, business_name, owner_email, slug, provisioning_state, card_uid, card_given_on, card_model';
+
+    if (uid) {
+      const { data: byUid, error: uidErr } = await admin.from('tenants').select(selectMember).eq('card_uid', uid).maybeSingle();
+      if (uidErr) dbError('Could not look up chip UID', uidErr);
+      if (byUid) {
+        return { matchedBy: 'card_uid', cardCode: null, cardCodeDisabled: false, member: byUid };
+      }
+      const { data: codeByUid, error: codeUidErr } = await admin
+        .from('card_codes')
+        .select('code, tenant_id, disabled_at')
+        .eq('chip_uid', uid)
+        .maybeSingle();
+      if (codeUidErr) dbError('Could not look up pre-written card UID', codeUidErr);
+      if (codeByUid) {
+        let member = null;
+        if (codeByUid.tenant_id) {
+          const { data: m, error: mErr } = await admin.from('tenants').select(selectMember).eq('id', codeByUid.tenant_id).maybeSingle();
+          if (mErr) dbError('Could not load card owner', mErr);
+          member = m;
+        }
+        return {
+          matchedBy: 'chip_uid',
+          cardCode: codeByUid.code,
+          cardCodeDisabled: Boolean(codeByUid.disabled_at),
+          member,
+        };
+      }
+    }
+
+    for (const record of records) {
+      const parsed = parseVeloxTagUrl(record);
+      if (!parsed) continue;
+      if (parsed.kind === 'code') {
+        const { data: codeRow, error: codeErr } = await admin
+          .from('card_codes')
+          .select('code, tenant_id, disabled_at')
+          .eq('code', parsed.value)
+          .maybeSingle();
+        if (codeErr) dbError('Could not look up pre-written card code', codeErr);
+        if (codeRow) {
+          let member = null;
+          if (codeRow.tenant_id) {
+            const { data: m, error: mErr } = await admin.from('tenants').select(selectMember).eq('id', codeRow.tenant_id).maybeSingle();
+            if (mErr) dbError('Could not load card owner', mErr);
+            member = m;
+          }
+          return {
+            matchedBy: 'card_code',
+            cardCode: codeRow.code,
+            cardCodeDisabled: Boolean(codeRow.disabled_at),
+            member,
+          };
+        }
+      } else {
+        const { data: bySlug, error: slugErr } = await admin.from('tenants').select(selectMember).eq('slug', parsed.value).maybeSingle();
+        if (slugErr) dbError('Could not look up card address', slugErr);
+        if (bySlug) {
+          return { matchedBy: 'slug', cardCode: null, cardCodeDisabled: false, member: bySlug };
+        }
+      }
+    }
+
+    return { matchedBy: null, cardCode: null, cardCodeDisabled: false, member: null };
+  });
+}

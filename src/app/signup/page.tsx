@@ -23,7 +23,7 @@ export default async function SignupPage({ searchParams }: { searchParams: Promi
   return (
     <AuthShell
       title="Create your Velox account"
-      subtitle="Every Velox Connect member gets a private workspace for their card, catalog, leads and wallet."
+      subtitle="Submit your details for your Velox NFC business card. Our founder reviews, approves, and encodes every card before delivery."
       footer={
         isPolicyPublished('privacy') ? (
           <>

@@ -85,6 +85,8 @@ export default async function OwnerTenantPage({ params }: { params: Promise<{ id
             <StateBadge state={tenant.provisioning_state} />
             {cardOwner && tenant.provisioning_state === 'active' ? (
               <Link prefetch={false} href={`/owner/clients/${tenant.id}`} className="rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-bold text-zinc-950">Manage client card</Link>
+            ) : cardOwner && tenant.provisioning_state === 'waiting_for_owner' && isSharedTenant(tenant) ? (
+              <Link prefetch={false} href={`/owner/clients/${tenant.id}`} className="rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-bold text-zinc-950">Review &amp; approve</Link>
             ) : null}
           </div>
         </header>

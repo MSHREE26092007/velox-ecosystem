@@ -137,6 +137,52 @@ export async function seedCardProfile(tenant: TenantWithSecret): Promise<void> {
   if (error) throw new Error(`Could not prepare the card profile: ${error.message}`);
 }
 
+export interface SubmittedCardDetails {
+  full_name: string;
+  business_name?: string | null;
+  job_title?: string | null;
+  phone?: string | null;
+  whatsapp_number?: string | null;
+  email?: string | null;
+  bio?: string | null;
+  website_url?: string | null;
+  linkedin_handle?: string | null;
+  instagram_handle?: string | null;
+  location?: string | null;
+  industry?: string | null;
+  upi_id?: string | null;
+}
+
+/** Saves a customer's submitted card details into their profile row while awaiting founder approval. */
+export async function upsertSubmittedCardProfile(
+  tenant: TenantWithSecret,
+  details: SubmittedCardDetails
+): Promise<void> {
+  const db = getTenantDb(tenant);
+  const { error } = await db.from('profiles').upsert(
+    {
+      id: tenant.owner_user_id,
+      slug: tenant.slug,
+      full_name: details.full_name,
+      business_name: details.business_name || null,
+      job_title: details.job_title || null,
+      phone: details.phone || null,
+      whatsapp_number: details.whatsapp_number || details.phone || null,
+      email: details.email || tenant.owner_email,
+      bio: details.bio || null,
+      website_url: details.website_url || null,
+      linkedin_handle: details.linkedin_handle || null,
+      instagram_handle: details.instagram_handle || null,
+      location: details.location || null,
+      industry: details.industry || null,
+      upi_id: details.upi_id || null,
+      card_uid: tenant.card_uid,
+    },
+    { onConflict: 'id' }
+  );
+  if (error) throw new Error(`Could not save submitted card details: ${error.message}`);
+}
+
 /** Frees the lease if this request still holds it. Returns the latest record, or null. Never throws. */
 async function releaseLease(lease: ProvisioningLease): Promise<TenantWithSecret | null> {
   try {
@@ -435,6 +481,8 @@ export async function advanceProvisioning(
   const current = await getTenantById(tenantId);
   if (!current) throw new Error('Workspace not found.');
   if (isSettled(current)) return current;
+  // Submissions awaiting founder approval must never auto-activate through polling or retries.
+  if (current.provisioning_state === 'waiting_for_owner') return current;
   if (!options.force && current.provisioning_attempts >= MAX_AUTOMATIC_ATTEMPTS) return current;
   if (isSharedTenant(current)) return advanceSharedProvisioning(current);
   if (isCustomerOwned(current)) return advanceCustomerOwnedProvisioning(current);
@@ -564,4 +612,29 @@ export async function applySchemaUpdates(tenantId: string): Promise<TenantWithSe
   } finally {
     await releaseLease(lease);
   }
+}
+
+/**
+ * Founder-only approval: moves a waiting_for_owner submission to active (shared mode)
+ * or begins provisioning (dedicated mode). Customer-owned databases must be connected first.
+ */
+export async function approveTenantSubmission(tenantId: string): Promise<TenantWithSecret> {
+  const current = await getTenantById(tenantId);
+  if (!current) throw new ActionError('Submission not found.');
+  if (current.provisioning_state === 'active') return current;
+  if (current.provisioning_state !== 'waiting_for_owner' && current.provisioning_state !== 'suspended') {
+    throw new ActionError('Only pending or paused submissions can be approved here.');
+  }
+  if (isCustomerOwned(current)) {
+    throw new ActionError('Connect this client’s own Supabase database on their workspace page first.');
+  }
+  if (isSharedTenant(current)) {
+    return advanceSharedProvisioning(current);
+  }
+  await updateTenantRecord(current.id, {
+    provisioning_state: 'pending',
+    provisioning_error: null,
+    provisioning_attempts: 0,
+  });
+  return advanceProvisioning(current.id, { force: true, budgetMs: 15_000 });
 }

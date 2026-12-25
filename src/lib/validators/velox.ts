@@ -318,6 +318,26 @@ export const workspaceSchema = z.object({
   slug: ntag213SlugSchema,
 });
 
+export const cardSubmissionSchema = workspaceSchema.extend({
+  email: optionalEmail,
+  whatsapp_number: optionalPhone,
+  bio: optionalText(500),
+  website_url: optionalUrl,
+  linkedin_handle: optionalText(200),
+  instagram_handle: optionalText(200),
+  location: optionalText(120),
+  industry: optionalText(80),
+  upi_id: z
+    .string()
+    .trim()
+    .max(80)
+    .regex(/^[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+$/, 'UPI IDs look like name@bank.')
+    .optional()
+    .or(z.literal('')),
+});
+
+export type CardSubmissionInput = z.infer<typeof cardSubmissionSchema>;
+
 export const cardLinkSchema = z.object({
   label: z
     .string()

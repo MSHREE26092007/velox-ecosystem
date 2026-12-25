@@ -14,7 +14,13 @@ import {
   Smartphone,
   Sparkles,
 } from 'lucide-react';
-import { bindCardAction, checkCardWriteAction, listEncoderCardsAction } from '@/app/admin/encode/actions';
+import {
+  bindCardAction,
+  checkCardWriteAction,
+  listEncoderCardsAction,
+  lookupScannedTagAction,
+  type ScannedTagOwner,
+} from '@/app/admin/encode/actions';
 import type { EncoderCard } from '@/lib/platform/encoder';
 import {
   isWebNfcSupported,
@@ -24,6 +30,7 @@ import {
 import {
   buildNfcCardUrl,
   buildQrCardUrl,
+  formatCardCode,
   getUtf8ByteLength,
   NTAG213_MAX_URL_BYTES,
   ntag213SlugSchema,
@@ -40,9 +47,11 @@ interface CardEncoderProps {
   initialId: string | null;
   /** The signed-in user's own active card, if they have one. */
   ownCardId: string | null;
+  /** Number of customer submissions waiting for founder approval. */
+  pendingCount?: number;
 }
 
-export function CardEncoder({ initialCards, initialId, ownCardId }: CardEncoderProps) {
+export function CardEncoder({ initialCards, initialId, ownCardId, pendingCount = 0 }: CardEncoderProps) {
   const firstCard = initialCards.find((card) => card.id === initialId);
   const abortRef = useRef<AbortController | null>(null);
 
@@ -55,6 +64,8 @@ export function CardEncoder({ initialCards, initialId, ownCardId }: CardEncoderP
   const [statusMessage, setStatusMessage] = useState<string>('');
   const [lastBoundUid, setLastBoundUid] = useState<string | null>(firstCard?.card_uid ?? null);
   const [scanResult, setScanResult] = useState<{ cardUid: string; records: string[] } | null>(null);
+  const [tagOwner, setTagOwner] = useState<ScannedTagOwner | null>(null);
+  const [lookingUpTag, setLookingUpTag] = useState(false);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -207,13 +218,36 @@ export function CardEncoder({ initialCards, initialId, ownCardId }: CardEncoderP
 
     try {
       setPhase('verifying');
-      setStatusMessage('Hold any NFC card against phone back to inspect UID & NDEF payload...');
+      setTagOwner(null);
+      setStatusMessage('Hold any NFC card against phone back to read UID, NDEF payload & owner...');
       const result = await scanNfcTagOnce({ signal: controller.signal });
       setScanResult(result);
+      setLookingUpTag(true);
+      try {
+        const lookup = await lookupScannedTagAction({ cardUid: result.cardUid, records: result.records });
+        if (lookup.ok) {
+          setTagOwner(lookup.data);
+          if (lookup.data.member) {
+            setStatusMessage(
+              `Matched ${lookup.data.member.full_name} (/c/${lookup.data.member.slug}) via ${lookup.data.matchedBy?.replace('_', ' ')}.`
+            );
+          } else if (lookup.data.cardCode) {
+            setStatusMessage(
+              `Pre-written card ${formatCardCode(lookup.data.cardCode)} — not assigned to any client yet.`
+            );
+          } else {
+            setStatusMessage(`Read UID ${result.cardUid} (${result.records.length} NDEF record(s)). No matching client found — ready to write.`);
+          }
+        } else {
+          setStatusMessage(`Read UID ${result.cardUid} (${result.records.length} NDEF record(s)). Lookup failed: ${lookup.error}`);
+        }
+      } finally {
+        setLookingUpTag(false);
+      }
       setPhase('idle');
-      setStatusMessage(`Read UID ${result.cardUid} (${result.records.length} NDEF record(s)).`);
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
+      setLookingUpTag(false);
       setPhase('error');
       setStatusMessage(err instanceof Error ? err.message : 'Unable to scan NFC tag.');
     }
@@ -246,10 +280,10 @@ export function CardEncoder({ initialCards, initialId, ownCardId }: CardEncoderP
               SHREE GROUPS • NTAG213 / 215 / 216 Provisioning Station
             </div>
             <h1 className="mt-3 text-2xl font-bold tracking-tight text-white sm:text-3xl">
-              Web NFC Encoder & Reverse QR Studio
+              Admin NFC Read &amp; Write Studio
             </h1>
             <p className="mt-1 text-sm text-zinc-400">
-              Verify the link on a second phone before delivery. Use a compatible tag tool to protect the chip against outside writes.
+              Founder-only tool. Read any card to identify its owner, or write &amp; verify approved client cards. Verify on a second phone before delivery.
             </p>
           </div>
 
@@ -263,6 +297,20 @@ export function CardEncoder({ initialCards, initialId, ownCardId }: CardEncoderP
             Refresh members
           </button>
         </header>
+
+        {pendingCount > 0 ? (
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-100">
+            <p>
+              <strong>{pendingCount}</strong> customer {pendingCount === 1 ? 'submission is' : 'submissions are'} waiting for your approval before NFC writing.
+            </p>
+            <Link
+              href="/owner/clients?view=pending"
+              className="rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-bold text-zinc-950 hover:bg-amber-300"
+            >
+              Review pending
+            </Link>
+          </div>
+        ) : null}
 
         {nfcSupported === false && (
           <div className="mb-6 flex items-start gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-200" data-testid="iphone-write-help">
@@ -446,7 +494,7 @@ export function CardEncoder({ initialCards, initialId, ownCardId }: CardEncoderP
                 className="inline-flex items-center justify-center gap-2 rounded-2xl border border-zinc-700 bg-zinc-800 px-4 py-3.5 text-sm font-semibold text-zinc-200 transition hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-45"
               >
                 <ScanLine className="h-4 w-4 shrink-0" />
-                Read Tag
+                Read NFC Tag
               </button>
 
               {(phase === 'writing' || phase === 'verifying') && (
@@ -490,12 +538,69 @@ export function CardEncoder({ initialCards, initialId, ownCardId }: CardEncoderP
             </AnimatePresence>
 
             {scanResult && (
-              <div className="rounded-2xl border border-zinc-800 bg-zinc-950/80 p-4 text-xs">
-                <p className="font-semibold text-zinc-300">Last Inspected Tag</p>
-                <p className="mt-1 font-mono text-emerald-300">UID: {scanResult.cardUid}</p>
-                <p className="mt-1 break-all font-mono text-zinc-400">
-                  Records: {scanResult.records.length ? scanResult.records.join(' | ') : '(blank / unformatted)'}
-                </p>
+              <div className="space-y-3 rounded-2xl border border-zinc-800 bg-zinc-950/80 p-4 text-xs">
+                <div>
+                  <p className="font-semibold text-zinc-300">Last Inspected NFC Tag</p>
+                  <p className="mt-1 font-mono text-emerald-300">UID: {scanResult.cardUid}</p>
+                  <p className="mt-1 break-all font-mono text-zinc-400">
+                    Records: {scanResult.records.length ? scanResult.records.join(' | ') : '(blank / unformatted)'}
+                  </p>
+                </div>
+
+                {lookingUpTag ? (
+                  <p className="text-zinc-400">Looking up card owner…</p>
+                ) : tagOwner?.member ? (
+                  <div className="space-y-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3">
+                    <p className="font-bold text-emerald-200">
+                      Owner: {tagOwner.member.full_name}
+                      {tagOwner.member.business_name ? ` (${tagOwner.member.business_name})` : ''}
+                    </p>
+                    <p className="text-zinc-300">
+                      {tagOwner.member.owner_email} · /c/{tagOwner.member.slug} · Status: {tagOwner.member.provisioning_state.replace(/_/g, ' ')}
+                    </p>
+                    {tagOwner.cardCode ? (
+                      <p className="font-mono text-emerald-300">
+                        Pre-written code: {formatCardCode(tagOwner.cardCode)}{tagOwner.cardCodeDisabled ? ' (switched off)' : ''}
+                      </p>
+                    ) : null}
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      <Link
+                        href={`/owner/clients/${tagOwner.member.id}`}
+                        className="rounded-lg bg-emerald-500 px-3 py-1.5 font-bold text-zinc-950 hover:bg-emerald-400"
+                      >
+                        Manage client card
+                      </Link>
+                      <a
+                        href={`/c/${tagOwner.member.slug}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 font-semibold text-zinc-200 hover:bg-zinc-800"
+                      >
+                        Open card page
+                      </a>
+                      {profiles.some((p) => p.id === tagOwner.member?.id) ? (
+                        <button
+                          type="button"
+                          onClick={() => handleSelectProfile(tagOwner.member!.id)}
+                          className="rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 font-semibold text-zinc-200 hover:bg-zinc-800"
+                        >
+                          Load in writer
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
+                ) : tagOwner?.cardCode ? (
+                  <div className="rounded-xl border border-sky-500/30 bg-sky-500/10 p-3 text-sky-100">
+                    <p className="font-bold text-sky-200">
+                      Pre-written card {formatCardCode(tagOwner.cardCode)}{tagOwner.cardCodeDisabled ? ' (switched off)' : ''}
+                    </p>
+                    <p className="mt-0.5 text-sky-100/80">Not assigned to any client yet. Open Card clients to assign it.</p>
+                  </div>
+                ) : tagOwner ? (
+                  <div className="rounded-xl border border-zinc-700 bg-zinc-900 p-3 text-zinc-300">
+                    No client linked to this chip yet. Choose an approved client above to write this card.
+                  </div>
+                ) : null}
               </div>
             )}
           </section>

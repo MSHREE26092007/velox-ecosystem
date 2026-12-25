@@ -34,7 +34,9 @@ export type SupportAction =
   | 'database_connect'
   | 'database_shared'
   | 'usage_check'
-  | 'card_details';
+  | 'card_details'
+  | 'card_approve'
+  | 'card_reject';
 
 export interface SupportAccessEntry {
   id: number;

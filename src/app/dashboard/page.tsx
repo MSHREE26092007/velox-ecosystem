@@ -17,7 +17,7 @@ import { QrCodePanel } from '@/components/ui/QrCodePanel';
 import { canEditCard } from '@/lib/platform/card-access';
 import { listMemberCards } from '@/lib/platform/card-codes';
 import { loadCardStats } from '@/lib/platform/card-stats';
-import { getDirectoryListing } from '@/lib/platform/control-plane';
+import { countPendingApprovals, getDirectoryListing } from '@/lib/platform/control-plane';
 import { getControlPlaneEnv, missingPlatformSettings } from '@/lib/platform/env';
 import { requireActiveTenant, showAdminTools, showCardTools } from '@/lib/platform/session';
 import { countOpenOrders } from '@/lib/platform/shop';
@@ -42,14 +42,14 @@ type TabId = (typeof TABS)[number]['id'];
 /** The owner's orders to handle and new messages, so neither waits until the owner opens the console. */
 async function countOwnerTasks(): Promise<number> {
   const counts = await Promise.all(
-    [countOpenOrders(), countNewSupportMessages()].map((count) =>
+    [countOpenOrders(), countNewSupportMessages(), countPendingApprovals()].map((count) =>
       count.catch((error) => {
         console.error('[velox] counting the owner tasks failed:', error);
         return 0;
       })
     )
   );
-  return counts[0] + counts[1];
+  return counts[0] + counts[1] + counts[2];
 }
 
 export default async function VendorDashboardPage({
@@ -126,7 +126,7 @@ export default async function VendorDashboardPage({
         ) : cards ? (
           <section className="space-y-2 rounded-3xl border border-zinc-800 bg-zinc-900/70 p-5 sm:p-6">
             <h2 className="font-bold text-white">Your card profile</h2>
-            <p className="text-sm text-zinc-300">Velox manages the contact details and tap destination on your issued card.</p>
+            <p className="text-sm text-zinc-300">Only the Velox Connect founder can update your card details, tap destination, and NFC card programming.</p>
             <Link className="inline-block text-sm font-semibold text-emerald-300" href="/contact">Request a profile update</Link>
           </section>
         ) : null}

@@ -7,9 +7,9 @@ import { LOST_CARD, NEEDS_NO_APP, WORKS_ON_PHONES } from '@/lib/site/questions';
 import { formatRupees } from '@/lib/validators/shop';
 
 const STEPS = [
-  { title: 'Order', text: 'Pick your card in the card shop, or ask us for a quote for your team.' },
-  { title: 'We set it up', text: 'We link your NFC card to your profile and test it before delivery.' },
-  { title: 'Tap & share', text: 'Tap it on any phone. Your page opens, and they save your contact.' },
+  { title: 'Submit your details', text: 'Send your name, business, links and contact details from the website — or place a card order.' },
+  { title: 'We approve & encode', text: 'Our founder reviews your submission, approves your profile and writes & verifies your physical NFC card.' },
+  { title: 'Tap & share', text: 'Receive your ready-to-use card and tap it on any phone to share your approved profile.' },
 ];
 
 function Block({ id, title, className = '', children }: { id: string; title: string; className?: string; children: ReactNode }) {

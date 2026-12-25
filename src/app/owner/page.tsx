@@ -20,10 +20,10 @@ export const metadata = { title: 'Owner console | Velox Connect' };
 
 const SUMMARY: Array<{ label: string; states: ProvisioningState[] }> = [
   { label: 'Active', states: ['active'] },
+  { label: 'Pending founder', states: ['waiting_for_owner'] },
   { label: 'Setting up', states: ['pending', 'creating_project', 'waiting_for_project', 'applying_schema', 'storing_keys', 'seeding'] },
-  { label: 'Need a database', states: ['waiting_for_owner'] },
   { label: 'Failed', states: ['failed'] },
-  { label: 'Suspended', states: ['suspended'] },
+  { label: 'Paused', states: ['suspended'] },
 ];
 
 function formatDate(iso: string) {
@@ -74,6 +74,7 @@ export default async function OwnerConsolePage({ searchParams }: { searchParams:
     }),
     showCardTools(),
   ]);
+  const pendingApprovals = counts.waiting_for_owner ?? 0;
   const missing = await missingPlatformSettingsNow();
   const customerMode = getTenantDatabaseMode() === 'customer';
 
@@ -85,7 +86,7 @@ export default async function OwnerConsolePage({ searchParams }: { searchParams:
           <p className="text-xs font-bold uppercase tracking-wider text-sky-300">Velox owner console</p>
           <h1 className="mt-1 text-2xl font-bold text-white">Members &amp; their workspaces</h1>
           <p className="mt-1 text-sm text-zinc-400">
-            Every member has a private workspace. Find a member, check their setup, and help them.
+            Every customer submission syncs here for your approval. Only you can approve cards and read or write NFC chips.
           </p>
           <nav className="mt-4 flex flex-wrap gap-2" aria-label="Owner tools">
             {cardOwner ? (
@@ -93,12 +94,15 @@ export default async function OwnerConsolePage({ searchParams }: { searchParams:
                 <Link href="/owner/clients" className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-bold text-zinc-950 hover:bg-emerald-400">
                   <CreditCard className="h-4 w-4" />
                   Card clients
+                  {pendingApprovals > 0 ? (
+                    <span className="rounded-full bg-zinc-950 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">{pendingApprovals} pending</span>
+                  ) : null}
+                </Link>
+                <Link href="/admin/encode" className="inline-flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/20">
+                  Read / Write NFC
                 </Link>
                 <Link href="/owner/cards" className="inline-flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:bg-zinc-800">
                   Pre-written cards
-                </Link>
-                <Link href="/admin/encode" className="inline-flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:bg-zinc-800">
-                  Encode card
                 </Link>
               </>
             ) : null}

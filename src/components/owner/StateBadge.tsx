@@ -14,7 +14,7 @@ const STYLES: Record<ProvisioningState, string> = {
 };
 
 const LABELS: Partial<Record<ProvisioningState, string>> = {
-  waiting_for_owner: 'needs database',
+  waiting_for_owner: 'awaiting founder',
 };
 
 export function StateBadge({ state }: { state: ProvisioningState }) {

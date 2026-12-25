@@ -104,8 +104,8 @@ export default async function VendorCardPage({ params, searchParams }: ProfilePa
   if (card.status === 'setting_up') {
     return (
       <CardNotice
-        title="This card is almost ready"
-        body="Its owner is still setting it up. Please tap again in a few minutes."
+        title="This card is awaiting approval"
+        body="This card submission is being reviewed by Velox Connect. Please tap again after it has been approved and activated."
       />
     );
   }

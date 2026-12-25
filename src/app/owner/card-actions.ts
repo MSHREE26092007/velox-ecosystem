@@ -118,3 +118,41 @@ export async function ownerUnlinkCardAction(code: string): Promise<ActionResult<
     return null;
   });
 }
+
+/** Founder approves a customer's submitted card details so the card goes live and can be written to NFC. */
+export async function ownerApproveClientAction(tenantId: string): Promise<ActionResult<string>> {
+  return runAction('ownerApproveClient', async () => {
+    const user = await actionCardOwner();
+    const id = z.string().uuid().parse(tenantId);
+    const tenant = await getTenantById(id);
+    if (!tenant) throw new ActionError('Client submission not found.');
+    await logSupportAccess({ adminUserId: user.id, tenantId: tenant.id, action: 'card_approve', query: tenant.slug });
+    const { approveTenantSubmission } = await import('@/lib/platform/provisioning');
+    const updated = await approveTenantSubmission(tenant.id);
+    revalidatePath('/owner');
+    revalidatePath('/owner/clients');
+    revalidatePath(`/owner/clients/${tenant.id}`);
+    revalidatePath(`/owner/t/${tenant.id}`);
+    revalidatePath(`/c/${updated.slug}`);
+    return updated.provisioning_state;
+  });
+}
+
+/** Founder declines or pauses a customer's submitted card details. */
+export async function ownerRejectClientAction(tenantId: string): Promise<ActionResult<string>> {
+  return runAction('ownerRejectClient', async () => {
+    const user = await actionCardOwner();
+    const id = z.string().uuid().parse(tenantId);
+    const tenant = await getTenantById(id);
+    if (!tenant) throw new ActionError('Client submission not found.');
+    await logSupportAccess({ adminUserId: user.id, tenantId: tenant.id, action: 'card_reject', query: tenant.slug });
+    const { updateTenantRecord } = await import('@/lib/platform/control-plane');
+    const updated = await updateTenantRecord(tenant.id, { provisioning_state: 'suspended' });
+    revalidatePath('/owner');
+    revalidatePath('/owner/clients');
+    revalidatePath(`/owner/clients/${tenant.id}`);
+    revalidatePath(`/owner/t/${tenant.id}`);
+    revalidatePath(`/c/${updated.slug}`);
+    return updated.provisioning_state;
+  });
+}
