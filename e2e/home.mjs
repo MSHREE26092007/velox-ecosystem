@@ -458,8 +458,15 @@ await step('workflows: a device too slow for both keeps the big 3D phone and get
   }
 });
 
-/** Counts the taps heard on a page: each one plays three tones. */
+/** Counts the taps heard on a page (each one plays three tones), and keeps its sound players to look at. */
 const listen = (page) => page.evaluate(() => {
+  window.players = [];
+  window.AudioContext = class extends window.AudioContext {
+    constructor(...options) {
+      super(...options);
+      window.players.push(this);
+    }
+  };
   window.tones = 0;
   const start = OscillatorNode.prototype.start;
   OscillatorNode.prototype.start = function (...when) {
@@ -501,6 +508,29 @@ await step('tap sound: silent until the visitor clicks, then heard each time the
   const before = await tones(view);
   await waiting.click();
   await view.waitForFunction((n) => window.tones >= n + 3, before, { timeout: 5000 });
+  await view.context().close();
+});
+
+await step('tap sound: it lets go of the speaker while the tab is hidden, comes back with it, and ends when the 3D does', async () => {
+  const { page: view } = await steadyHome('tap-sound-hidden');
+  await listen(view);
+  await view.getByRole('button', { name: 'Turn on sound' }).click();
+  await view.getByRole('button', { name: 'Turn off sound' }).waitFor();
+  const player = (state) => view.waitForFunction((wanted) => window.players.length === 1 && window.players[0].state === wanted, state, { timeout: 10000 });
+  await player('running');
+  const hide = (hidden) => view.evaluate((value) => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => value });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, hidden);
+  await hide(true);
+  await player('suspended');
+  await hide(false);
+  await player('running');
+  const heard = await tones(view);
+  await view.waitForFunction((n) => window.tones >= n + 3, heard, { timeout: 40000 });
+  await view.emulateMedia({ reducedMotion: 'reduce' });
+  await view.locator('[data-home-stage][data-state="still"]').waitFor();
+  await player('closed');
   await view.context().close();
 });
 

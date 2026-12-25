@@ -523,7 +523,7 @@ export function CheckInDesk({
             <section className="rounded-3xl border border-zinc-800 bg-zinc-900/60 p-4">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-sm font-bold text-white">Latest taps</h2>
-                <button type="button" onClick={() => switchTab('log')} className="text-xs font-semibold text-emerald-300 hover:text-emerald-200">
+                <button type="button" onClick={() => switchTab('log')} className="-my-2 min-h-9 px-1 text-xs font-semibold text-emerald-300 hover:text-emerald-200">
                   Full log
                 </button>
               </div>

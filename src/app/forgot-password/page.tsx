@@ -1,13 +1,15 @@
 import Link from 'next/link';
 import { AuthShell, PlatformSetupNotice } from '@/components/ui/AuthShell';
 import { ForgotPasswordForm } from '@/components/auth/AuthForms';
+import { enabledSignInProviders } from '@/lib/platform/auth-providers';
 import { getControlPlaneEnv, missingPlatformSettings } from '@/lib/platform/env';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Reset your password | Velox Connect' };
 
-export default function ForgotPasswordPage() {
+export default async function ForgotPasswordPage() {
   if (!getControlPlaneEnv()) return <PlatformSetupNotice missing={missingPlatformSettings()} />;
+  const providers = await enabledSignInProviders();
   return (
     <AuthShell
       back="/login"
@@ -19,7 +21,7 @@ export default function ForgotPasswordPage() {
         </Link>
       }
     >
-      <ForgotPasswordForm />
+      <ForgotPasswordForm google={providers.google} />
     </AuthShell>
   );
 }

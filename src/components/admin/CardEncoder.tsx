@@ -307,10 +307,11 @@ export function CardEncoder({ initialCards, isAdmin, offline, ownCardId }: CardE
               </div>
             ) : null}
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-400">
+              <label htmlFor="card-owner" className="block text-xs font-semibold uppercase tracking-wider text-zinc-400">
                 1. {isAdmin ? 'Select member' : 'Card owner'}
               </label>
               <select
+                id="card-owner"
                 value={selectedProfileId}
                 onChange={(e) => handleSelectProfile(e.target.value)}
                 disabled={loadingProfiles || (!isAdmin && profiles.length <= 1)}
@@ -328,7 +329,7 @@ export function CardEncoder({ initialCards, isAdmin, offline, ownCardId }: CardE
 
             <div>
               <div className="flex items-center justify-between">
-                <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                <label htmlFor="card-address" className="block text-xs font-semibold uppercase tracking-wider text-zinc-400">
                   2. Card address
                 </label>
                 <span
@@ -345,6 +346,7 @@ export function CardEncoder({ initialCards, isAdmin, offline, ownCardId }: CardE
                   {VELOX_CARD_BASE_URL}
                 </span>
                 <input
+                  id="card-address"
                   type="text"
                   value={slugInput}
                   onChange={(e) => setSlugInput(e.target.value.toLowerCase())}

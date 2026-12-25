@@ -177,6 +177,7 @@ export default async function OwnerConsolePage({ searchParams }: { searchParams:
               <Search className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-zinc-500" />
               <input
                 name="q"
+                aria-label="Find a member"
                 defaultValue={query}
                 placeholder="Name, business, email, phone, card address, card UID, card model or project ref"
                 className="w-full rounded-xl border border-zinc-800 bg-zinc-950 py-2.5 pl-10 pr-3 text-sm text-zinc-100 outline-none focus:border-emerald-500/70"

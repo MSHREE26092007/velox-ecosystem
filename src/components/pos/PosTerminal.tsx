@@ -152,9 +152,9 @@ export function PosTerminal({ merchantName }: { merchantName: string }) {
               <Wallet className="h-5 w-5" />
             </div>
             <div>
-              <p className="text-xs font-bold uppercase tracking-wider text-emerald-400">
+              <h1 className="text-xs font-bold uppercase tracking-wider text-emerald-400">
                 Velox Pay POS
-              </p>
+              </h1>
               <p className="text-sm font-semibold text-white">
                 {merchantName}
               </p>
@@ -176,7 +176,7 @@ export function PosTerminal({ merchantName }: { merchantName: string }) {
           <div className="flex items-start gap-2.5 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-3.5 text-xs text-amber-200">
             <Smartphone className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
             <span>
-              Tap-to-Pay requires Android Chrome or Samsung Internet. Use the manual UID panel below only for QA testing.
+              Tap-to-Pay requires Android Chrome or Samsung Internet. On this device, type the card number below instead.
             </span>
           </div>
         )}
@@ -282,12 +282,13 @@ export function PosTerminal({ merchantName }: { merchantName: string }) {
               animate={{ opacity: 1, y: 0 }}
               className="rounded-3xl border border-zinc-800 bg-zinc-900/90 p-6 shadow-2xl"
             >
-              <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-400">
+              <label htmlFor="pos-amount" className="block text-xs font-semibold uppercase tracking-wider text-zinc-400">
                 Charge Amount (INR)
               </label>
               <div className="mt-2 flex items-center rounded-2xl border border-zinc-700 bg-zinc-950 px-4 py-3 focus-within:border-emerald-500">
                 <span className="mr-2 font-mono text-3xl font-bold text-emerald-400">₹</span>
                 <input
+                  id="pos-amount"
                   type="number"
                   inputMode="decimal"
                   min="1"
@@ -321,10 +322,11 @@ export function PosTerminal({ merchantName }: { merchantName: string }) {
               </div>
 
               <div className="mt-4">
-                <label className="block text-xs font-semibold text-zinc-400">
+                <label htmlFor="pos-note" className="block text-xs font-semibold text-zinc-400">
                   Order Note (Optional)
                 </label>
                 <input
+                  id="pos-note"
                   type="text"
                   value={noteInput}
                   onChange={(e) => setNoteInput(e.target.value)}
@@ -376,21 +378,22 @@ export function PosTerminal({ merchantName }: { merchantName: string }) {
                 )}
               </div>
 
-              {/* Manual QA UID Toggle */}
+              {/* For devices that can't read a card */}
               <div className="mt-5 border-t border-zinc-800 pt-4">
                 <button
                   type="button"
                   onClick={() => setShowManualFallback((prev) => !prev)}
-                  className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-400 hover:text-zinc-200"
+                  className="inline-flex min-h-9 items-center gap-1.5 text-xs font-medium text-zinc-400 hover:text-zinc-200"
                 >
                   <CreditCard className="h-3.5 w-3.5" />
-                  {showManualFallback ? 'Hide Manual UID Entry' : 'Desktop QA / Manual UID Entry'}
+                  {showManualFallback ? 'Hide the card number' : 'Type the card number instead'}
                 </button>
 
                 {showManualFallback && (
                   <form onSubmit={handleManualCharge} className="mt-3 flex gap-2">
                     <input
                       type="text"
+                      aria-label="Card number"
                       value={manualUid}
                       onChange={(e) => setManualUid(e.target.value.toUpperCase())}
                       placeholder="04:A1:B2:C3:D4:E5:80"

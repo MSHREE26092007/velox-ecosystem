@@ -389,7 +389,7 @@ await step('POS: charge ₹120 to the card, then refuse an amount above the bala
   await pageA.goto(`${APP}/pos`);
   await pageA.getByPlaceholder('0.00').fill('120');
   await pageA.getByPlaceholder('Canteen combo / Event pass').fill('Lunch combo');
-  await pageA.getByRole('button', { name: 'Desktop QA / Manual UID Entry' }).click();
+  await pageA.getByRole('button', { name: 'Type the card number instead' }).click();
   await pageA.getByPlaceholder('04:A1:B2:C3:D4:E5:80').fill('04:A1:B2:C3:D4:E5:80');
   await pageA.getByRole('button', { name: 'Charge', exact: true }).click();
   await pageA.getByText('Remaining Balance').waitFor({ timeout: 15000 });
@@ -404,7 +404,7 @@ await step('POS: charge ₹120 to the card, then refuse an amount above the bala
 await step('POS refuses a charge larger than the balance', async () => {
   await pageA.goto(`${APP}/pos`);
   await pageA.getByPlaceholder('0.00').fill('5000');
-  await pageA.getByRole('button', { name: 'Desktop QA / Manual UID Entry' }).click();
+  await pageA.getByRole('button', { name: 'Type the card number instead' }).click();
   await pageA.getByPlaceholder('04:A1:B2:C3:D4:E5:80').fill('04:A1:B2:C3:D4:E5:80');
   await pageA.getByRole('button', { name: 'Charge', exact: true }).click();
   await pageA.getByText(/insufficient/i).first().waitFor({ timeout: 15000 });
@@ -1769,6 +1769,39 @@ await step('owner signs in and saves payment settings without client JavaScript,
   const [settings] = await mockSql('select upi_id, payee_name from public.shop_settings');
   assert.deepEqual(settings, {upi_id:'merchant@testing',payee_name:'DEMO MERCHANT'});
   await owner.context().close();
+});
+
+await step('every box has a name and every page one main heading, for people who listen to the page; filter buttons are easy to tap', async () => {
+  const phone = await newPage('names', { viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, storageState: await pageA.context().storageState() });
+  const paths = ['/dashboard', '/admin/encode', '/pos', '/checkin', '/activate', '/directory', '/contact', '/bulk-orders', '/owner', '/owner/cards', '/owner/shop', '/owner/support', `/owner/t/${tenantB.id}`, '/shop/orders', `/c/${B.slug}`];
+  const wrong = [];
+  for (const path of paths) {
+    assert.equal((await phone.goto(`${APP}${path}`)).status(), 200, path);
+    if (path === '/pos') await phone.getByRole('button', { name: 'Type the card number instead' }).click();
+    const found = await phone.evaluate(() => {
+      const shown = (el) => el.getBoundingClientRect().height > 0;
+      return {
+        headings: document.querySelectorAll('h1').length,
+        nameless: [...document.querySelectorAll('input:not([type=hidden]), select, textarea')]
+          .filter((el) => shown(el) && !el.labels.length && !el.getAttribute('aria-label') && !el.getAttribute('aria-labelledby'))
+          .map((el) => el.name || el.placeholder || el.tagName),
+        low: [...document.querySelectorAll('nav[aria-label^="Filter"] a')].filter((el) => shown(el) && el.getBoundingClientRect().height < 36).map((el) => el.textContent.trim()),
+      };
+    });
+    if (found.headings !== 1 || found.nameless.length || found.low.length) wrong.push(`${path} ${JSON.stringify(found)}`);
+  }
+  assert.deepEqual(wrong, []);
+  await phone.context().close();
+});
+
+await step('forgotten password: whoever gets no email is told what else to do', async () => {
+  const lost = await newPage('lost');
+  await lost.goto(`${APP}/forgot-password`);
+  await lost.getByLabel('Email').fill('nobody@example.com');
+  await lost.getByRole('button', { name: 'Send reset link' }).click();
+  await lost.getByText('a reset link is on its way', { exact: false }).waitFor();
+  assert.equal(await lost.getByRole('link', { name: 'contact us' }).getAttribute('href'), '/contact');
+  await lost.context().close();
 });
 
 await browser.close();
