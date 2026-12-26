@@ -15,11 +15,10 @@ import type { TapMode, VendorProfile } from '@/types/velox';
  * Vercel's production address. They are read at build time, so changing them needs a redeploy.
  */
 function cardOrigin(): string {
-  const vercelProduction = process.env.NEXT_PUBLIC_VERCEL_PROJECT_PRODUCTION_URL?.trim();
   const configured =
     process.env.NEXT_PUBLIC_CARD_BASE_URL?.trim() ||
     process.env.NEXT_PUBLIC_SITE_URL?.trim() ||
-    (vercelProduction ? `https://${vercelProduction}` : 'http://localhost:3000');
+    'https://velox-connect.vercel.app';
   return configured.replace(/\/+$/, '');
 }
 

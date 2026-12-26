@@ -7,18 +7,11 @@ import './globals.css';
 
 export const metadata: Metadata = {
   metadataBase: siteUrl(),
-  title: 'Velox Connect | SHREE GROUPS',
-  description: 'Smart NFC Business Identity, Reverse Catalog Drop & Velox Pay POS',
-  applicationName: 'Velox Connect',
-  appleWebApp: { title: 'Velox' },
-  openGraph: {
-    type: 'website',
-    siteName: 'Velox Connect',
-    title: 'Velox Connect: the NFC business card for founders and business owners',
-    description: 'One tap shares your details, catalog and payment options.',
-    images: [{ url: '/og.png', width: 1200, height: 630, alt: 'Velox Connect' }],
-  },
-  twitter: { card: 'summary_large_image' },
+  title: 'Submit Your Card Details | Velox Connect',
+  description: 'Enter your details to request a custom Velox Connect NFC business card.',
+  applicationName: 'Velox Card Request',
+  appleWebApp: { title: 'Velox Request' },
+  robots: { index: true, follow: true },
 };
 
 export const viewport: Viewport = {

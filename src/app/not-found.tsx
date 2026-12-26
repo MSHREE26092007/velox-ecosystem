@@ -7,22 +7,14 @@ export default function NotFound() {
   return (
     <AuthShell
       title="We couldn’t find that page"
-      subtitle="The link may be mistyped, or the card it points to is no longer active."
+      subtitle="This site is dedicated exclusively to submitting your Velox Connect NFC card request."
     >
-      <div className="flex flex-col gap-3 sm:flex-row">
-        <Link
-          href="/"
-          className="inline-flex flex-1 items-center justify-center rounded-xl bg-emerald-500 px-4 py-3 text-sm font-bold text-zinc-950 hover:bg-emerald-400"
-        >
-          Go to home
-        </Link>
-        <Link
-          href="/directory"
-          className="inline-flex flex-1 items-center justify-center rounded-xl border border-zinc-700 px-4 py-3 text-sm font-semibold text-zinc-100 hover:border-zinc-500"
-        >
-          Browse founders
-        </Link>
-      </div>
+      <Link
+        href="/"
+        className="inline-flex w-full items-center justify-center rounded-xl bg-emerald-500 px-4 py-3 text-sm font-bold text-zinc-950 hover:bg-emerald-400"
+      >
+        Submit card details
+      </Link>
     </AuthShell>
   );
 }
