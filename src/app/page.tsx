@@ -1,8 +1,11 @@
-import { CheckCircle2, FileEdit, Nfc, ShieldCheck } from 'lucide-react';
+import { ArrowUpRight, CheckCircle2, FileEdit, Nfc, ShieldCheck, ShoppingBag } from 'lucide-react';
 import { CustomerRequestForm } from '@/components/request/CustomerRequestForm';
+import { EmbedHeightReporter } from '@/components/request/EmbedHeightReporter';
 import { FloatingNfcCards } from '@/components/site/FloatingNfcCards';
 
-export const dynamic = 'force-static';
+export const dynamic = 'force-dynamic';
+
+const MAIN_SITE_URL = (process.env.NEXT_PUBLIC_CARD_BASE_URL || 'https://velox-connect.vercel.app').replace(/\/+$/, '');
 
 const STEPS = [
   {
@@ -22,10 +25,54 @@ const STEPS = [
   },
 ];
 
-export default function CustomerRequestHomePage() {
+export default async function CustomerRequestHomePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ embed?: string }>;
+}) {
+  const params = await searchParams;
+  const embedded = params.embed === '1';
+
+  if (embedded) {
+    return (
+      <main className="min-h-0 bg-transparent px-1 py-1 text-zinc-100">
+        <EmbedHeightReporter>
+          <CustomerRequestForm />
+        </EmbedHeightReporter>
+      </main>
+    );
+  }
+
   return (
     <div className="relative min-h-screen overflow-x-clip bg-zinc-950 text-zinc-100">
       <FloatingNfcCards variant="profile" />
+
+      <nav className="relative z-20 border-b border-zinc-800/70 bg-zinc-950/75 backdrop-blur-md">
+        <div className="mx-auto flex h-16 max-w-4xl items-center justify-between gap-3 px-4 sm:px-6">
+          <a href={MAIN_SITE_URL} className="flex items-center gap-2 text-sm font-bold text-white">
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400">
+              <Nfc className="h-4 w-4" />
+            </span>
+            Velox Connect
+          </a>
+          <div className="flex items-center gap-2 text-xs font-semibold">
+            <a
+              href={MAIN_SITE_URL}
+              className="inline-flex items-center gap-1 rounded-xl border border-zinc-700 px-3 py-2 text-zinc-200 hover:border-emerald-500/50 hover:text-white"
+            >
+              3D Showcase
+              <ArrowUpRight className="h-3.5 w-3.5" />
+            </a>
+            <a
+              href={`${MAIN_SITE_URL}/shop`}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 font-bold text-zinc-950 hover:bg-emerald-400"
+            >
+              <ShoppingBag className="h-3.5 w-3.5" />
+              Buy Card
+            </a>
+          </div>
+        </div>
+      </nav>
 
       <div className="relative z-10 mx-auto max-w-3xl px-4 py-8 sm:px-6 sm:py-12">
         <header className="mb-8 text-center">
@@ -62,7 +109,11 @@ export default function CustomerRequestHomePage() {
         </main>
 
         <footer className="mt-10 text-center text-xs text-zinc-500">
-          Velox Connect by SHREE GROUPS · Only the Velox Connect founder can approve profiles and program NFC cards.
+          Velox Connect by SHREE GROUPS ·{' '}
+          <a href={MAIN_SITE_URL} className="text-zinc-300 hover:text-emerald-300">
+            Explore the 3D showcase
+          </a>{' '}
+          · Only the Velox Connect founder can approve profiles and program NFC cards.
         </footer>
       </div>
     </div>
