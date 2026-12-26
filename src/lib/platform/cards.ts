@@ -60,7 +60,7 @@ export const loadPublicCard = cache(async (rawSlug: string): Promise<CardLookup>
     if (tenant.database_mode === 'shared') {
       const extra = await db
         .from('profiles')
-        .select('card_theme, verification_status, gst_number, msme_number')
+        .select('card_theme, verification_status, gst_number, msme_number, profile_template, smart_rules, voice_greeting')
         .eq('id', tenant.owner_user_id)
         .maybeSingle();
       if (extra.data) {
@@ -68,6 +68,11 @@ export const loadPublicCard = cache(async (rawSlug: string): Promise<CardLookup>
         baseProfile.verification_status = (extra.data.verification_status as VendorProfile['verification_status']) || 'unverified';
         baseProfile.gst_number = (extra.data.gst_number as string | null) ?? null;
         baseProfile.msme_number = (extra.data.msme_number as string | null) ?? null;
+        baseProfile.profile_template = (extra.data.profile_template as string | null) ?? null;
+        baseProfile.smart_rules = Array.isArray(extra.data.smart_rules)
+          ? (extra.data.smart_rules as VendorProfile['smart_rules'])
+          : [];
+        baseProfile.voice_greeting = (extra.data.voice_greeting as string | null) ?? null;
       }
     }
     return { status: 'ok', tenant, profile: baseProfile };

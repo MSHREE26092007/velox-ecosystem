@@ -19,7 +19,15 @@ export default async function OwnerSaasPage() {
       <div className="relative z-10 mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 sm:py-8">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <BackButton href="/owner" />
-          <ThemeToggle />
+          <div className="flex items-center gap-2">
+            <a
+              href="/owner/integrations"
+              className="rounded-xl border border-cyan-500/40 bg-cyan-500/10 px-3.5 py-2 text-xs font-bold text-cyan-200 hover:bg-cyan-500/20"
+            >
+              Phase 2 Integrations →
+            </a>
+            <ThemeToggle />
+          </div>
         </div>
         <header className="rounded-3xl border border-zinc-800/90 bg-zinc-900/80 p-5 backdrop-blur-sm sm:p-6">
           <p className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-300">

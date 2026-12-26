@@ -121,12 +121,20 @@ export default async function VendorCardPage({ params, searchParams }: ProfilePa
     redirect(profile.direct_redirect_url);
   }
 
+  const statuses = (await import('@/lib/integrations/status')).getIntegrationStatuses();
+  const aiConfigured = Boolean(statuses.find((s) => s.id === 'ai')?.configured);
+  const googleWalletConfigured = Boolean(statuses.find((s) => s.id === 'google_wallet')?.configured);
+
   return (
     <>
       <div className="fixed left-3 top-3 z-40 sm:left-5 sm:top-5">
         <BackButton href="/dashboard" onlyWithHistory />
       </div>
-      <VeloxProfileHub profile={toPublicProfile(profile)} />
+      <VeloxProfileHub
+        profile={toPublicProfile(profile)}
+        aiConfigured={aiConfigured}
+        googleWalletConfigured={googleWalletConfigured}
+      />
     </>
   );
 }

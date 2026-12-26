@@ -8,7 +8,9 @@ import { CrmPipelinePanel } from '@/components/dashboard/CrmPipelinePanel';
 import { CustomerCardSummary } from '@/components/dashboard/CustomerCardSummary';
 import { DirectoryOptIn } from '@/components/dashboard/DirectoryOptIn';
 import { DocumentsManager } from '@/components/dashboard/DocumentsManager';
+import { GrowthAiPanel } from '@/components/dashboard/GrowthAiPanel';
 import { MyCardsPanel } from '@/components/dashboard/MyCardsPanel';
+import { NetworkingEventsPanel } from '@/components/dashboard/NetworkingEventsPanel';
 import { PrivacyCenter } from '@/components/dashboard/PrivacyCenter';
 import { ProductManager } from '@/components/dashboard/ProductManager';
 import { ReceivedCatalogsList } from '@/components/dashboard/ReceivedCatalogsList';
@@ -18,10 +20,12 @@ import { WorkspaceSearch } from '@/components/dashboard/WorkspaceSearch';
 import { ThemeToggle } from '@/components/site/ThemeToggle';
 import { PlatformSetupNotice } from '@/components/ui/AuthShell';
 import { QrCodePanel } from '@/components/ui/QrCodePanel';
+import { getIntegrationStatuses } from '@/lib/integrations/status';
 import { listMemberCards } from '@/lib/platform/card-codes';
 import { loadCardStats } from '@/lib/platform/card-stats';
 import { getDirectoryListing } from '@/lib/platform/control-plane';
 import { getControlPlaneEnv, missingPlatformSettings } from '@/lib/platform/env';
+import { listNetworkingEventsWithMatches, loadGrowthSummary } from '@/lib/platform/growth';
 import {
   getBookingSettings,
   listAppointments,
@@ -44,6 +48,8 @@ const TABS = [
   { id: 'leads', label: 'Leads & CRM' },
   { id: 'bookings', label: 'Bookings' },
   { id: 'quotes', label: 'Quotes & GST' },
+  { id: 'growth', label: 'Growth & AI' },
+  { id: 'events', label: 'Events' },
   { id: 'privacy', label: 'Privacy & Links' },
   { id: 'contacts', label: 'Contacts' },
   { id: 'wallets', label: 'Wallets' },
@@ -170,6 +176,22 @@ export default async function VendorDashboardPage({
   } else if (tab === 'quotes') {
     const docs = await listSalesDocuments(tenant.id).catch(() => []);
     content = <DocumentsManager initialDocs={docs} />;
+  } else if (tab === 'growth') {
+    const statuses = getIntegrationStatuses();
+    const summary = await loadGrowthSummary(tenant.id, tenant.slug);
+    content = (
+      <GrowthAiPanel
+        slug={tenant.slug}
+        siteOrigin={VELOX_SITE_ORIGIN}
+        aiConfigured={Boolean(statuses.find((s) => s.id === 'ai')?.configured)}
+        gstConfigured={Boolean(statuses.find((s) => s.id === 'gst')?.configured)}
+        indiaMartConfigured={Boolean(statuses.find((s) => s.id === 'indiamart')?.configured)}
+        initial={summary}
+      />
+    );
+  } else if (tab === 'events') {
+    const events = await listNetworkingEventsWithMatches(tenant.id).catch(() => []);
+    content = <NetworkingEventsPanel initialEvents={events} />;
   } else if (tab === 'privacy') {
     const [smartLinks, privacyData] = await Promise.all([
       listSmartLinks(tenant.id).catch(() => []),

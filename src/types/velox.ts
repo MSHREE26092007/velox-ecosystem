@@ -49,6 +49,19 @@ export interface VendorProfile {
   verification_status?: 'unverified' | 'pending' | 'verified' | 'rejected';
   gst_number?: string | null;
   msme_number?: string | null;
+  profile_template?: string | null;
+  smart_rules?: Array<{
+    id: string;
+    label: string;
+    banner_message: string;
+    cta_label?: string;
+    cta_url?: string;
+    start_hour?: number;
+    end_hour?: number;
+    weekdays?: number[];
+    active: boolean;
+  }> | null;
+  voice_greeting?: string | null;
 }
 
 export interface ConnectionLead {

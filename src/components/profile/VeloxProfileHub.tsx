@@ -60,14 +60,18 @@ import {
 } from '@/components/profile/CardLinks';
 import { FloatingNfcCards } from '@/components/site/FloatingNfcCards';
 import { BookMeetingCard } from '@/components/profile/BookMeetingCard';
+import { CardAiVoiceWidget } from '@/components/profile/CardAiVoiceWidget';
 import { isFolderUrl, isGoogleDriveUrl, isWebsiteLabel, readCardLinks } from '@/lib/card-links';
+import { evaluateSmartRules } from '@/lib/profiles/templates';
 import type { CatalogProduct, VendorProfile } from '@/types/velox';
 
 interface VeloxProfileHubProps {
   profile: VendorProfile;
+  aiConfigured?: boolean;
+  googleWalletConfigured?: boolean;
 }
 
-export function VeloxProfileHub({ profile }: VeloxProfileHubProps) {
+export function VeloxProfileHub({ profile, aiConfigured = false, googleWalletConfigured = false }: VeloxProfileHubProps) {
   // Signed-in Velox members get a prefilled form and "Save to my contacts".
   const [viewer, setViewer] = useState<ViewerContext | null>(null);
   const [savingContact, setSavingContact] = useState(false);
@@ -812,6 +816,30 @@ export function VeloxProfileHub({ profile }: VeloxProfileHubProps) {
               </div>
             )}
           </section>
+
+          {(() => {
+            const activeRule = evaluateSmartRules(profile.smart_rules ?? []);
+            const voiceText =
+              profile.voice_greeting?.trim() ||
+              `Hello! You are viewing ${profile.full_name}'s Velox Connect card${profile.business_name ? ` from ${profile.business_name}` : ''}. ${profile.bio ?? ''}`;
+            return (
+              <>
+                {activeRule ? (
+                  <div className="rounded-2xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-center text-xs font-semibold text-emerald-200">
+                    <span className="mr-2 rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] uppercase">{activeRule.label}</span>
+                    {activeRule.banner_message}
+                  </div>
+                ) : null}
+                <CardAiVoiceWidget
+                  slug={profile.slug}
+                  ownerName={profile.full_name}
+                  voiceText={voiceText}
+                  aiConfigured={aiConfigured}
+                  googleWalletConfigured={googleWalletConfigured}
+                />
+              </>
+            );
+          })()}
 
           <BookMeetingCard slug={profile.slug} ownerName={profile.full_name} />
 
