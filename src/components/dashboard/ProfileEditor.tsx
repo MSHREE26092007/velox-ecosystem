@@ -43,7 +43,15 @@ function initialValues(profile: VendorProfile): Record<TextField, string> {
   >;
 }
 
-export function ProfileEditor({ profile: initialProfile, clientId }: { profile: VendorProfile; clientId?: string }) {
+export function ProfileEditor({
+  profile: initialProfile,
+  clientId,
+  onProfileSaved,
+}: {
+  profile: VendorProfile;
+  clientId?: string;
+  onProfileSaved?: (profile: VendorProfile) => void;
+}) {
   const router = useRouter();
   const [profile, setProfile] = useState(initialProfile);
   const [values, setValues] = useState(() => initialValues(initialProfile));
@@ -78,6 +86,7 @@ export function ProfileEditor({ profile: initialProfile, clientId }: { profile: 
       if (!saved.ok) throw new Error(saved.error);
       setProfile(saved.data);
       setValues((current) => ({ ...current, catalog_pdf_url: saved.data.catalog_pdf_url ?? '' }));
+      onProfileSaved?.(saved.data);
       setFeedback({ tone: 'success', text: field === 'avatar_url' ? 'Photo updated.' : 'Catalog PDF uploaded.' });
       router.refresh();
     } catch (error) {
@@ -95,6 +104,7 @@ export function ProfileEditor({ profile: initialProfile, clientId }: { profile: 
       if (!saved.ok) throw new Error(saved.error);
       setProfile(saved.data);
       setValues((current) => ({ ...current, catalog_pdf_url: saved.data.catalog_pdf_url ?? '' }));
+      onProfileSaved?.(saved.data);
       router.refresh();
     } catch (error) {
       setFeedback({ tone: 'error', text: error instanceof Error ? error.message : 'Could not remove the file.' });
@@ -123,6 +133,7 @@ export function ProfileEditor({ profile: initialProfile, clientId }: { profile: 
       const saved = await addFileLinkAction({ path, label }, clientId);
       if (!saved.ok) throw new Error(saved.error);
       setProfile(saved.data);
+      onProfileSaved?.(saved.data);
       const added = saved.data.links[saved.data.links.length - 1];
       if (added) setLinkRows((rows) => [...rows, newLinkRow(added)]);
       setFeedback({ tone: 'success', text: `“${added?.label ?? file.name}” is on your card now. Rename or move it below.` });
@@ -203,6 +214,7 @@ export function ProfileEditor({ profile: initialProfile, clientId }: { profile: 
             setProfile(result.data);
             setValues(initialValues(result.data));
             setLinkRows(rowsFromLinks(result.data.links));
+            onProfileSaved?.(result.data);
             setFeedback({
               tone: 'success',
               text: leftDirectMode

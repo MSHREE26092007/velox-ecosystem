@@ -11,19 +11,62 @@ import {
   updateTenantRecord,
   upsertDirectoryListing,
 } from '@/lib/platform/control-plane';
+import { listMemberCards, type CardCode } from '@/lib/platform/card-codes';
 import { loadPublicCard } from '@/lib/platform/cards';
 import { listEncoderCards, toEncoderCard, type EncoderCard } from '@/lib/platform/encoder';
 import { ActionError, actionCardOwner } from '@/lib/platform/session';
 import { logSupportAccess } from '@/lib/platform/support';
-import { getTenantDb } from '@/lib/platform/tenant-db';
+import { getTenantDb, isSharedTenant } from '@/lib/platform/tenant-db';
+import { loadProfile } from '@/lib/platform/workspace';
 import { normalizeCardUid } from '@/lib/nfc/web-nfc';
 import { ntag213SlugSchema } from '@/lib/validators/velox';
 import type { ActionResult } from '@/types/platform';
+import type { VendorProfile } from '@/types/velox';
+
+export interface EncoderClientDetails {
+  card: EncoderCard;
+  profile: VendorProfile | null;
+  codes: CardCode[];
+  profileUnavailable?: string | null;
+}
 
 export async function listEncoderCardsAction(): Promise<ActionResult<EncoderCard[]>> {
   return runAction('listEncoderCards', async () => {
     const user = await actionCardOwner();
     return (await listEncoderCards(user.id)).cards;
+  });
+}
+
+/** Loads a client's editable profile, tap mode, and assigned card codes for the NFC Studio. */
+export async function loadEncoderClientDetailsAction(tenantId: string): Promise<ActionResult<EncoderClientDetails>> {
+  return runAction('loadEncoderClientDetails', async () => {
+    const user = await actionCardOwner();
+    const id = z.string().uuid().parse(tenantId);
+    const tenant = await getTenantById(id);
+    if (!tenant) throw new ActionError('That client no longer exists.');
+    const canReadProfile =
+      tenant.provisioning_state === 'active' ||
+      (isSharedTenant(tenant) && tenant.provisioning_state === 'waiting_for_owner');
+    await logSupportAccess({ adminUserId: user.id, tenantId: tenant.id, action: 'card_profile' });
+
+    const codes = await listMemberCards(tenant.id).catch(() => [] as CardCode[]);
+    let profile: VendorProfile | null = null;
+    let profileUnavailable: string | null = null;
+    if (canReadProfile) {
+      try {
+        profile = await loadProfile(getTenantDb(tenant), tenant.owner_user_id);
+      } catch {
+        profileUnavailable = 'Could not load this client’s profile database right now. Open their workspace page to check the connection.';
+      }
+    } else {
+      profileUnavailable = 'Connect this client’s Supabase database first to view or edit their profile.';
+    }
+    return {
+      card: toEncoderCard(tenant),
+      profile,
+      codes,
+      profileUnavailable,
+    };
   });
 }
 
