@@ -47,6 +47,7 @@ import { AssignCardForm } from '@/components/owner/AssignCardForm';
 import { CardCodeActions } from '@/components/owner/CardBatchTools';
 import { CardDetailsForm } from '@/components/owner/CardDetailsForm';
 import { BackButton } from '@/components/site/BackButton';
+import { FloatingNfcCards } from '@/components/site/FloatingNfcCards';
 import { QrCodePanel } from '@/components/ui/QrCodePanel';
 import type { CardCode } from '@/lib/platform/card-codes';
 import type { EncoderCard } from '@/lib/platform/encoder';
@@ -425,24 +426,38 @@ export function CardEncoder({
     setStatusMessage('NFC operation cancelled.');
   };
 
+  const extraWebsiteCount = loadedProfile
+    ? loadedProfile.links.filter((link) => /^\s*(website|web\s*site|site)\b/i.test(link.label)).length
+    : 0;
+  const totalWebsites = loadedProfile ? (loadedProfile.website_url ? 1 : 0) + extraWebsiteCount : 0;
+
   const profileFields = loadedProfile
     ? [
         { label: 'LinkedIn', value: loadedProfile.linkedin_handle, icon: Linkedin },
         { label: 'Instagram', value: loadedProfile.instagram_handle, icon: Instagram },
         { label: 'WhatsApp', value: loadedProfile.whatsapp_number || loadedProfile.phone, icon: MessageCircle },
         { label: 'Phone', value: loadedProfile.phone, icon: Phone },
-        { label: 'Website', value: loadedProfile.website_url, icon: Globe },
+        {
+          label: totalWebsites > 1 ? `Websites (${totalWebsites})` : 'Website',
+          value:
+            totalWebsites > 1
+              ? `${totalWebsites} websites added`
+              : loadedProfile.website_url || (extraWebsiteCount ? `${extraWebsiteCount} website` : null),
+          icon: Globe,
+        },
         { label: 'UPI ID', value: loadedProfile.upi_id, icon: Wallet },
       ]
     : [];
   const missingSocialCount = profileFields.filter((f) => !f.value).length;
 
   return (
-    <div className="min-h-screen bg-zinc-950 text-zinc-100">
+    <div className="relative min-h-screen overflow-x-clip bg-zinc-950 text-zinc-100">
+      <FloatingNfcCards variant="studio" />
+
       {/* Hidden compatibility input reflecting the selected client ID */}
       <input id="card-owner" type="hidden" value={selectedProfileId} readOnly />
 
-      <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
+      <div className="relative z-10 mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <BackButton href="/owner" />
           <div className="flex flex-wrap gap-2">

@@ -4,14 +4,12 @@ import {
   AtSign,
   CalendarDays,
   CreditCard,
-  Facebook,
   FileDown,
   FileText,
+  FolderOpen,
   Ghost,
   Github,
   Globe,
-  Instagram,
-  Linkedin,
   MapPin,
   MessageCircle,
   Music,
@@ -20,44 +18,207 @@ import {
   ShoppingBag,
   Smartphone,
   Star,
-  Twitter,
   Utensils,
-  Youtube,
 } from 'lucide-react';
-import { detectLinkKind, displayLinkAddress, type CardLink, type CardLinkKind } from '@/lib/card-links';
+import {
+  detectLinkKindFromLabelAndUrl,
+  displayLinkAddress,
+  type CardLink,
+  type CardLinkKind,
+} from '@/lib/card-links';
 
-// Icons and colours for card links, shared by the public card page and the card editor.
+// Crisp brand logos and colour palettes shared by the public card page and the card editor.
 
-const LINK_STYLE: Record<CardLinkKind, { icon: ComponentType<{ className?: string }>; tone: string }> = {
-  facebook: { icon: Facebook, tone: 'border-blue-500/30 bg-blue-500/10 text-blue-300' },
-  instagram: { icon: Instagram, tone: 'border-pink-500/30 bg-pink-500/10 text-pink-300' },
-  x: { icon: Twitter, tone: 'border-zinc-600 bg-zinc-800 text-zinc-100' },
-  youtube: { icon: Youtube, tone: 'border-red-500/30 bg-red-500/10 text-red-300' },
-  linkedin: { icon: Linkedin, tone: 'border-sky-500/30 bg-sky-500/10 text-sky-300' },
-  whatsapp: { icon: MessageCircle, tone: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300' },
-  telegram: { icon: Send, tone: 'border-sky-500/30 bg-sky-500/10 text-sky-300' },
-  threads: { icon: AtSign, tone: 'border-zinc-600 bg-zinc-800 text-zinc-100' },
-  pinterest: { icon: Pin, tone: 'border-rose-500/30 bg-rose-500/10 text-rose-300' },
-  snapchat: { icon: Ghost, tone: 'border-yellow-500/30 bg-yellow-500/10 text-yellow-200' },
-  github: { icon: Github, tone: 'border-zinc-600 bg-zinc-800 text-zinc-100' },
-  review: { icon: Star, tone: 'border-amber-500/30 bg-amber-500/10 text-amber-300' },
-  maps: { icon: MapPin, tone: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300' },
-  payment: { icon: CreditCard, tone: 'border-indigo-500/30 bg-indigo-500/10 text-indigo-300' },
-  store: { icon: ShoppingBag, tone: 'border-orange-500/30 bg-orange-500/10 text-orange-300' },
-  food: { icon: Utensils, tone: 'border-orange-500/30 bg-orange-500/10 text-orange-300' },
-  booking: { icon: CalendarDays, tone: 'border-cyan-500/30 bg-cyan-500/10 text-cyan-300' },
-  app: { icon: Smartphone, tone: 'border-lime-500/30 bg-lime-500/10 text-lime-300' },
-  music: { icon: Music, tone: 'border-green-500/30 bg-green-500/10 text-green-300' },
-  document: { icon: FileText, tone: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300' },
-  website: { icon: Globe, tone: 'border-zinc-700 bg-zinc-900 text-zinc-300' },
+type IconComponent = ComponentType<{ className?: string }>;
+
+function InstagramLogo({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="2.5" y="2.5" width="19" height="19" rx="5.5" />
+      <circle cx="12" cy="12" r="4.5" />
+      <circle cx="17.5" cy="6.5" r="1.1" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+function LinkedInLogo({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="currentColor">
+      <path d="M6.94 8.5H3.56V19.5H6.94V8.5ZM5.25 3.5C4.14 3.5 3.25 4.39 3.25 5.5C3.25 6.6 4.14 7.5 5.25 7.5C6.35 7.5 7.25 6.6 7.25 5.5C7.25 4.39 6.35 3.5 5.25 3.5ZM20.44 13.02C20.44 9.88 18.76 8.22 16.05 8.22C14.12 8.22 13.11 9.28 12.62 10.06V8.5H9.25C9.3 9.56 9.25 19.5 9.25 19.5H12.62V13.36C12.62 13.02 12.65 12.69 12.75 12.45C13.02 11.78 13.63 11.09 14.66 11.09C16 11.09 16.56 12.11 16.56 13.6V19.5H19.94L20.44 13.02Z" />
+    </svg>
+  );
+}
+
+function FacebookLogo({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="currentColor">
+      <path d="M13.5 21V12.8H16.3L16.72 9.5H13.5V7.4C13.5 6.45 13.77 5.8 15.13 5.8H16.85V2.85C16.55 2.81 15.53 2.72 14.34 2.72C11.86 2.72 10.16 4.23 10.16 7.01V9.5H7.35V12.8H10.16V21H13.5Z" />
+    </svg>
+  );
+}
+
+function YouTubeLogo({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="currentColor">
+      <path d="M21.58 7.19A2.51 2.51 0 0 0 19.81 5.4C18.25 5 12 5 12 5s-6.25 0-7.81.4a2.51 2.51 0 0 0-1.77 1.79C2 8.75 2 12 2 12s0 3.25.42 4.81a2.51 2.51 0 0 0 1.77 1.79C5.75 19 12 19 12 19s6.25 0 7.81-.4a2.51 2.51 0 0 0 1.77-1.79C22 15.25 22 12 22 12s0-3.25-.42-4.81ZM10 15.25v-6.5L15.5 12 10 15.25Z" />
+    </svg>
+  );
+}
+
+function XLogo({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="currentColor">
+      <path d="M18.24 2.25H21.55L14.32 10.51L22.83 21.75H16.17L10.95 14.93L4.99 21.75H1.68L9.41 12.92L1.25 2.25H8.08L12.79 8.48L18.24 2.25ZM17.08 19.77H18.92L7.08 4.13H5.11L17.08 19.77Z" />
+    </svg>
+  );
+}
+
+export function GoogleDriveLogo({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className}>
+      <path fill="#0F9D58" d="M8.1 3.5L2 14.1l3.1 5.4L11.2 8.9z" />
+      <path fill="#4285F4" d="M5.1 19.5h13.8l3.1-5.4H8.2z" />
+      <path fill="#F4B400" d="M15.9 3.5H8.1l6.1 10.6h7.8z" />
+    </svg>
+  );
+}
+
+const LINK_STYLE: Record<CardLinkKind, { icon: IconComponent; tone: string; cardHover: string }> = {
+  facebook: {
+    icon: FacebookLogo,
+    tone: 'border-[#1877F2]/40 bg-[#1877F2]/15 text-[#60a5fa]',
+    cardHover: 'hover:border-[#1877F2]/50 hover:bg-[#1877F2]/5',
+  },
+  instagram: {
+    icon: InstagramLogo,
+    tone: 'border-pink-500/40 bg-gradient-to-br from-purple-500/20 via-pink-500/20 to-amber-400/20 text-pink-300',
+    cardHover: 'hover:border-pink-500/50 hover:bg-pink-500/5',
+  },
+  x: {
+    icon: XLogo,
+    tone: 'border-zinc-500/50 bg-zinc-800/90 text-white',
+    cardHover: 'hover:border-zinc-400/60 hover:bg-zinc-900',
+  },
+  youtube: {
+    icon: YouTubeLogo,
+    tone: 'border-red-500/40 bg-red-500/15 text-red-400',
+    cardHover: 'hover:border-red-500/50 hover:bg-red-500/5',
+  },
+  linkedin: {
+    icon: LinkedInLogo,
+    tone: 'border-[#0A66C2]/45 bg-[#0A66C2]/20 text-sky-300',
+    cardHover: 'hover:border-[#0A66C2]/55 hover:bg-[#0A66C2]/5',
+  },
+  whatsapp: {
+    icon: MessageCircle,
+    tone: 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300',
+    cardHover: 'hover:border-emerald-500/50 hover:bg-emerald-500/5',
+  },
+  telegram: {
+    icon: Send,
+    tone: 'border-sky-500/40 bg-sky-500/15 text-sky-300',
+    cardHover: 'hover:border-sky-500/50 hover:bg-sky-500/5',
+  },
+  threads: {
+    icon: AtSign,
+    tone: 'border-zinc-600 bg-zinc-800 text-zinc-100',
+    cardHover: 'hover:border-zinc-400/60',
+  },
+  pinterest: {
+    icon: Pin,
+    tone: 'border-rose-500/40 bg-rose-500/15 text-rose-300',
+    cardHover: 'hover:border-rose-500/50',
+  },
+  snapchat: {
+    icon: Ghost,
+    tone: 'border-yellow-400/40 bg-yellow-400/15 text-yellow-200',
+    cardHover: 'hover:border-yellow-400/50',
+  },
+  github: {
+    icon: Github,
+    tone: 'border-zinc-500/50 bg-zinc-800 text-white',
+    cardHover: 'hover:border-zinc-400/60',
+  },
+  review: {
+    icon: Star,
+    tone: 'border-amber-400/45 bg-amber-400/15 text-amber-300',
+    cardHover: 'hover:border-amber-400/55 hover:bg-amber-500/5',
+  },
+  maps: {
+    icon: MapPin,
+    tone: 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300',
+    cardHover: 'hover:border-emerald-500/50 hover:bg-emerald-500/5',
+  },
+  payment: {
+    icon: CreditCard,
+    tone: 'border-indigo-500/45 bg-indigo-500/15 text-indigo-300',
+    cardHover: 'hover:border-indigo-400/60 hover:bg-indigo-500/5',
+  },
+  store: {
+    icon: ShoppingBag,
+    tone: 'border-orange-500/40 bg-orange-500/15 text-orange-300',
+    cardHover: 'hover:border-orange-400/55 hover:bg-orange-500/5',
+  },
+  food: {
+    icon: Utensils,
+    tone: 'border-orange-500/40 bg-orange-500/15 text-orange-300',
+    cardHover: 'hover:border-orange-400/55',
+  },
+  booking: {
+    icon: CalendarDays,
+    tone: 'border-cyan-500/40 bg-cyan-500/15 text-cyan-300',
+    cardHover: 'hover:border-cyan-400/55 hover:bg-cyan-500/5',
+  },
+  app: {
+    icon: Smartphone,
+    tone: 'border-lime-500/40 bg-lime-500/15 text-lime-300',
+    cardHover: 'hover:border-lime-400/55',
+  },
+  music: {
+    icon: Music,
+    tone: 'border-green-500/40 bg-green-500/15 text-green-300',
+    cardHover: 'hover:border-green-400/55',
+  },
+  drive: {
+    icon: GoogleDriveLogo,
+    tone: 'border-sky-400/35 bg-zinc-900 text-sky-200',
+    cardHover: 'hover:border-sky-400/55 hover:bg-sky-500/5',
+  },
+  folder: {
+    icon: FolderOpen,
+    tone: 'border-amber-400/40 bg-amber-500/15 text-amber-300',
+    cardHover: 'hover:border-amber-400/55 hover:bg-amber-500/5',
+  },
+  document: {
+    icon: FileText,
+    tone: 'border-teal-500/40 bg-teal-500/15 text-teal-300',
+    cardHover: 'hover:border-teal-400/55 hover:bg-teal-500/5',
+  },
+  website: {
+    icon: Globe,
+    tone: 'border-cyan-500/35 bg-cyan-500/10 text-cyan-300',
+    cardHover: 'hover:border-emerald-500/45 hover:bg-zinc-900',
+  },
 };
 
-export function CardLinkIcon({ url, size = 'md' }: { url: string; size?: 'sm' | 'md' }) {
-  const { icon: Icon, tone } = LINK_STYLE[detectLinkKind(url)];
-  const box = size === 'sm' ? 'h-9 w-9 rounded-lg' : 'h-10 w-10 rounded-xl';
+export function CardLinkIcon({
+  url,
+  label = '',
+  kind,
+  size = 'md',
+}: {
+  url: string;
+  label?: string;
+  kind?: CardLinkKind;
+  size?: 'xs' | 'sm' | 'md';
+}) {
+  const resolvedKind = kind ?? detectLinkKindFromLabelAndUrl(label, url);
+  const { icon: Icon, tone } = LINK_STYLE[resolvedKind];
+  const box = size === 'xs' ? 'h-7 w-7 rounded-lg' : size === 'sm' ? 'h-9 w-9 rounded-xl' : 'h-10 w-10 rounded-xl';
+  const iconSize = size === 'xs' ? 'h-3.5 w-3.5' : size === 'sm' ? 'h-4 w-4' : 'h-5 w-5';
   return (
-    <span className={`flex shrink-0 items-center justify-center border ${box} ${tone}`} aria-hidden="true">
-      <Icon className={size === 'sm' ? 'h-4 w-4' : 'h-5 w-5'} />
+    <span className={`flex shrink-0 items-center justify-center border shadow-sm ${box} ${tone}`} aria-hidden="true">
+      <Icon className={iconSize} />
     </span>
   );
 }
@@ -67,7 +228,9 @@ export function CardLinksList({ links }: { links: CardLink[] }) {
   return (
     <ul className="grid gap-2.5 sm:grid-cols-2" data-testid="card-links">
       {links.map((link, index) => {
-        const isFile = detectLinkKind(link.url) === 'document';
+        const kind = detectLinkKindFromLabelAndUrl(link.label, link.url);
+        const isFile = kind === 'document';
+        const { cardHover } = LINK_STYLE[kind];
         const Trailing = isFile ? FileDown : ArrowUpRight;
         return (
           <li key={`${index}-${link.url}`} className="min-w-0">
@@ -75,14 +238,14 @@ export function CardLinksList({ links }: { links: CardLink[] }) {
               href={link.url}
               target="_blank"
               rel="noopener noreferrer"
-              className="group flex items-center gap-3 rounded-2xl border border-zinc-800 bg-zinc-950 px-3.5 py-3 transition hover:border-emerald-500/40 hover:bg-zinc-900"
+              className={`group flex items-center gap-3 rounded-2xl border border-zinc-800/90 bg-zinc-950/90 px-3.5 py-3 shadow-sm transition hover:-translate-y-0.5 hover:bg-zinc-900 ${cardHover}`}
             >
-              <CardLinkIcon url={link.url} />
+              <CardLinkIcon url={link.url} label={link.label} kind={kind} />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-semibold text-white">{link.label}</span>
                 <span className="block truncate text-[11px] text-zinc-500">{displayLinkAddress(link.url)}</span>
               </span>
-              <Trailing className="h-4 w-4 shrink-0 text-zinc-500 transition group-hover:text-emerald-300" />
+              <Trailing className="h-4 w-4 shrink-0 text-zinc-500 transition group-hover:translate-x-0.5 group-hover:text-emerald-300" />
             </a>
           </li>
         );

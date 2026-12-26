@@ -287,14 +287,17 @@ export const walletTopupSchema = z.object({
 });
 
 const optionalText = (max: number) => z.string().trim().max(max).optional().or(z.literal(''));
-const optionalUrl = z
-  .string()
-  .trim()
-  .max(300)
-  .url('Enter a full link starting with https://')
-  .refine((value) => /^https?:\/\//i.test(value), 'Links must start with https:// or http://')
-  .optional()
-  .or(z.literal(''));
+const optionalUrl = z.preprocess(
+  (value) => (typeof value === 'string' && value.trim() ? normalizeLinkUrl(value) : value),
+  z
+    .string()
+    .trim()
+    .max(500)
+    .url('Enter a full link starting with https://')
+    .refine((value) => /^https?:\/\//i.test(value), 'Links must start with https:// or http://')
+    .optional()
+    .or(z.literal(''))
+);
 const optionalEmail = z.string().trim().max(200).email('Enter a valid email address.').optional().or(z.literal(''));
 const optionalPhone = z
   .string()

@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   Download,
   FileText,
+  FolderOpen,
   Globe,
   Instagram,
   Link2,
@@ -47,8 +48,9 @@ import {
   RECEIVED_CATALOG_MAX_BYTES,
 } from '@/lib/validators/velox';
 import { QrCodePanel } from '@/components/ui/QrCodePanel';
-import { CardLinksList } from '@/components/profile/CardLinks';
-import { readCardLinks } from '@/lib/card-links';
+import { CardLinksList, GoogleDriveLogo } from '@/components/profile/CardLinks';
+import { FloatingNfcCards } from '@/components/site/FloatingNfcCards';
+import { isFolderUrl, isGoogleDriveUrl, isWebsiteLabel, readCardLinks } from '@/lib/card-links';
 import type { CatalogProduct, VendorProfile } from '@/types/velox';
 
 interface VeloxProfileHubProps {
@@ -116,6 +118,12 @@ export function VeloxProfileHub({ profile }: VeloxProfileHubProps) {
 
   const products = profile.products || [];
   const links = readCardLinks(profile.links);
+  const extraWebsites = links.filter(
+    (link) => isWebsiteLabel(link.label) && link.url !== profile.website_url
+  );
+  const otherLinks = links.filter((link) => !isWebsiteLabel(link.label));
+  const catalogIsFolder = profile.catalog_pdf_url ? isFolderUrl(profile.catalog_pdf_url) : false;
+  const catalogIsDrive = profile.catalog_pdf_url ? isGoogleDriveUrl(profile.catalog_pdf_url) : false;
   const whatsappDigits = normalizePhoneForWhatsApp(profile.whatsapp_number || profile.phone || '');
   const linkedinUrl = profile.linkedin_handle
     ? `https://www.linkedin.com/in/${encodeURIComponent(extractSocialHandle(profile.linkedin_handle, 'linkedin'))}`
@@ -259,11 +267,14 @@ export function VeloxProfileHub({ profile }: VeloxProfileHubProps) {
   }, [whatsappDigits, profile.full_name, companyName, customerName]);
 
   return (
-    <div className="min-h-screen bg-zinc-950 pb-28 text-zinc-100">
-      {/* Top Ambient Gradient */}
-      <div className="h-36 w-full bg-gradient-to-br from-emerald-600/30 via-zinc-900 to-cyan-600/20" />
+    <div className="relative min-h-screen overflow-x-clip bg-zinc-950 pb-28 text-zinc-100">
+      <FloatingNfcCards variant="profile" />
 
-      <main className="mx-auto -mt-16 max-w-2xl px-4">
+      <div className="relative z-10">
+        {/* Top Ambient Gradient */}
+        <div className="h-36 w-full bg-gradient-to-br from-emerald-600/30 via-zinc-900/90 to-cyan-600/20" />
+
+        <main className="mx-auto -mt-16 max-w-2xl px-4">
         {/* Hero Profile Card */}
         <motion.section
           initial={{ opacity: 0, y: 16 }}
@@ -424,12 +435,24 @@ export function VeloxProfileHub({ profile }: VeloxProfileHubProps) {
                 href={profile.website_url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex items-center justify-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-xs font-semibold text-zinc-200 transition hover:border-zinc-600"
+                className="flex items-center justify-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-xs font-semibold text-zinc-200 transition hover:border-cyan-500/40 hover:text-cyan-200"
               >
-                <Globe className="h-4 w-4 text-zinc-400" />
-                Website
+                <Globe className="h-4 w-4 text-cyan-400" />
+                <span className="truncate">{extraWebsites.length > 0 ? 'Website 1' : 'Website'}</span>
               </a>
             )}
+            {extraWebsites.map((site, idx) => (
+              <a
+                key={`${idx}-${site.url}`}
+                href={site.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center justify-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-xs font-semibold text-zinc-200 transition hover:border-cyan-500/40 hover:text-cyan-200"
+              >
+                <Globe className="h-4 w-4 shrink-0 text-cyan-400" />
+                <span className="truncate">{site.label}</span>
+              </a>
+            ))}
           </div>
 
           {/* One-Tap UPI Pay + Dynamic QR Modal Trigger */}
@@ -461,13 +484,13 @@ export function VeloxProfileHub({ profile }: VeloxProfileHubProps) {
           )}
         </motion.section>
 
-        {links.length > 0 && (
+        {otherLinks.length > 0 && (
           <motion.section
             initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.05 }}
             aria-labelledby="card-links-heading"
-            className="mt-6 rounded-3xl border border-zinc-800 bg-zinc-900/70 p-6"
+            className="mt-6 rounded-3xl border border-zinc-800 bg-zinc-900/75 p-6 backdrop-blur-sm"
           >
             <h2 id="card-links-heading" className="flex items-center gap-2 text-lg font-bold text-white">
               <Link2 className="h-5 w-5 text-emerald-400" />
@@ -475,13 +498,13 @@ export function VeloxProfileHub({ profile }: VeloxProfileHubProps) {
             </h2>
             <p className="text-xs text-zinc-400">Social media, shop, payments, maps and files.</p>
             <div className="mt-4">
-              <CardLinksList links={links} />
+              <CardLinksList links={otherLinks} />
             </div>
           </motion.section>
         )}
 
         {/* Product Catalog + PDF Brochure + Quote Cart */}
-        <section className="mt-6 rounded-3xl border border-zinc-800 bg-zinc-900/70 p-6">
+        <section className="mt-6 rounded-3xl border border-zinc-800 bg-zinc-900/75 p-6 backdrop-blur-sm">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="flex items-center gap-2 text-lg font-bold text-white">
@@ -500,8 +523,18 @@ export function VeloxProfileHub({ profile }: VeloxProfileHubProps) {
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-800 px-3.5 py-2 text-xs font-semibold text-zinc-200 transition hover:bg-zinc-700"
               >
-                <FileText className="h-3.5 w-3.5 text-emerald-400" />
-                Download PDF Catalog
+                {catalogIsFolder ? (
+                  <FolderOpen className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+                ) : catalogIsDrive ? (
+                  <GoogleDriveLogo className="h-3.5 w-3.5 shrink-0" />
+                ) : (
+                  <FileText className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                )}
+                {catalogIsFolder
+                  ? 'Open Catalog Folder'
+                  : catalogIsDrive
+                    ? 'Open Drive Catalog'
+                    : 'Download PDF Catalog'}
               </a>
             )}
           </div>
@@ -587,6 +620,7 @@ export function VeloxProfileHub({ profile }: VeloxProfileHubProps) {
           )}
         </section>
       </main>
+      </div>
 
       {/* Sticky WhatsApp Quote Cart Bar */}
       <AnimatePresence>

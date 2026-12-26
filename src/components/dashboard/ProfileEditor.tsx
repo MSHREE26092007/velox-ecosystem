@@ -2,7 +2,7 @@
 
 import { useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import { Camera, FileText, Trash2, Upload, UserRound } from 'lucide-react';
+import { Camera, FileText, FolderOpen, Globe, Plus, Trash2, Upload, UserRound } from 'lucide-react';
 import {
   addFileLinkAction,
   createMediaUploadAction,
@@ -10,8 +10,15 @@ import {
   updateProfileAction,
 } from '@/app/dashboard/profile-actions';
 import { CardLinksEditor, newLinkRow, prepareLinks, rowsFromLinks } from '@/components/dashboard/CardLinksEditor';
+import { CardLinkIcon } from '@/components/profile/CardLinks';
 import { Field, Notice, PrimaryButton, SecondaryButton, TextArea, TextInput } from '@/components/ui/form';
-import { MAX_LINK_LABEL } from '@/lib/card-links';
+import {
+  isFolderUrl,
+  isGoogleDriveUrl,
+  MAX_CARD_LINKS,
+  MAX_LINK_LABEL,
+  normalizeLinkUrl,
+} from '@/lib/card-links';
 import { uploadToSignedTarget } from '@/lib/uploads/signed-upload';
 import { ALLOWED_CATALOG_MIME_TYPES, MEDIA_MAX_BYTES } from '@/lib/validators/velox';
 import type { VendorProfile } from '@/types/velox';
@@ -253,9 +260,6 @@ export function ProfileEditor({
           <Field label="Email shown on card">
             <TextInput value={values.email} onChange={set('email')} type="email" placeholder="you@company.com" />
           </Field>
-          <Field label="Website">
-            <TextInput value={values.website_url} onChange={set('website_url')} type="url" placeholder="https://" />
-          </Field>
           <Field label="LinkedIn">
             <TextInput value={values.linkedin_handle} onChange={set('linkedin_handle')} placeholder="Profile link or handle" />
           </Field>
@@ -270,19 +274,171 @@ export function ProfileEditor({
           </Field>
         </div>
 
-        <Field label="Catalog PDF" hint="Upload a PDF (up to 10 MB) or paste a link to one.">
-          <div className="flex flex-col gap-2 sm:flex-row">
+        {/* Multiple Websites (Website 1 primary + Website 2, Website 3, etc.) */}
+        <div className="space-y-3 rounded-2xl border border-zinc-800/90 bg-zinc-950/50 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-zinc-200">
+                <Globe className="h-3.5 w-3.5 text-cyan-400" />
+                Websites
+              </p>
+              <p className="mt-0.5 text-[11px] text-zinc-500">
+                Add your primary website and extra websites for different products, brands, or stores.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={linkRows.length >= MAX_CARD_LINKS}
+              onClick={() => {
+                const count = linkRows.filter((r) => r.group === 'website').length;
+                setLinkRows((rows) => [
+                  ...rows,
+                  newLinkRow({
+                    label: `Website ${count + 2}`,
+                    placeholder: 'yourproduct.com',
+                    group: 'website',
+                  }),
+                ]);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-500/40 bg-cyan-500/10 px-3 py-1.5 text-xs font-bold text-cyan-200 transition hover:bg-cyan-500/20 disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add Website {linkRows.filter((r) => r.group === 'website').length + 2}
+            </button>
+          </div>
+
+          <Field label="Website 1 (Primary)">
             <TextInput
-              value={values.catalog_pdf_url}
-              onChange={set('catalog_pdf_url')}
-              type="url"
-              placeholder="https://…/catalog.pdf"
-              className="sm:flex-1"
+              value={values.website_url}
+              onChange={set('website_url')}
+              onBlur={() => {
+                if (values.website_url.trim()) {
+                  setValues((current) => ({ ...current, website_url: normalizeLinkUrl(current.website_url) }));
+                }
+              }}
+              type="text"
+              inputMode="url"
+              placeholder="https://yourcompany.com"
+              className="font-mono text-xs"
             />
-            <div className="flex shrink-0 gap-2">
+          </Field>
+
+          {linkRows
+            .filter((row) => row.group === 'website')
+            .map((row, idx) => (
+              <div
+                key={row.key}
+                className={`rounded-xl border p-3 ${
+                  row.key === linkErrorKey ? 'border-red-500/60 bg-red-500/5' : 'border-zinc-800 bg-zinc-900/60'
+                }`}
+              >
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                  <div className="flex items-center gap-2 sm:w-44">
+                    <CardLinkIcon url={row.url} label={row.label} kind="website" size="sm" />
+                    <TextInput
+                      aria-label={`Website ${idx + 2} label`}
+                      value={row.label}
+                      maxLength={MAX_LINK_LABEL}
+                      placeholder={`Website ${idx + 2}`}
+                      onChange={(e) =>
+                        setLinkRows((rows) =>
+                          rows.map((item) => (item.key === row.key ? { ...item, label: e.target.value } : item))
+                        )
+                      }
+                      className="min-w-0 flex-1 text-xs"
+                    />
+                  </div>
+                  <div className="flex min-w-0 flex-1 items-center gap-2">
+                    <TextInput
+                      aria-label={`Website ${idx + 2} address`}
+                      value={row.url}
+                      type="text"
+                      inputMode="url"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      autoFocus={!row.url}
+                      placeholder={row.placeholder ?? 'https://product2.com'}
+                      onChange={(e) =>
+                        setLinkRows((rows) =>
+                          rows.map((item) => (item.key === row.key ? { ...item, url: e.target.value } : item))
+                        )
+                      }
+                      onBlur={() => {
+                        if (!row.url.trim()) return;
+                        const normalized = normalizeLinkUrl(row.url);
+                        setLinkRows((rows) =>
+                          rows.map((item) => (item.key === row.key ? { ...item, url: normalized } : item))
+                        );
+                      }}
+                      className="min-w-0 flex-1 font-mono text-xs"
+                    />
+                    <button
+                      type="button"
+                      aria-label={`Remove Website ${idx + 2}`}
+                      onClick={() => setLinkRows((rows) => rows.filter((item) => item.key !== row.key))}
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-400 transition hover:border-red-500/50 hover:text-red-300"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))}
+        </div>
+
+        <Field
+          label="Catalog PDF, Google Drive, or Folder"
+          hint="Upload a PDF (up to 10 MB), or paste a Google Drive file/folder link or Dropbox/OneDrive folder link."
+        >
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <div className="flex min-w-0 flex-1 items-center gap-2">
+              <CardLinkIcon
+                url={values.catalog_pdf_url}
+                label={values.catalog_pdf_url ? '' : 'Catalog PDF'}
+                kind={
+                  isFolderUrl(values.catalog_pdf_url)
+                    ? 'folder'
+                    : isGoogleDriveUrl(values.catalog_pdf_url)
+                      ? 'drive'
+                      : 'document'
+                }
+                size="sm"
+              />
+              <TextInput
+                value={values.catalog_pdf_url}
+                onChange={set('catalog_pdf_url')}
+                onBlur={() => {
+                  if (values.catalog_pdf_url.trim()) {
+                    setValues((current) => ({ ...current, catalog_pdf_url: normalizeLinkUrl(current.catalog_pdf_url) }));
+                  }
+                }}
+                type="text"
+                inputMode="url"
+                placeholder="https://drive.google.com/drive/folders/… or catalog.pdf"
+                className="min-w-0 flex-1 font-mono text-xs"
+              />
+            </div>
+            <div className="flex shrink-0 flex-wrap gap-2">
               <SecondaryButton type="button" pending={uploading === 'catalog_pdf_url'} onClick={() => catalogInput.current?.click()}>
                 <Upload className="h-3.5 w-3.5 shrink-0" />
                 Upload PDF
+              </SecondaryButton>
+              <SecondaryButton
+                type="button"
+                disabled={linkRows.length >= MAX_CARD_LINKS}
+                onClick={() =>
+                  setLinkRows((rows) => [
+                    ...rows,
+                    newLinkRow({
+                      label: 'Catalog Folder',
+                      placeholder: 'drive.google.com/drive/folders/…',
+                    }),
+                  ])
+                }
+              >
+                <FolderOpen className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+                Add Drive folder
               </SecondaryButton>
               {profile.catalog_pdf_url ? (
                 <a

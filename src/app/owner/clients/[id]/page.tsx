@@ -9,6 +9,7 @@ import { AssignCardForm } from '@/components/owner/AssignCardForm';
 import { CardCodeActions } from '@/components/owner/CardBatchTools';
 import { CardDetailsForm } from '@/components/owner/CardDetailsForm';
 import { BackButton } from '@/components/site/BackButton';
+import { FloatingNfcCards } from '@/components/site/FloatingNfcCards';
 import { listMemberCards } from '@/lib/platform/card-codes';
 import { getTenantById } from '@/lib/platform/control-plane';
 import { requireCardOwner } from '@/lib/platform/session';
@@ -37,8 +38,9 @@ export default async function ClientCardPage({ params }: { params: Promise<{ id:
   const isActive = tenant.provisioning_state === 'active';
 
   return (
-    <main className="min-h-screen bg-zinc-950 text-zinc-100">
-      <div className="mx-auto max-w-4xl space-y-6 px-4 py-6 sm:px-6 sm:py-8">
+    <main className="relative min-h-screen overflow-x-clip bg-zinc-950 text-zinc-100">
+      <FloatingNfcCards variant="studio" />
+      <div className="relative z-10 mx-auto max-w-4xl space-y-6 px-4 py-6 sm:px-6 sm:py-8">
         <BackButton href={isPendingShared ? '/owner/clients?view=pending' : '/owner/clients'} />
         <header>
           <p className="text-xs font-bold uppercase tracking-wider text-sky-300">Client card</p>

@@ -187,3 +187,74 @@ html:not(.nfc-cursor-on) .nfc-cursor-ring {
     display: none;
   }
 }
+
+/* Ambient 3D floating Velox NFC cards background (src/components/site/FloatingNfcCards.tsx). */
+.velox-float-stage {
+  perspective: 1200px;
+  transform-style: preserve-3d;
+}
+
+@keyframes velox-nfc-drift-1 {
+  0%,
+  100% {
+    transform: translate3d(0, 0, -40px) rotateX(16deg) rotateY(-22deg) rotateZ(8deg);
+  }
+  50% {
+    transform: translate3d(-10px, -18px, 10px) rotateX(9deg) rotateY(-12deg) rotateZ(4deg);
+  }
+}
+
+@keyframes velox-nfc-drift-2 {
+  0%,
+  100% {
+    transform: translate3d(0, 0, -60px) rotateX(-12deg) rotateY(24deg) rotateZ(-9deg);
+  }
+  50% {
+    transform: translate3d(12px, -16px, 0px) rotateX(-6deg) rotateY(15deg) rotateZ(-5deg);
+  }
+}
+
+@keyframes velox-nfc-drift-3 {
+  0%,
+  100% {
+    transform: translate3d(0, 0, -80px) rotateX(14deg) rotateY(-18deg) rotateZ(-6deg);
+  }
+  50% {
+    transform: translate3d(-8px, -14px, -20px) rotateX(8deg) rotateY(-26deg) rotateZ(-2deg);
+  }
+}
+
+.velox-nfc-float-1 {
+  animation: velox-nfc-drift-1 11s ease-in-out infinite;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.velox-nfc-float-2 {
+  animation: velox-nfc-drift-2 13s ease-in-out infinite;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.velox-nfc-float-3 {
+  animation: velox-nfc-drift-3 15s ease-in-out infinite;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .velox-nfc-float-1,
+  .velox-nfc-float-2,
+  .velox-nfc-float-3 {
+    animation: none;
+  }
+  .velox-nfc-float-1 {
+    transform: translate3d(0, 0, -40px) rotateX(14deg) rotateY(-20deg) rotateZ(7deg);
+  }
+  .velox-nfc-float-2 {
+    transform: translate3d(0, 0, -60px) rotateX(-10deg) rotateY(20deg) rotateZ(-8deg);
+  }
+  .velox-nfc-float-3 {
+    transform: translate3d(0, 0, -80px) rotateX(12deg) rotateY(-18deg) rotateZ(-5deg);
+  }
+}
