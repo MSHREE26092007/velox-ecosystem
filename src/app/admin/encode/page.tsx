@@ -1,6 +1,8 @@
 import { notFound } from 'next/navigation';
 import { CardEncoder } from '@/components/admin/CardEncoder';
+import { getCustomerPortalUrl } from '@/lib/ecosystem';
 import { listMemberCards, type CardCode } from '@/lib/platform/card-codes';
+import { countPendingCardRequests } from '@/lib/platform/card-requests';
 import { getTenantById } from '@/lib/platform/control-plane';
 import { listEncoderCards } from '@/lib/platform/encoder';
 import { requireCardOwner } from '@/lib/platform/session';
@@ -18,7 +20,11 @@ export default async function AdminEncodePage({
 }) {
   const user = await requireCardOwner('/admin/encode');
   const { client, tab } = await searchParams;
-  const { cards, ownCardId } = await listEncoderCards(user.id);
+  const [{ cards, ownCardId }, pendingRequests] = await Promise.all([
+    listEncoderCards(user.id),
+    countPendingCardRequests().catch(() => 0),
+  ]);
+  const portalUrl = getCustomerPortalUrl();
   // Never fall back to a different client when an old link names an inactive account.
   if (client !== undefined && !cards.some((card) => card.id === client)) notFound();
 
@@ -63,6 +69,8 @@ export default async function AdminEncodePage({
       initialCodes={initialCodes}
       initialProfileUnavailable={initialProfileUnavailable}
       initialTab={initialTab}
+      pendingRequests={pendingRequests}
+      portalUrl={portalUrl}
     />
   );
 }

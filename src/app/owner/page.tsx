@@ -1,10 +1,13 @@
 import Link from 'next/link';
-import { CreditCard, Database, Download, MessageSquare, Search, ShoppingBag } from 'lucide-react';
+import { CreditCard, Database, Download, Inbox, MessageSquare, Search, ShoppingBag } from 'lucide-react';
+import { CopyPortalLinkButton } from '@/components/owner/CopyPortalLinkButton';
 import { StateBadge } from '@/components/owner/StateBadge';
 import { SupportLogList } from '@/components/owner/SupportLogList';
 import { SupportSearch } from '@/components/owner/SupportSearch';
 import { PlatformSetupNotice } from '@/components/ui/AuthShell';
+import { getCustomerPortalUrl } from '@/lib/ecosystem';
 import { formatBytes, formatDateTime, formatDay } from '@/lib/format';
+import { countPendingCardRequests } from '@/lib/platform/card-requests';
 import { countTenantsByState, searchTenants } from '@/lib/platform/control-plane';
 import { getControlPlaneEnv, getTenantDatabaseMode, missingPlatformSettings } from '@/lib/platform/env';
 import { missingPlatformSettingsNow } from '@/lib/platform/platform-settings';
@@ -60,7 +63,7 @@ export default async function OwnerConsolePage({ searchParams }: { searchParams:
   const { q = '' } = await searchParams;
   const query = q.trim().slice(0, 120);
 
-  const [tenants, counts, accessLog, newMessages, openOrders, cardOwner] = await Promise.all([
+  const [tenants, counts, accessLog, newMessages, openOrders, cardOwner, pendingRequests] = await Promise.all([
     searchTenants(query, 100),
     countTenantsByState(),
     recentSupportAccess(10),
@@ -73,8 +76,13 @@ export default async function OwnerConsolePage({ searchParams }: { searchParams:
       return 0;
     }),
     showCardTools(),
+    countPendingCardRequests().catch((error) => {
+      console.error('[velox] counting card requests failed:', error);
+      return 0;
+    }),
   ]);
   const pendingApprovals = counts.waiting_for_owner ?? 0;
+  const portalUrl = getCustomerPortalUrl();
   const missing = await missingPlatformSettingsNow();
   const customerMode = getTenantDatabaseMode() === 'customer';
 
@@ -91,6 +99,13 @@ export default async function OwnerConsolePage({ searchParams }: { searchParams:
           <nav className="mt-4 flex flex-wrap gap-2" aria-label="Owner tools">
             {cardOwner ? (
               <>
+                <Link href="/owner/requests" className="inline-flex items-center gap-2 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-bold text-zinc-950 hover:bg-amber-300">
+                  <Inbox className="h-4 w-4" />
+                  Customer requests
+                  {pendingRequests > 0 ? (
+                    <span className="rounded-full bg-zinc-950 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">{pendingRequests} new</span>
+                  ) : null}
+                </Link>
                 <Link href="/owner/clients" className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-bold text-zinc-950 hover:bg-emerald-400">
                   <CreditCard className="h-4 w-4" />
                   Card clients
@@ -104,6 +119,7 @@ export default async function OwnerConsolePage({ searchParams }: { searchParams:
                 <Link href="/owner/cards" className="inline-flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:bg-zinc-800">
                   Pre-written cards
                 </Link>
+                <CopyPortalLinkButton url={portalUrl} label="Share request site" />
               </>
             ) : null}
             <Link

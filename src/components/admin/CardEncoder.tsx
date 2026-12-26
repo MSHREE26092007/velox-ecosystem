@@ -14,6 +14,7 @@ import {
   CreditCard,
   ExternalLink,
   Globe,
+  Inbox,
   Instagram,
   Layers,
   Linkedin,
@@ -46,6 +47,7 @@ import { ApproveClientButtons } from '@/components/owner/ApproveClientButtons';
 import { AssignCardForm } from '@/components/owner/AssignCardForm';
 import { CardCodeActions } from '@/components/owner/CardBatchTools';
 import { CardDetailsForm } from '@/components/owner/CardDetailsForm';
+import { CopyPortalLinkButton } from '@/components/owner/CopyPortalLinkButton';
 import { BackButton } from '@/components/site/BackButton';
 import { FloatingNfcCards } from '@/components/site/FloatingNfcCards';
 import { QrCodePanel } from '@/components/ui/QrCodePanel';
@@ -98,6 +100,8 @@ interface CardEncoderProps {
   initialCodes?: CardCode[];
   initialProfileUnavailable?: string | null;
   initialTab?: StudioTab;
+  pendingRequests?: number;
+  portalUrl?: string;
 }
 
 export function CardEncoder({
@@ -108,6 +112,8 @@ export function CardEncoder({
   initialCodes = [],
   initialProfileUnavailable = null,
   initialTab = 'nfc',
+  pendingRequests = 0,
+  portalUrl = 'https://velox-card-request.vercel.app',
 }: CardEncoderProps) {
   const firstCard = initialCards.find((card) => card.id === initialId) ?? initialCards[0] ?? null;
   const abortRef = useRef<AbortController | null>(null);
@@ -460,7 +466,18 @@ export function CardEncoder({
       <div className="relative z-10 mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <BackButton href="/owner" />
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href="/owner/requests"
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold ${
+                pendingRequests > 0
+                  ? 'border-amber-400/60 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+                  : 'border-zinc-800 bg-zinc-900 text-zinc-200 hover:bg-zinc-800'
+              }`}
+            >
+              <Inbox className="h-3.5 w-3.5 text-amber-300" />
+              Customer requests{pendingRequests > 0 ? ` (${pendingRequests})` : ''}
+            </Link>
             <Link
               href="/owner/clients"
               className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs font-semibold text-zinc-200 hover:bg-zinc-800"
@@ -475,6 +492,7 @@ export function CardEncoder({
               <CreditCard className="h-3.5 w-3.5 text-emerald-400" />
               Pre-written cards
             </Link>
+            <CopyPortalLinkButton url={portalUrl} label="Share form link" compact />
           </div>
         </div>
 
