@@ -7,18 +7,20 @@ import {
   ArrowUpRight,
   BadgeCheck,
   Building2,
+  Check,
   CheckCircle2,
+  Copy,
   Download,
   FileText,
   FolderOpen,
   Globe,
-  Instagram,
   Link2,
-  Linkedin,
   Mail,
   MapPin,
+  Maximize2,
   MessageCircle,
   Minus,
+  Nfc,
   Package,
   Phone,
   Plus,
@@ -28,6 +30,7 @@ import {
   Upload,
   UserCheck,
   UserPlus,
+  Wallet,
   X,
 } from 'lucide-react';
 import {
@@ -48,7 +51,13 @@ import {
   RECEIVED_CATALOG_MAX_BYTES,
 } from '@/lib/validators/velox';
 import { QrCodePanel } from '@/components/ui/QrCodePanel';
-import { CardLinksList, GoogleDriveLogo } from '@/components/profile/CardLinks';
+import {
+  CardLinksList,
+  GoogleDriveLogo,
+  InstagramLogo,
+  LinkedInLogo,
+  WhatsAppLogo,
+} from '@/components/profile/CardLinks';
 import { FloatingNfcCards } from '@/components/site/FloatingNfcCards';
 import { isFolderUrl, isGoogleDriveUrl, isWebsiteLabel, readCardLinks } from '@/lib/card-links';
 import type { CatalogProduct, VendorProfile } from '@/types/velox';
@@ -63,10 +72,11 @@ export function VeloxProfileHub({ profile }: VeloxProfileHubProps) {
   const [savingContact, setSavingContact] = useState(false);
   const [saveContactError, setSaveContactError] = useState<string | null>(null);
 
-  // Quote Cart state
+  // Quote Cart & UPI state
   const [cart, setCart] = useState<Record<string, number>>({});
   const [showUpiModal, setShowUpiModal] = useState(false);
   const [upiAmount, setUpiAmount] = useState<string>('');
+  const [copiedUpi, setCopiedUpi] = useState(false);
 
   // Slide-up Connect Back & Share Catalog drawer state
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -266,360 +276,536 @@ export function VeloxProfileHub({ profile }: VeloxProfileHubProps) {
     return `https://wa.me/${whatsappDigits}?text=${intro}`;
   }, [whatsappDigits, profile.full_name, companyName, customerName]);
 
+  const handleCopyUpi = async () => {
+    if (!profile.upi_id) return;
+    try {
+      await navigator.clipboard.writeText(profile.upi_id);
+      setCopiedUpi(true);
+      setTimeout(() => setCopiedUpi(false), 2200);
+    } catch {
+      window.prompt('Copy UPI ID:', profile.upi_id);
+    }
+  };
+
+  const hasQuickConnect = Boolean(
+    profile.phone ||
+      profile.email ||
+      whatsappDigits ||
+      linkedinUrl ||
+      instagramUrl ||
+      profile.website_url ||
+      extraWebsites.length > 0
+  );
+
   return (
-    <div className="relative min-h-screen overflow-x-clip bg-zinc-950 pb-28 text-zinc-100">
+    <div className="relative min-h-screen overflow-x-clip bg-zinc-950 pb-32 text-zinc-100">
       <FloatingNfcCards variant="profile" />
 
       <div className="relative z-10">
-        {/* Top Ambient Gradient */}
-        <div className="h-36 w-full bg-gradient-to-br from-emerald-600/30 via-zinc-900/90 to-cyan-600/20" />
+        {/* Top Ambient Hero Banner */}
+        <div className="relative h-44 w-full overflow-hidden bg-gradient-to-br from-emerald-600/40 via-zinc-900/95 to-cyan-600/30 sm:h-48">
+          <div className="pointer-events-none absolute -top-12 left-1/2 h-48 w-96 -translate-x-1/2 rounded-full bg-emerald-400/20 blur-3xl" />
+          <div className="mx-auto flex max-w-xl justify-center pt-5">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-zinc-950/60 px-3.5 py-1 text-[11px] font-bold uppercase tracking-[0.2em] text-emerald-300 backdrop-blur-md">
+              <Nfc className="h-3.5 w-3.5" />
+              Velox Connect
+            </span>
+          </div>
+        </div>
 
-        <main className="mx-auto -mt-16 max-w-2xl px-4">
-        {/* Hero Profile Card */}
-        <motion.section
-          initial={{ opacity: 0, y: 16 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="rounded-3xl border border-zinc-800 bg-zinc-900/90 p-6 shadow-2xl backdrop-blur"
-        >
-          <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center">
-            <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-2xl border-2 border-emerald-500/40 bg-zinc-800 text-2xl font-bold text-emerald-300">
-              {profile.avatar_url ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={profile.avatar_url}
-                  alt={profile.full_name}
-                  className="h-full w-full object-cover"
-                />
-              ) : (
-                profile.full_name
-                  .split(' ')
-                  .map((n) => n[0])
-                  .slice(0, 2)
-                  .join('')
-                  .toUpperCase()
-              )}
-            </div>
-
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2">
-                <h1 className="truncate text-2xl font-bold text-white">{profile.full_name}</h1>
-                <BadgeCheck className="h-5 w-5 shrink-0 text-emerald-400" />
+        <main className="mx-auto -mt-20 max-w-xl space-y-6 px-4 sm:max-w-2xl">
+          {/* Hero Profile Card */}
+          <motion.section
+            initial={{ opacity: 0, y: 18 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="rounded-[2rem] border border-zinc-800/90 bg-zinc-900/85 px-5 pb-6 pt-0 text-center shadow-2xl backdrop-blur-md sm:px-8 sm:pb-8"
+          >
+            {/* Enlarged Portrait Photo */}
+            <div className="flex flex-col items-center">
+              <div className="-mt-16 flex h-32 w-32 items-center justify-center overflow-hidden rounded-[2rem] border-4 border-zinc-950 bg-zinc-800 text-4xl font-extrabold text-emerald-300 shadow-[0_18px_50px_-12px_rgba(16,185,129,0.5)] ring-2 ring-emerald-400/50 sm:-mt-20 sm:h-36 sm:w-36">
+                {profile.avatar_url ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={profile.avatar_url}
+                    alt={profile.full_name}
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  profile.full_name
+                    .split(' ')
+                    .map((n) => n[0])
+                    .slice(0, 2)
+                    .join('')
+                    .toUpperCase()
+                )}
               </div>
+
+              <div className="mt-4 flex max-w-full items-center justify-center gap-2">
+                <h1 className="break-words text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
+                  {profile.full_name}
+                </h1>
+                <BadgeCheck className="h-6 w-6 shrink-0 text-emerald-400" />
+              </div>
+
               {(profile.job_title || profile.business_name) && (
-                <p className="mt-0.5 text-sm font-medium text-emerald-300">
+                <p className="mt-1.5 text-sm font-semibold text-emerald-300 sm:text-base">
                   {[profile.job_title, profile.business_name].filter(Boolean).join(' • ')}
                 </p>
               )}
+
               {profile.location && (
-                <p className="mt-1 inline-flex items-center gap-1 text-xs text-zinc-400">
-                  <MapPin className="h-3.5 w-3.5" />
+                <p className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-950/70 px-3 py-1 text-xs text-zinc-300">
+                  <MapPin className="h-3.5 w-3.5 text-emerald-400" />
                   {profile.location}
                 </p>
               )}
             </div>
-          </div>
 
-          {profile.bio && (
-            <p className="mt-4 text-sm leading-relaxed text-zinc-300">{profile.bio}</p>
+            {profile.bio && (
+              <p className="mx-auto mt-4 max-w-lg text-sm leading-relaxed text-zinc-300 sm:text-[15px]">
+                {profile.bio}
+              </p>
+            )}
+
+            {viewer?.isOwner ? (
+              <div className="mt-5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-left text-xs text-emerald-200">
+                <span>This is your card. Visitors see this page when they tap it.</span>
+                <Link href="/dashboard" className="font-bold text-emerald-300 underline-offset-2 hover:underline">
+                  Open dashboard
+                </Link>
+              </div>
+            ) : viewer?.hasWorkspace ? (
+              <div className="mt-5 flex justify-center rounded-2xl border border-zinc-800 bg-zinc-950/70 px-4 py-3">
+                {viewer.saved ? (
+                  <p className="inline-flex items-center gap-2 text-xs font-semibold text-emerald-300">
+                    <UserCheck className="h-4 w-4" />
+                    Saved to your Velox contacts
+                  </p>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleSaveToContacts}
+                    disabled={savingContact}
+                    className="inline-flex items-center gap-2 text-xs font-bold text-emerald-300 hover:text-emerald-200 disabled:opacity-60"
+                  >
+                    <UserPlus className="h-4 w-4" />
+                    {savingContact ? 'Saving…' : 'Save to my Velox contacts'}
+                  </button>
+                )}
+                {saveContactError ? <p className="mt-1 text-[11px] text-red-300">{saveContactError}</p> : null}
+              </div>
+            ) : null}
+
+            {/* Primary Actions */}
+            <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {/* Served by /c/<slug>/vcard: iPhones open it as a contact to add, Android opens it in Contacts. */}
+              <a
+                href={`/c/${encodeURIComponent(profile.slug)}/vcard`}
+                className="inline-flex items-center justify-center gap-2 rounded-2xl bg-emerald-500 px-5 py-3.5 text-sm font-extrabold text-zinc-950 shadow-lg shadow-emerald-500/20 transition active:scale-[0.98] hover:bg-emerald-400"
+              >
+                <Download className="h-5 w-5" />
+                Save Contact
+              </a>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setLeadSubmitted(false);
+                  setLeadError(null);
+                  setDrawerOpen(true);
+                }}
+                className="inline-flex items-center justify-center gap-2 rounded-2xl border border-emerald-500/45 bg-emerald-500/10 px-5 py-3.5 text-sm font-bold text-emerald-300 transition active:scale-[0.98] hover:bg-emerald-500/20"
+              >
+                <UserPlus className="h-5 w-5" />
+                Connect Back &amp; Drop Catalog
+              </button>
+            </div>
+          </motion.section>
+
+          {/* Enlarged Branded Quick Connect Grid */}
+          {hasQuickConnect && (
+            <motion.section
+              initial={{ opacity: 0, y: 18 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.04 }}
+              aria-labelledby="quick-connect-heading"
+              className="rounded-[2rem] border border-zinc-800/90 bg-zinc-900/80 p-5 shadow-2xl backdrop-blur-md sm:p-6"
+            >
+              <div className="mb-4">
+                <h2 id="quick-connect-heading" className="text-lg font-extrabold text-white">
+                  Connect &amp; Socials
+                </h2>
+                <p className="text-xs text-zinc-400">Tap any logo to call, message, follow, or visit.</p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                {profile.phone && (
+                  <a
+                    href={`tel:${profile.phone.replace(/[^+\d]/g, '')}`}
+                    className="group flex flex-col items-center gap-2.5 rounded-2xl border border-zinc-800 bg-zinc-950/85 px-3 py-5 text-center shadow-md transition active:scale-[0.97] hover:border-emerald-500/50 hover:bg-emerald-500/5"
+                  >
+                    <span className="flex h-14 w-14 items-center justify-center rounded-2xl border border-emerald-500/40 bg-emerald-500/15 text-emerald-300 shadow-inner transition group-hover:scale-105">
+                      <Phone className="h-7 w-7" />
+                    </span>
+                    <span className="block">
+                      <span className="block text-sm font-bold text-white">Call</span>
+                      <span className="block text-[11px] text-zinc-400">Direct phone</span>
+                    </span>
+                  </a>
+                )}
+
+                {profile.email && (
+                  <a
+                    href={`mailto:${profile.email}`}
+                    className="group flex flex-col items-center gap-2.5 rounded-2xl border border-zinc-800 bg-zinc-950/85 px-3 py-5 text-center shadow-md transition active:scale-[0.97] hover:border-amber-500/50 hover:bg-amber-500/5"
+                  >
+                    <span className="flex h-14 w-14 items-center justify-center rounded-2xl border border-amber-400/40 bg-amber-400/15 text-amber-300 shadow-inner transition group-hover:scale-105">
+                      <Mail className="h-7 w-7" />
+                    </span>
+                    <span className="block">
+                      <span className="block text-sm font-bold text-white">Email</span>
+                      <span className="block text-[11px] text-zinc-400">Send mail</span>
+                    </span>
+                  </a>
+                )}
+
+                {whatsappDigits && (
+                  <a
+                    href={`https://wa.me/${whatsappDigits}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="group flex flex-col items-center gap-2.5 rounded-2xl border border-zinc-800 bg-zinc-950/85 px-3 py-5 text-center shadow-md transition active:scale-[0.97] hover:border-[#25D366]/55 hover:bg-[#25D366]/5"
+                  >
+                    <span className="flex h-14 w-14 items-center justify-center rounded-2xl border border-[#25D366]/45 bg-[#25D366]/20 text-[#4ade80] shadow-inner transition group-hover:scale-105">
+                      <WhatsAppLogo className="h-7 w-7" />
+                    </span>
+                    <span className="block">
+                      <span className="block text-sm font-bold text-white">WhatsApp</span>
+                      <span className="block text-[11px] text-zinc-400">Chat now</span>
+                    </span>
+                  </a>
+                )}
+
+                {linkedinUrl && (
+                  <a
+                    href={linkedinUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="group flex flex-col items-center gap-2.5 rounded-2xl border border-zinc-800 bg-zinc-950/85 px-3 py-5 text-center shadow-md transition active:scale-[0.97] hover:border-[#0A66C2]/60 hover:bg-[#0A66C2]/10"
+                  >
+                    <span className="flex h-14 w-14 items-center justify-center rounded-2xl border border-[#0A66C2]/50 bg-[#0A66C2]/25 text-sky-300 shadow-inner transition group-hover:scale-105">
+                      <LinkedInLogo className="h-7 w-7" />
+                    </span>
+                    <span className="block">
+                      <span className="block text-sm font-bold text-white">LinkedIn</span>
+                      <span className="block text-[11px] text-zinc-400">Profile</span>
+                    </span>
+                  </a>
+                )}
+
+                {instagramUrl && (
+                  <a
+                    href={instagramUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="group flex flex-col items-center gap-2.5 rounded-2xl border border-zinc-800 bg-zinc-950/85 px-3 py-5 text-center shadow-md transition active:scale-[0.97] hover:border-pink-500/55 hover:bg-pink-500/5"
+                  >
+                    <span className="flex h-14 w-14 items-center justify-center rounded-2xl border border-pink-500/45 bg-gradient-to-br from-purple-500/30 via-pink-500/25 to-amber-400/25 text-pink-200 shadow-inner transition group-hover:scale-105">
+                      <InstagramLogo className="h-7 w-7" />
+                    </span>
+                    <span className="block">
+                      <span className="block text-sm font-bold text-white">Instagram</span>
+                      <span className="block text-[11px] text-zinc-400">Follow</span>
+                    </span>
+                  </a>
+                )}
+
+                {profile.website_url && (
+                  <a
+                    href={profile.website_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="group flex flex-col items-center gap-2.5 rounded-2xl border border-zinc-800 bg-zinc-950/85 px-3 py-5 text-center shadow-md transition active:scale-[0.97] hover:border-cyan-500/55 hover:bg-cyan-500/5"
+                  >
+                    <span className="flex h-14 w-14 items-center justify-center rounded-2xl border border-cyan-500/40 bg-cyan-500/15 text-cyan-300 shadow-inner transition group-hover:scale-105">
+                      <Globe className="h-7 w-7" />
+                    </span>
+                    <span className="block min-w-0 max-w-full">
+                      <span className="block truncate text-sm font-bold text-white">
+                        {extraWebsites.length > 0 ? 'Website 1' : 'Website'}
+                      </span>
+                      <span className="block text-[11px] text-zinc-400">Visit site</span>
+                    </span>
+                  </a>
+                )}
+
+                {extraWebsites.map((site, idx) => (
+                  <a
+                    key={`${idx}-${site.url}`}
+                    href={site.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="group flex flex-col items-center gap-2.5 rounded-2xl border border-zinc-800 bg-zinc-950/85 px-3 py-5 text-center shadow-md transition active:scale-[0.97] hover:border-cyan-500/55 hover:bg-cyan-500/5"
+                  >
+                    <span className="flex h-14 w-14 items-center justify-center rounded-2xl border border-cyan-500/40 bg-cyan-500/15 text-cyan-300 shadow-inner transition group-hover:scale-105">
+                      <Globe className="h-7 w-7" />
+                    </span>
+                    <span className="block min-w-0 max-w-full">
+                      <span className="block truncate text-sm font-bold text-white">{site.label}</span>
+                      <span className="block text-[11px] text-zinc-400">Visit site</span>
+                    </span>
+                  </a>
+                ))}
+              </div>
+            </motion.section>
           )}
 
-          {viewer?.isOwner ? (
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-200">
-              <span>This is your card. Visitors see this page when they tap it.</span>
-              <Link href="/dashboard" className="font-bold text-emerald-300 underline-offset-2 hover:underline">
-                Open dashboard
-              </Link>
-            </div>
-          ) : viewer?.hasWorkspace ? (
-            <div className="mt-4 rounded-2xl border border-zinc-800 bg-zinc-950/70 px-4 py-3">
-              {viewer.saved ? (
-                <p className="inline-flex items-center gap-2 text-xs font-semibold text-emerald-300">
-                  <UserCheck className="h-4 w-4" />
-                  Saved to your Velox contacts
-                </p>
-              ) : (
-                <button
-                  type="button"
-                  onClick={handleSaveToContacts}
-                  disabled={savingContact}
-                  className="inline-flex items-center gap-2 text-xs font-bold text-emerald-300 hover:text-emerald-200 disabled:opacity-60"
-                >
-                  <UserPlus className="h-4 w-4" />
-                  {savingContact ? 'Saving…' : 'Save to my Velox contacts'}
-                </button>
-              )}
-              {saveContactError ? <p className="mt-1 text-[11px] text-red-300">{saveContactError}</p> : null}
-            </div>
-          ) : null}
-
-          {/* Primary Actions */}
-          <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {/* Served by /c/<slug>/vcard: iPhones open it as a contact to add, Android opens it in Contacts. */}
-            <a
-              href={`/c/${encodeURIComponent(profile.slug)}/vcard`}
-              className="inline-flex items-center justify-center gap-2 rounded-2xl bg-emerald-500 px-4 py-3 text-sm font-bold text-zinc-950 transition hover:bg-emerald-400"
-            >
-              <Download className="h-4 w-4" />
-              Save Contact
-            </a>
-
-            <button
-              type="button"
-              onClick={() => {
-                setLeadSubmitted(false);
-                setLeadError(null);
-                setDrawerOpen(true);
-              }}
-              className="inline-flex items-center justify-center gap-2 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm font-bold text-emerald-300 transition hover:bg-emerald-500/20"
-            >
-              <UserPlus className="h-4 w-4" />
-              Connect Back &amp; Drop Catalog
-            </button>
-          </div>
-
-          {/* Native Deep Links & UPI */}
-          <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-            {profile.phone && (
-              <a
-                href={`tel:${profile.phone.replace(/[^+\d]/g, '')}`}
-                className="flex items-center justify-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-xs font-semibold text-zinc-200 transition hover:border-emerald-500/40 hover:text-emerald-300"
-              >
-                <Phone className="h-4 w-4 text-emerald-400" />
-                Call
-              </a>
-            )}
-            {profile.email && (
-              <a
-                href={`mailto:${profile.email}`}
-                className="flex items-center justify-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-xs font-semibold text-zinc-200 transition hover:border-amber-500/40 hover:text-amber-200"
-              >
-                <Mail className="h-4 w-4 text-amber-300" />
-                Email
-              </a>
-            )}
-            {whatsappDigits && (
-              <a
-                href={`https://wa.me/${whatsappDigits}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex items-center justify-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-xs font-semibold text-zinc-200 transition hover:border-emerald-500/40 hover:text-emerald-300"
-              >
-                <MessageCircle className="h-4 w-4 text-emerald-400" />
-                WhatsApp
-              </a>
-            )}
-            {linkedinUrl && (
-              <a
-                href={linkedinUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex items-center justify-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-xs font-semibold text-zinc-200 transition hover:border-sky-500/40 hover:text-sky-300"
-              >
-                <Linkedin className="h-4 w-4 text-sky-400" />
-                LinkedIn
-              </a>
-            )}
-            {instagramUrl && (
-              <a
-                href={instagramUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex items-center justify-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-xs font-semibold text-zinc-200 transition hover:border-pink-500/40 hover:text-pink-300"
-              >
-                <Instagram className="h-4 w-4 text-pink-400" />
-                Instagram
-              </a>
-            )}
-            {profile.website_url && (
-              <a
-                href={profile.website_url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex items-center justify-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-xs font-semibold text-zinc-200 transition hover:border-cyan-500/40 hover:text-cyan-200"
-              >
-                <Globe className="h-4 w-4 text-cyan-400" />
-                <span className="truncate">{extraWebsites.length > 0 ? 'Website 1' : 'Website'}</span>
-              </a>
-            )}
-            {extraWebsites.map((site, idx) => (
-              <a
-                key={`${idx}-${site.url}`}
-                href={site.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex items-center justify-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-xs font-semibold text-zinc-200 transition hover:border-cyan-500/40 hover:text-cyan-200"
-              >
-                <Globe className="h-4 w-4 shrink-0 text-cyan-400" />
-                <span className="truncate">{site.label}</span>
-              </a>
-            ))}
-          </div>
-
-          {/* One-Tap UPI Pay + Dynamic QR Modal Trigger */}
+          {/* Inline Large UPI QR & One-Tap Pay Card */}
           {upiPayUri && (
-            <div className="mt-4 flex flex-wrap items-center gap-2 rounded-2xl border border-zinc-800 bg-zinc-950/75 p-3">
-              <div className="min-w-[9rem] flex-1">
-                <p className="text-[11px] uppercase tracking-wider text-zinc-500">Instant UPI Pay</p>
-                <p className="break-words font-mono text-xs text-zinc-200">{profile.upi_id}</p>
-              </div>
-              {/* The two buttons wrap together under the UPI ID on narrow phones. */}
-              <div className="flex shrink-0 gap-2">
-                <a
-                  href={upiPayUri}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-500 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-indigo-400"
-                >
-                  Pay via UPI
-                  <ArrowUpRight className="h-3.5 w-3.5 shrink-0" />
-                </a>
+            <motion.section
+              initial={{ opacity: 0, y: 18 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.06 }}
+              aria-labelledby="upi-pay-heading"
+              className="rounded-[2rem] border border-indigo-500/35 bg-gradient-to-br from-zinc-900/90 via-zinc-950/90 to-indigo-950/35 p-6 shadow-2xl backdrop-blur-md sm:p-7"
+            >
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-indigo-400/40 bg-indigo-500/20 text-indigo-300">
+                    <Wallet className="h-6 w-6" />
+                  </span>
+                  <div>
+                    <h2 id="upi-pay-heading" className="text-lg font-extrabold text-white">
+                      Instant UPI Pay
+                    </h2>
+                    <p className="text-xs text-zinc-400">Scan with GPay, PhonePe, Paytm or any UPI app.</p>
+                  </div>
+                </div>
                 <button
                   type="button"
                   onClick={() => setShowUpiModal(true)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-800 px-3 py-2 text-xs font-semibold text-zinc-200 transition hover:bg-zinc-700"
+                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-zinc-700 bg-zinc-900 text-zinc-300 transition hover:bg-zinc-800 hover:text-white"
+                  aria-label="Enlarge UPI QR code"
+                  title="Fullscreen QR"
                 >
-                  <QrCode className="h-3.5 w-3.5 shrink-0" />
-                  UPI QR
+                  <Maximize2 className="h-4 w-4" />
                 </button>
               </div>
-            </div>
-          )}
-        </motion.section>
 
-        {otherLinks.length > 0 && (
-          <motion.section
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.05 }}
-            aria-labelledby="card-links-heading"
-            className="mt-6 rounded-3xl border border-zinc-800 bg-zinc-900/75 p-6 backdrop-blur-sm"
-          >
-            <h2 id="card-links-heading" className="flex items-center gap-2 text-lg font-bold text-white">
-              <Link2 className="h-5 w-5 text-emerald-400" />
-              Links
-            </h2>
-            <p className="text-xs text-zinc-400">Social media, shop, payments, maps and files.</p>
-            <div className="mt-4">
-              <CardLinksList links={otherLinks} />
-            </div>
-          </motion.section>
-        )}
+              {/* Large Scannable QR directly on the page */}
+              <div className="mt-6 flex flex-col items-center">
+                <QrCodePanel
+                  value={upiPayUri}
+                  filenamePrefix={`upi-${profile.slug}`}
+                  size={260}
+                  showDownloads={false}
+                />
 
-        {/* Product Catalog + PDF Brochure + Quote Cart */}
-        <section className="mt-6 rounded-3xl border border-zinc-800 bg-zinc-900/75 p-6 backdrop-blur-sm">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="flex items-center gap-2 text-lg font-bold text-white">
-                <Package className="h-5 w-5 text-emerald-400" />
-                Active Product Catalog
-              </h2>
-              <p className="text-xs text-zinc-400">
-                Select items to build an instant WhatsApp quote inquiry.
-              </p>
-            </div>
-
-            {profile.catalog_pdf_url && (
-              <a
-                href={profile.catalog_pdf_url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-800 px-3.5 py-2 text-xs font-semibold text-zinc-200 transition hover:bg-zinc-700"
-              >
-                {catalogIsFolder ? (
-                  <FolderOpen className="h-3.5 w-3.5 shrink-0 text-amber-300" />
-                ) : catalogIsDrive ? (
-                  <GoogleDriveLogo className="h-3.5 w-3.5 shrink-0" />
-                ) : (
-                  <FileText className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                )}
-                {catalogIsFolder
-                  ? 'Open Catalog Folder'
-                  : catalogIsDrive
-                    ? 'Open Drive Catalog'
-                    : 'Download PDF Catalog'}
-              </a>
-            )}
-          </div>
-
-          {products.length === 0 ? (
-            <div className="mt-4 rounded-2xl border border-dashed border-zinc-800 p-6 text-center text-xs text-zinc-500">
-              No active catalog items listed yet. Use WhatsApp or Connect Back to request a bespoke quote.
-            </div>
-          ) : (
-            <div className="mt-4 space-y-3">
-              {products.map((item: CatalogProduct) => {
-                const qty = cart[item.id] || 0;
-                return (
-                  <div
-                    key={item.id}
-                    className="flex items-center justify-between gap-3 rounded-2xl border border-zinc-800 bg-zinc-950/70 p-3 sm:gap-4 sm:p-4"
+                {/* Prominent Copyable UPI ID */}
+                <div className="mt-5 flex w-full max-w-sm items-center justify-between gap-3 rounded-2xl border border-zinc-800 bg-zinc-950/90 px-4 py-3">
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">UPI ID</p>
+                    <p className="break-all font-mono text-sm font-bold text-white sm:text-base">
+                      {profile.upi_id}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleCopyUpi}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-2 text-xs font-bold text-zinc-200 transition hover:border-indigo-400/50 hover:text-white"
                   >
-                    {item.image_url ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={item.image_url}
-                        alt={item.name}
-                        loading="lazy"
-                        className="h-16 w-16 shrink-0 rounded-xl border border-zinc-800 object-cover sm:h-20 sm:w-20"
-                      />
-                    ) : null}
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                        <h3 className="break-words text-sm font-bold text-white">{item.name}</h3>
-                        {item.sku && (
-                          <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
-                            {item.sku}
-                          </span>
-                        )}
-                      </div>
-                      {item.description && (
-                        <p className="mt-0.5 line-clamp-2 text-xs text-zinc-400">{item.description}</p>
-                      )}
-                      <p className="mt-1.5 font-mono text-sm font-bold text-emerald-400">
-                        ₹{item.price.toLocaleString('en-IN')}
-                        {item.unit ? <span className="text-xs font-normal text-zinc-400"> / {item.unit}</span> : null}
-                      </p>
-                    </div>
+                    {copiedUpi ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+                    {copiedUpi ? 'Copied' : 'Copy'}
+                  </button>
+                </div>
 
-                    <div className="flex shrink-0 items-center gap-2">
-                      {qty > 0 ? (
-                        <div className="flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-1">
-                          <button
-                            type="button"
-                            onClick={() => updateCartQty(item.id, -1)}
-                            className="rounded-lg p-1.5 text-emerald-300 hover:bg-emerald-500/20"
-                            aria-label={`Remove one ${item.name}`}
-                          >
-                            <Minus className="h-3.5 w-3.5" />
-                          </button>
-                          <span className="min-w-[1.5rem] text-center font-mono text-xs font-bold text-white">
-                            {qty}
-                          </span>
+                {/* Optional Amount */}
+                <div className="mt-3 w-full max-w-sm">
+                  <label htmlFor="inline-upi-amount" className="block text-[11px] font-semibold text-zinc-400">
+                    Optional amount (₹ INR) — updates QR live
+                  </label>
+                  <input
+                    id="inline-upi-amount"
+                    type="number"
+                    min="1"
+                    step="0.01"
+                    value={upiAmount}
+                    onChange={(e) => setUpiAmount(e.target.value)}
+                    placeholder="Enter amount (optional)"
+                    className="mt-1.5 w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 font-mono text-sm text-white outline-none focus:border-indigo-500"
+                  />
+                </div>
+
+                {/* Direct Pay Button */}
+                <div className="mt-4 grid w-full max-w-sm grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <a
+                    href={upiPayUri}
+                    className="inline-flex items-center justify-center gap-2 rounded-2xl bg-indigo-500 px-4 py-3.5 text-sm font-extrabold text-white shadow-lg shadow-indigo-500/20 transition active:scale-[0.98] hover:bg-indigo-400"
+                  >
+                    Pay via UPI
+                    <ArrowUpRight className="h-4 w-4 shrink-0" />
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => setShowUpiModal(true)}
+                    className="inline-flex items-center justify-center gap-2 rounded-2xl border border-zinc-700 bg-zinc-900 px-4 py-3.5 text-sm font-bold text-zinc-200 transition active:scale-[0.98] hover:bg-zinc-800"
+                  >
+                    <QrCode className="h-4 w-4 shrink-0 text-indigo-300" />
+                    Full Screen QR
+                  </button>
+                </div>
+              </div>
+            </motion.section>
+          )}
+
+          {/* Branded Links & Channels (Enlarged logos) */}
+          {otherLinks.length > 0 && (
+            <motion.section
+              initial={{ opacity: 0, y: 18 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.08 }}
+              aria-labelledby="card-links-heading"
+              className="rounded-[2rem] border border-zinc-800/90 bg-zinc-900/80 p-5 shadow-2xl backdrop-blur-md sm:p-6"
+            >
+              <div className="mb-4">
+                <h2 id="card-links-heading" className="flex items-center gap-2 text-lg font-extrabold text-white">
+                  <Link2 className="h-5 w-5 text-emerald-400" />
+                  Links &amp; Channels
+                </h2>
+                <p className="text-xs text-zinc-400">Social media, store, payments, maps, Drive &amp; files.</p>
+              </div>
+              <CardLinksList links={otherLinks} />
+            </motion.section>
+          )}
+
+          {/* Product Catalog + PDF Brochure + Quote Cart */}
+          <section className="rounded-[2rem] border border-zinc-800/90 bg-zinc-900/80 p-5 shadow-2xl backdrop-blur-md sm:p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="flex items-center gap-2 text-lg font-extrabold text-white">
+                  <Package className="h-5 w-5 text-emerald-400" />
+                  Active Product Catalog
+                </h2>
+                <p className="text-xs text-zinc-400">
+                  Select items to build an instant WhatsApp quote inquiry.
+                </p>
+              </div>
+
+              {profile.catalog_pdf_url && (
+                <a
+                  href={profile.catalog_pdf_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 rounded-2xl border border-zinc-700 bg-zinc-800 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition hover:border-emerald-500/40 hover:bg-zinc-700"
+                >
+                  {catalogIsFolder ? (
+                    <FolderOpen className="h-5 w-5 shrink-0 text-amber-300" />
+                  ) : catalogIsDrive ? (
+                    <GoogleDriveLogo className="h-5 w-5 shrink-0" />
+                  ) : (
+                    <FileText className="h-5 w-5 shrink-0 text-emerald-400" />
+                  )}
+                  {catalogIsFolder
+                    ? 'Open Catalog Folder'
+                    : catalogIsDrive
+                      ? 'Open Drive Catalog'
+                      : 'Download PDF Catalog'}
+                </a>
+              )}
+            </div>
+
+            {products.length === 0 ? (
+              <div className="mt-4 rounded-2xl border border-dashed border-zinc-800 p-6 text-center text-xs text-zinc-500">
+                No active catalog items listed yet. Use WhatsApp or Connect Back to request a bespoke quote.
+              </div>
+            ) : (
+              <div className="mt-4 space-y-3">
+                {products.map((item: CatalogProduct) => {
+                  const qty = cart[item.id] || 0;
+                  return (
+                    <div
+                      key={item.id}
+                      className="flex items-center justify-between gap-3 rounded-2xl border border-zinc-800 bg-zinc-950/75 p-3.5 sm:gap-4 sm:p-4"
+                    >
+                      {item.image_url ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={item.image_url}
+                          alt={item.name}
+                          loading="lazy"
+                          className="h-20 w-20 shrink-0 rounded-2xl border border-zinc-800 object-cover sm:h-24 sm:w-24"
+                        />
+                      ) : null}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                          <h3 className="break-words text-sm font-bold text-white sm:text-base">{item.name}</h3>
+                          {item.sku && (
+                            <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
+                              {item.sku}
+                            </span>
+                          )}
+                        </div>
+                        {item.description && (
+                          <p className="mt-0.5 line-clamp-2 text-xs text-zinc-400">{item.description}</p>
+                        )}
+                        <p className="mt-1.5 font-mono text-sm font-bold text-emerald-400 sm:text-base">
+                          ₹{item.price.toLocaleString('en-IN')}
+                          {item.unit ? <span className="text-xs font-normal text-zinc-400"> / {item.unit}</span> : null}
+                        </p>
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-2">
+                        {qty > 0 ? (
+                          <div className="flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-1">
+                            <button
+                              type="button"
+                              onClick={() => updateCartQty(item.id, -1)}
+                              className="rounded-lg p-1.5 text-emerald-300 hover:bg-emerald-500/20"
+                              aria-label={`Remove one ${item.name}`}
+                            >
+                              <Minus className="h-3.5 w-3.5" />
+                            </button>
+                            <span className="min-w-[1.5rem] text-center font-mono text-xs font-bold text-white">
+                              {qty}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => updateCartQty(item.id, 1)}
+                              className="rounded-lg p-1.5 text-emerald-300 hover:bg-emerald-500/20"
+                              aria-label={`Add one ${item.name}`}
+                            >
+                              <Plus className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        ) : (
                           <button
                             type="button"
                             onClick={() => updateCartQty(item.id, 1)}
-                            className="rounded-lg p-1.5 text-emerald-300 hover:bg-emerald-500/20"
-                            aria-label={`Add one ${item.name}`}
+                            className="inline-flex items-center gap-1 rounded-xl border border-zinc-700 bg-zinc-800 px-3.5 py-2.5 text-xs font-bold text-zinc-200 transition hover:bg-zinc-700"
                           >
                             <Plus className="h-3.5 w-3.5" />
+                            Add
                           </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => updateCartQty(item.id, 1)}
-                          className="inline-flex items-center gap-1 rounded-xl border border-zinc-700 bg-zinc-800 px-3 py-2 text-xs font-semibold text-zinc-200 transition hover:bg-zinc-700"
-                        >
-                          <Plus className="h-3.5 w-3.5" />
-                          Add
-                        </button>
-                      )}
+                        )}
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
-      </main>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          {/* Brand Footer Pill */}
+          <footer className="pb-4 pt-2 text-center">
+            <Link
+              href="/"
+              className="inline-flex items-center gap-2 rounded-full border border-zinc-800 bg-zinc-900/75 px-4 py-2 text-xs font-semibold text-zinc-400 backdrop-blur-sm transition hover:border-emerald-500/40 hover:text-emerald-300"
+            >
+              <Nfc className="h-3.5 w-3.5 text-emerald-400" />
+              Powered by Velox Connect · Get your card
+            </Link>
+          </footer>
+        </main>
       </div>
 
       {/* Sticky WhatsApp Quote Cart Bar */}
@@ -706,7 +892,7 @@ export function VeloxProfileHub({ profile }: VeloxProfileHubProps) {
                   <QrCodePanel
                     value={upiPayUri}
                     filenamePrefix={`upi-${profile.slug}`}
-                    size={210}
+                    size={280}
                     showDownloads={false}
                     caption={profile.upi_id}
                   />

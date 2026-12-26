@@ -102,10 +102,10 @@ export function QrCodePanel({
   }
 
   return (
-    <div className="flex flex-col items-center gap-4">
+    <div className="flex w-full flex-col items-center gap-4">
       <div
-        className="overflow-hidden rounded-2xl border border-zinc-700/80 bg-white p-3 shadow-lg"
-        style={{ width: size, height: size }}
+        className="aspect-square w-full overflow-hidden rounded-3xl border-2 border-white/90 bg-white p-3.5 shadow-2xl"
+        style={{ maxWidth: size }}
       >
         {pngDataUrl ? (
           // eslint-disable-next-line @next/next/no-img-element

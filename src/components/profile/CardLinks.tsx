@@ -11,7 +11,6 @@ import {
   Github,
   Globe,
   MapPin,
-  MessageCircle,
   Music,
   Pin,
   Send,
@@ -31,7 +30,7 @@ import {
 
 type IconComponent = ComponentType<{ className?: string }>;
 
-function InstagramLogo({ className }: { className?: string }) {
+export function InstagramLogo({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
       <rect x="2.5" y="2.5" width="19" height="19" rx="5.5" />
@@ -41,10 +40,18 @@ function InstagramLogo({ className }: { className?: string }) {
   );
 }
 
-function LinkedInLogo({ className }: { className?: string }) {
+export function LinkedInLogo({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 24 24" className={className} fill="currentColor">
       <path d="M6.94 8.5H3.56V19.5H6.94V8.5ZM5.25 3.5C4.14 3.5 3.25 4.39 3.25 5.5C3.25 6.6 4.14 7.5 5.25 7.5C6.35 7.5 7.25 6.6 7.25 5.5C7.25 4.39 6.35 3.5 5.25 3.5ZM20.44 13.02C20.44 9.88 18.76 8.22 16.05 8.22C14.12 8.22 13.11 9.28 12.62 10.06V8.5H9.25C9.3 9.56 9.25 19.5 9.25 19.5H12.62V13.36C12.62 13.02 12.65 12.69 12.75 12.45C13.02 11.78 13.63 11.09 14.66 11.09C16 11.09 16.56 12.11 16.56 13.6V19.5H19.94L20.44 13.02Z" />
+    </svg>
+  );
+}
+
+export function WhatsAppLogo({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="currentColor">
+      <path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91S17.5 2 12.04 2Zm5.8 14.01c-.24.68-1.42 1.3-1.95 1.38-.5.08-1.13.11-1.82-.11-.42-.13-.96-.31-1.65-.61-2.91-1.26-4.8-4.2-4.95-4.39-.14-.19-1.18-1.57-1.18-2.99s.75-2.12 1.01-2.41c.27-.29.58-.36.77-.36h.55c.18 0 .42-.07.65.5.24.58.82 2 .89 2.15.07.14.12.31.02.5-.1.19-.14.31-.29.48-.14.17-.3.38-.43.51-.14.14-.29.3-.13.58.17.29.74 1.22 1.59 1.97 1.09.97 2.01 1.27 2.3 1.41.29.14.46.12.63-.07.17-.19.72-.84.91-1.13.19-.29.39-.24.65-.14.27.1 1.69.8 1.98.94.29.14.48.22.55.34.07.12.07.69-.17 1.37Z" />
     </svg>
   );
 }
@@ -110,9 +117,9 @@ const LINK_STYLE: Record<CardLinkKind, { icon: IconComponent; tone: string; card
     cardHover: 'hover:border-[#0A66C2]/55 hover:bg-[#0A66C2]/5',
   },
   whatsapp: {
-    icon: MessageCircle,
-    tone: 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300',
-    cardHover: 'hover:border-emerald-500/50 hover:bg-emerald-500/5',
+    icon: WhatsAppLogo,
+    tone: 'border-[#25D366]/45 bg-[#25D366]/15 text-[#4ade80]',
+    cardHover: 'hover:border-[#25D366]/55 hover:bg-[#25D366]/5',
   },
   telegram: {
     icon: Send,
@@ -210,12 +217,26 @@ export function CardLinkIcon({
   url: string;
   label?: string;
   kind?: CardLinkKind;
-  size?: 'xs' | 'sm' | 'md';
+  size?: 'xs' | 'sm' | 'md' | 'lg';
 }) {
   const resolvedKind = kind ?? detectLinkKindFromLabelAndUrl(label, url);
   const { icon: Icon, tone } = LINK_STYLE[resolvedKind];
-  const box = size === 'xs' ? 'h-7 w-7 rounded-lg' : size === 'sm' ? 'h-9 w-9 rounded-xl' : 'h-10 w-10 rounded-xl';
-  const iconSize = size === 'xs' ? 'h-3.5 w-3.5' : size === 'sm' ? 'h-4 w-4' : 'h-5 w-5';
+  const box =
+    size === 'xs'
+      ? 'h-7 w-7 rounded-lg'
+      : size === 'sm'
+        ? 'h-9 w-9 rounded-xl'
+        : size === 'lg'
+          ? 'h-12 w-12 rounded-2xl'
+          : 'h-10 w-10 rounded-xl';
+  const iconSize =
+    size === 'xs'
+      ? 'h-3.5 w-3.5'
+      : size === 'sm'
+        ? 'h-4 w-4'
+        : size === 'lg'
+          ? 'h-6 w-6'
+          : 'h-5 w-5';
   return (
     <span className={`flex shrink-0 items-center justify-center border shadow-sm ${box} ${tone}`} aria-hidden="true">
       <Icon className={iconSize} />
@@ -226,7 +247,7 @@ export function CardLinkIcon({
 /** The card page's list of links, in the member's order. */
 export function CardLinksList({ links }: { links: CardLink[] }) {
   return (
-    <ul className="grid gap-2.5 sm:grid-cols-2" data-testid="card-links">
+    <ul className="grid gap-3 sm:grid-cols-2" data-testid="card-links">
       {links.map((link, index) => {
         const kind = detectLinkKindFromLabelAndUrl(link.label, link.url);
         const isFile = kind === 'document';
@@ -238,14 +259,14 @@ export function CardLinksList({ links }: { links: CardLink[] }) {
               href={link.url}
               target="_blank"
               rel="noopener noreferrer"
-              className={`group flex items-center gap-3 rounded-2xl border border-zinc-800/90 bg-zinc-950/90 px-3.5 py-3 shadow-sm transition hover:-translate-y-0.5 hover:bg-zinc-900 ${cardHover}`}
+              className={`group flex items-center gap-3.5 rounded-2xl border border-zinc-800/90 bg-zinc-950/90 px-4 py-3.5 shadow-md transition active:scale-[0.98] hover:-translate-y-0.5 hover:bg-zinc-900 ${cardHover}`}
             >
-              <CardLinkIcon url={link.url} label={link.label} kind={kind} />
+              <CardLinkIcon url={link.url} label={link.label} kind={kind} size="lg" />
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-semibold text-white">{link.label}</span>
-                <span className="block truncate text-[11px] text-zinc-500">{displayLinkAddress(link.url)}</span>
+                <span className="block truncate text-[15px] font-bold text-white">{link.label}</span>
+                <span className="block truncate text-xs text-zinc-400">{displayLinkAddress(link.url)}</span>
               </span>
-              <Trailing className="h-4 w-4 shrink-0 text-zinc-500 transition group-hover:translate-x-0.5 group-hover:text-emerald-300" />
+              <Trailing className="h-5 w-5 shrink-0 text-zinc-500 transition group-hover:translate-x-0.5 group-hover:text-emerald-300" />
             </a>
           </li>
         );
