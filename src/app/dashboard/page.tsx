@@ -1,36 +1,32 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
-import { CreditCard, DoorOpen, Download, ExternalLink, LogOut, Nfc, ShieldCheck, ShoppingBag, Users } from 'lucide-react';
+import { CreditCard, DoorOpen, Download, ExternalLink, FileEdit, LogOut, ShieldCheck, ShoppingBag, Users } from 'lucide-react';
 import { signOutAction } from '@/app/auth/actions';
 import { CardStatsPanel } from '@/components/dashboard/CardStatsPanel';
+import { CustomerCardSummary } from '@/components/dashboard/CustomerCardSummary';
 import { DirectoryOptIn } from '@/components/dashboard/DirectoryOptIn';
 import { MyCardsPanel } from '@/components/dashboard/MyCardsPanel';
 import { ProductManager } from '@/components/dashboard/ProductManager';
-import { ProfileEditor } from '@/components/dashboard/ProfileEditor';
 import { ReceivedCatalogsList } from '@/components/dashboard/ReceivedCatalogsList';
 import { SavedContactsList } from '@/components/dashboard/SavedContactsList';
-import { TapModeSwitcher } from '@/components/dashboard/TapModeSwitcher';
 import { WalletManager } from '@/components/dashboard/WalletManager';
 import { WorkspaceSearch } from '@/components/dashboard/WorkspaceSearch';
 import { PlatformSetupNotice } from '@/components/ui/AuthShell';
 import { QrCodePanel } from '@/components/ui/QrCodePanel';
-import { canEditCard } from '@/lib/platform/card-access';
 import { listMemberCards } from '@/lib/platform/card-codes';
 import { loadCardStats } from '@/lib/platform/card-stats';
-import { countPendingApprovals, getDirectoryListing } from '@/lib/platform/control-plane';
+import { getDirectoryListing } from '@/lib/platform/control-plane';
 import { getControlPlaneEnv, missingPlatformSettings } from '@/lib/platform/env';
-import { requireActiveTenant, showAdminTools, showCardTools } from '@/lib/platform/session';
-import { countOpenOrders } from '@/lib/platform/shop';
-import { countNewSupportMessages } from '@/lib/platform/support-inbox';
+import { requireActiveTenant } from '@/lib/platform/session';
 import { getTenantDb } from '@/lib/platform/tenant-db';
 import { loadLeads, loadProducts, loadProfile, loadSavedContacts, loadWalletLedger } from '@/lib/platform/workspace';
 import { buildQrCardUrl, buildVeloxCardUrl } from '@/lib/validators/velox';
 
 export const dynamic = 'force-dynamic';
-export const metadata = { title: 'Dashboard | Velox Connect' };
+export const metadata = { title: 'Customer Portal | Velox Connect' };
 
 const TABS = [
-  { id: 'card', label: 'Card' },
+  { id: 'card', label: 'My Card' },
   { id: 'catalog', label: 'Catalog' },
   { id: 'leads', label: 'Leads' },
   { id: 'contacts', label: 'Contacts' },
@@ -38,19 +34,6 @@ const TABS = [
   { id: 'search', label: 'Search' },
 ] as const;
 type TabId = (typeof TABS)[number]['id'];
-
-/** The owner's orders to handle and new messages, so neither waits until the owner opens the console. */
-async function countOwnerTasks(): Promise<number> {
-  const counts = await Promise.all(
-    [countOpenOrders(), countNewSupportMessages(), countPendingApprovals()].map((count) =>
-      count.catch((error) => {
-        console.error('[velox] counting the owner tasks failed:', error);
-        return 0;
-      })
-    )
-  );
-  return counts[0] + counts[1] + counts[2];
-}
 
 export default async function VendorDashboardPage({
   searchParams,
@@ -64,23 +47,19 @@ export default async function VendorDashboardPage({
 
   const db = getTenantDb(tenant);
   const ownerId = tenant.owner_user_id;
-  const admin = showAdminTools();
-  const [profile, isAdmin, ownerTasks, cardOwner] = await Promise.all([
-    // Only the card editor needs the full profile. Other tabs can use the member registry.
-    tab === 'card' ? loadProfile(db, ownerId).catch((error) => {
-      console.error('[velox] dashboard profile unavailable:', error);
-      return undefined;
-    }) : undefined,
-    admin,
-    admin.then((enabled) => (enabled ? countOwnerTasks() : 0)),
-    showCardTools(),
-  ]);
+  const profile =
+    tab === 'card'
+      ? await loadProfile(db, ownerId).catch((error) => {
+          console.error('[velox] dashboard profile unavailable:', error);
+          return undefined;
+        })
+      : undefined;
 
   let content: ReactNode = null;
   if (tab === 'card' && !profile) {
     content = (
       <section role="alert" className="space-y-3 rounded-3xl border border-amber-500/40 bg-zinc-900 p-6">
-        <h2 className="text-lg font-bold text-white">{profile === null ? 'Card profile missing' : 'Card editor unavailable'}</h2>
+        <h2 className="text-lg font-bold text-white">{profile === null ? 'Card profile missing' : 'Card viewer unavailable'}</h2>
         <p className="text-sm text-zinc-300">
           If the problem continues,{' '}
           <Link href="/contact" className="text-emerald-300 underline">contact Velox support</Link> with your
@@ -91,7 +70,6 @@ export default async function VendorDashboardPage({
     );
   } else if (tab === 'card' && profile) {
     const [listing, stats, cards] = await Promise.all([
-      // null means there is no listing. An unavailable listing must not be edited as if it were empty.
       getDirectoryListing(tenant.id).catch((error) => {
         console.error('[velox] directory listing unavailable:', error);
         return undefined;
@@ -105,10 +83,6 @@ export default async function VendorDashboardPage({
         return null;
       }),
     ]);
-    const editable = await canEditCard(tenant, cards?.length, cardOwner).catch((error) => {
-      console.error('[velox] checking card access failed:', error);
-      return null;
-    });
     const qrUrl = buildQrCardUrl(tenant.slug);
     content = (
       <div className="space-y-6">
@@ -116,20 +90,7 @@ export default async function VendorDashboardPage({
         {cards ? <MyCardsPanel cards={cards} direct={Boolean(tenant.card_uid)} /> : (
           <p className="text-sm text-amber-200">Linked cards are unavailable. <Link href="/contact" className="underline">Contact support</Link></p>
         )}
-        {editable ? (
-          <>
-            <ProfileEditor key={profile.id} profile={profile} />
-            <TapModeSwitcher key={`${profile.tap_mode}:${profile.direct_redirect_url ?? ''}`} profile={profile} />
-          </>
-        ) : editable === null ? (
-          <p role="alert" className="text-sm text-amber-200">Card editing is temporarily unavailable. Try again later.</p>
-        ) : cards ? (
-          <section className="space-y-2 rounded-3xl border border-zinc-800 bg-zinc-900/70 p-5 sm:p-6">
-            <h2 className="font-bold text-white">Your card profile</h2>
-            <p className="text-sm text-zinc-300">Only the Velox Connect founder can update your card details, tap destination, and NFC card programming.</p>
-            <Link className="inline-block text-sm font-semibold text-emerald-300" href="/contact">Request a profile update</Link>
-          </section>
-        ) : null}
+        <CustomerCardSummary profile={profile} />
         <section className="rounded-3xl border border-zinc-800/90 bg-zinc-900/70 p-5 shadow-xl sm:p-6">
           <h2 className="text-base font-bold text-white">Share with a QR code</h2>
           <p className="mt-1 text-xs text-zinc-400">
@@ -196,7 +157,7 @@ export default async function VendorDashboardPage({
           <div className="min-w-0">
             <Link href="/" className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-400 hover:text-emerald-300">
               <ShieldCheck className="h-4 w-4 shrink-0" />
-              Velox Connect
+              Velox Connect • Customer Portal
             </Link>
             <h1 className="mt-1 break-words text-2xl font-bold text-white">Welcome, {profile?.full_name ?? tenant.full_name}</h1>
             <Link
@@ -209,23 +170,12 @@ export default async function VendorDashboardPage({
           </div>
 
           <div className="flex flex-wrap gap-2">
-            {isAdmin ? (
-              <Link
-                href="/owner"
-                className="inline-flex items-center gap-2 rounded-xl border border-sky-500/40 bg-sky-500/10 px-3.5 py-2 text-xs font-semibold text-sky-200 hover:bg-sky-500/20"
-              >
-                Owner console
-                {ownerTasks ? (
-                  <span className="rounded-full bg-amber-400 px-1.5 py-0.5 text-[10px] font-bold text-zinc-950">{ownerTasks} to do</span>
-                ) : null}
-              </Link>
-            ) : null}
             <Link
-              href="/directory"
-              className="inline-flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:bg-zinc-800"
+              href="/request"
+              className="inline-flex items-center gap-2 rounded-xl border border-cyan-500/40 bg-cyan-500/10 px-3.5 py-2 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/20"
             >
-              <Users className="h-4 w-4 shrink-0 text-emerald-400" />
-              Directory
+              <FileEdit className="h-4 w-4 shrink-0" />
+              Request card
             </Link>
             <Link
               href="/shop"
@@ -234,15 +184,13 @@ export default async function VendorDashboardPage({
               <ShoppingBag className="h-4 w-4 shrink-0 text-emerald-400" />
               Buy cards
             </Link>
-            {cardOwner ? (
-              <Link
-                href="/owner/clients"
-                className="inline-flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/20"
-              >
-                <Nfc className="h-4 w-4 shrink-0" />
-                Card clients
-              </Link>
-            ) : null}
+            <Link
+              href="/directory"
+              className="inline-flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:bg-zinc-800"
+            >
+              <Users className="h-4 w-4 shrink-0 text-emerald-400" />
+              Directory
+            </Link>
             <Link
               href="/checkin"
               className="inline-flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:bg-zinc-800"

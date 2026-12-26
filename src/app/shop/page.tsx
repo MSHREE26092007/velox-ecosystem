@@ -31,6 +31,15 @@ export default async function ShopPage() {
       title="NFC business cards"
       subtitle={`We prepare and link your card before delivery. Share your details with one tap.${checkout ? ' Pay by UPI.' : ''}`}
     >
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-cyan-500/30 bg-cyan-500/10 p-4 text-xs text-cyan-100">
+        <span>Already ordered or ready to share the links and websites for your NFC card?</span>
+        <Link
+          href="/request"
+          className="inline-flex shrink-0 items-center rounded-xl bg-cyan-400 px-3.5 py-2 font-bold text-zinc-950 hover:bg-cyan-300"
+        >
+          Request card details
+        </Link>
+      </div>
       {isAdmin ? (
         <Link
           href="/owner/shop"

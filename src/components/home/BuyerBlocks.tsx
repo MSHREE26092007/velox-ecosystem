@@ -104,6 +104,10 @@ export default function BuyerBlocks({ offer }: { offer: ShopOffer | null }) {
             </li>
           ))}
         </ol>
+        <Link href="/request" className={linkClass}>
+          Submit your card request
+          <ArrowRight className="h-4 w-4" />
+        </Link>
       </Block>
 
       <Block id="quick-answers" title="Quick answers" className="md:col-span-2 lg:col-span-1">

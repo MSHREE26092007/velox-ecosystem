@@ -89,7 +89,7 @@ export default async function OwnerConsolePage({ searchParams }: { searchParams:
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100">
       <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
-        <BackButton href="/dashboard" />
+        <BackButton href="/" />
         <header>
           <p className="text-xs font-bold uppercase tracking-wider text-sky-300">Velox owner console</p>
           <h1 className="mt-1 text-2xl font-bold text-white">Members &amp; their workspaces</h1>

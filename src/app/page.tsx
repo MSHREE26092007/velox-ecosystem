@@ -53,14 +53,17 @@ export default async function HomePage() {
             </span>
             Velox Connect
           </Link>
-          <div className="flex items-center gap-2 text-xs font-semibold">
-            <Link href="/shop" className="rounded-xl px-3 py-2 text-zinc-300 hover:text-white">
-              Shop
+          <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold sm:gap-2">
+            <Link href="/shop" className="rounded-xl px-2.5 py-2 text-zinc-300 hover:text-white sm:px-3">
+              Buy card
             </Link>
-            <Link href="/bulk-orders" className="hidden rounded-xl px-3 py-2 text-zinc-300 hover:text-white sm:inline-flex">
+            <Link href="/request" className="rounded-xl px-2.5 py-2 text-emerald-300 hover:text-emerald-200 sm:px-3">
+              Request card
+            </Link>
+            <Link href="/bulk-orders" className="hidden rounded-xl px-3 py-2 text-zinc-300 hover:text-white md:inline-flex">
               Bulk orders
             </Link>
-            <Link href="/directory" className="rounded-xl px-3 py-2 text-zinc-300 hover:text-white">
+            <Link href="/directory" className="hidden rounded-xl px-3 py-2 text-zinc-300 hover:text-white sm:inline-flex">
               Directory
             </Link>
             {user ? (
@@ -92,18 +95,21 @@ export default async function HomePage() {
                 The NFC business card for founders and business owners
               </h1>
               <p className="mt-3 max-w-2xl text-sm leading-relaxed text-zinc-400 sm:text-base">
-                One tap shares your details, catalog and payment options. The card itself stores only a short link, and everything
-                else lives in your private workspace in the cloud.
+                One tap shares your details, catalog and payment options. Submit your card details online, our founder approves it, and we securely program and deliver your NFC card.
               </p>
               <div className="mt-6 flex flex-wrap gap-3">
-                {/* Until the shop takes orders, a card starts with a free account. */}
                 {user ? (
                   <>
                     <ButtonLink main href="/dashboard">Open your dashboard</ButtonLink>
-                    {cardOwner ? <ButtonLink href="/owner/clients">Card clients</ButtonLink> : <ButtonLink href="/shop">Buy cards</ButtonLink>}
+                    {cardOwner ? <ButtonLink href="/owner/clients">Card clients</ButtonLink> : null}
+                    <ButtonLink href="/request">Request card</ButtonLink>
+                    <ButtonLink href="/shop">Buy card</ButtonLink>
                   </>
                 ) : (
-                  <ButtonLink main href={offer ? '/shop' : '/signup'}>Get your Velox card</ButtonLink>
+                  <>
+                    <ButtonLink main href="/shop">Buy card</ButtonLink>
+                    <ButtonLink href="/request">Request card</ButtonLink>
+                  </>
                 )}
                 <ButtonLink href="#how-it-works">See how it works</ButtonLink>
               </div>
@@ -188,8 +194,8 @@ export default async function HomePage() {
           </h2>
           <div className="mt-7 flex flex-wrap justify-center gap-3">
             {user ? <ButtonLink main href="/dashboard">Open your dashboard</ButtonLink> : null}
-            {offer ? <ButtonLink main={!user} href="/shop">Visit the card shop</ButtonLink> : null}
-            {user ? null : <ButtonLink main={!offer} href="/signup">Create your account</ButtonLink>}
+            <ButtonLink main={!user} href="/shop">Buy card</ButtonLink>
+            <ButtonLink href="/request">Request card</ButtonLink>
             {offer ? null : <ButtonLink href="/bulk-orders">Ask for a quote</ButtonLink>}
           </div>
         </div>
