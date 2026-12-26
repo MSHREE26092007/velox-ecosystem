@@ -119,6 +119,9 @@ export default async function OwnerConsolePage({ searchParams }: { searchParams:
                 <Link href="/owner/cards" className="inline-flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:bg-zinc-800">
                   Pre-written cards
                 </Link>
+                <Link href="/owner/saas" className="inline-flex items-center gap-2 rounded-xl border border-cyan-500/40 bg-cyan-500/10 px-3.5 py-2 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/20">
+                  SaaS &amp; Webhooks
+                </Link>
                 <CopyPortalLinkButton url={portalUrl} label="Share request site" />
               </>
             ) : null}

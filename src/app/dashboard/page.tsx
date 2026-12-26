@@ -2,25 +2,38 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { CreditCard, DoorOpen, Download, ExternalLink, FileEdit, LogOut, ShieldCheck, ShoppingBag, Users } from 'lucide-react';
 import { signOutAction } from '@/app/auth/actions';
+import { BookingManager } from '@/components/dashboard/BookingManager';
 import { CardStatsPanel } from '@/components/dashboard/CardStatsPanel';
+import { CrmPipelinePanel } from '@/components/dashboard/CrmPipelinePanel';
 import { CustomerCardSummary } from '@/components/dashboard/CustomerCardSummary';
 import { DirectoryOptIn } from '@/components/dashboard/DirectoryOptIn';
+import { DocumentsManager } from '@/components/dashboard/DocumentsManager';
 import { MyCardsPanel } from '@/components/dashboard/MyCardsPanel';
+import { PrivacyCenter } from '@/components/dashboard/PrivacyCenter';
 import { ProductManager } from '@/components/dashboard/ProductManager';
 import { ReceivedCatalogsList } from '@/components/dashboard/ReceivedCatalogsList';
 import { SavedContactsList } from '@/components/dashboard/SavedContactsList';
 import { WalletManager } from '@/components/dashboard/WalletManager';
 import { WorkspaceSearch } from '@/components/dashboard/WorkspaceSearch';
+import { ThemeToggle } from '@/components/site/ThemeToggle';
 import { PlatformSetupNotice } from '@/components/ui/AuthShell';
 import { QrCodePanel } from '@/components/ui/QrCodePanel';
 import { listMemberCards } from '@/lib/platform/card-codes';
 import { loadCardStats } from '@/lib/platform/card-stats';
 import { getDirectoryListing } from '@/lib/platform/control-plane';
 import { getControlPlaneEnv, missingPlatformSettings } from '@/lib/platform/env';
+import {
+  getBookingSettings,
+  listAppointments,
+  listSalesDocuments,
+  listSmartLinks,
+  listTenantPrivacyData,
+  loadCrmMap,
+} from '@/lib/platform/saas';
 import { requireActiveTenant } from '@/lib/platform/session';
 import { getTenantDb } from '@/lib/platform/tenant-db';
 import { loadLeads, loadProducts, loadProfile, loadSavedContacts, loadWalletLedger } from '@/lib/platform/workspace';
-import { buildQrCardUrl, buildVeloxCardUrl } from '@/lib/validators/velox';
+import { buildQrCardUrl, buildVeloxCardUrl, VELOX_SITE_ORIGIN } from '@/lib/validators/velox';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Customer Portal | Velox Connect' };
@@ -28,7 +41,10 @@ export const metadata = { title: 'Customer Portal | Velox Connect' };
 const TABS = [
   { id: 'card', label: 'My Card' },
   { id: 'catalog', label: 'Catalog' },
-  { id: 'leads', label: 'Leads' },
+  { id: 'leads', label: 'Leads & CRM' },
+  { id: 'bookings', label: 'Bookings' },
+  { id: 'quotes', label: 'Quotes & GST' },
+  { id: 'privacy', label: 'Privacy & Links' },
   { id: 'contacts', label: 'Contacts' },
   { id: 'wallets', label: 'Wallets' },
   { id: 'search', label: 'Search' },
@@ -135,10 +151,38 @@ export default async function VendorDashboardPage({
   } else if (tab === 'catalog') {
     content = <ProductManager initialProducts={await loadProducts(db, ownerId)} />;
   } else if (tab === 'leads') {
+    const [leads, crmMap] = await Promise.all([loadLeads(db, ownerId), loadCrmMap(tenant.id).catch(() => ({}))]);
     content = (
-      <ReceivedCatalogsList
-        vendorName={tenant.business_name || tenant.full_name}
-        initialConnections={await loadLeads(db, ownerId)}
+      <div className="space-y-6">
+        <CrmPipelinePanel leads={leads} initialCrm={crmMap} />
+        <ReceivedCatalogsList
+          vendorName={tenant.business_name || tenant.full_name}
+          initialConnections={leads}
+        />
+      </div>
+    );
+  } else if (tab === 'bookings') {
+    const [settings, appointments] = await Promise.all([
+      getBookingSettings(tenant.id),
+      listAppointments(tenant.id).catch(() => []),
+    ]);
+    content = <BookingManager initialSettings={settings} initialAppointments={appointments} slug={tenant.slug} />;
+  } else if (tab === 'quotes') {
+    const docs = await listSalesDocuments(tenant.id).catch(() => []);
+    content = <DocumentsManager initialDocs={docs} />;
+  } else if (tab === 'privacy') {
+    const [smartLinks, privacyData] = await Promise.all([
+      listSmartLinks(tenant.id).catch(() => []),
+      listTenantPrivacyData(tenant.id).catch(() => ({ consents: [], deletions: [], verifications: [] })),
+    ]);
+    content = (
+      <PrivacyCenter
+        initialLinks={smartLinks}
+        consents={privacyData.consents}
+        deletions={privacyData.deletions}
+        verifications={privacyData.verifications}
+        businessNameDefault={tenant.business_name || tenant.full_name}
+        siteOrigin={VELOX_SITE_ORIGIN}
       />
     );
   } else if (tab === 'contacts') {
@@ -205,6 +249,7 @@ export default async function VendorDashboardPage({
               <CreditCard className="h-4 w-4 shrink-0" />
               Velox Pay POS
             </Link>
+            <ThemeToggle />
             <form action={signOutAction}>
               <button
                 type="submit"

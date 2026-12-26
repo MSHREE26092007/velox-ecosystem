@@ -258,3 +258,45 @@ html:not(.nfc-cursor-on) .nfc-cursor-ring {
     transform: translate3d(0, 0, -80px) rotateX(12deg) rotateY(-18deg) rotateZ(-5deg);
   }
 }
+/* Clean global light mode overrides (preserves natural photos & crisp black-on-white QR codes). */
+html.velox-light,
+html.velox-light body {
+  background-color: #f4f4f5 !important;
+  color: #18181b !important;
+}
+
+html.velox-light .bg-zinc-950,
+html.velox-light .bg-zinc-950\/75,
+html.velox-light .bg-zinc-950\/80,
+html.velox-light .bg-zinc-950\/90 {
+  background-color: rgba(244, 244, 245, 0.94) !important;
+}
+
+html.velox-light .bg-zinc-900,
+html.velox-light .bg-zinc-900\/70,
+html.velox-light .bg-zinc-900\/75,
+html.velox-light .bg-zinc-900\/80,
+html.velox-light .bg-zinc-900\/85,
+html.velox-light .bg-zinc-900\/90 {
+  background-color: rgba(255, 255, 255, 0.92) !important;
+}
+
+html.velox-light .text-white,
+html.velox-light .text-zinc-100 {
+  color: #18181b !important;
+}
+
+html.velox-light .text-zinc-200,
+html.velox-light .text-zinc-300 {
+  color: #3f3f46 !important;
+}
+
+html.velox-light .text-zinc-400 {
+  color: #52525b !important;
+}
+
+html.velox-light .border-zinc-800,
+html.velox-light .border-zinc-800\/90,
+html.velox-light .border-zinc-700 {
+  border-color: #d4d4d8 !important;
+}

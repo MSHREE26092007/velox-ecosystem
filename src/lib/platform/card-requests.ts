@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { readCardLinks } from '@/lib/card-links';
 import { getControlPlaneAdmin, isPlatformAdmin, isSlugTaken } from '@/lib/platform/control-plane';
 import { DEFAULT_TENANT_REGION, getProvisioningBase } from '@/lib/platform/env';
+import { dispatchWebhookEvent, logAudit } from '@/lib/platform/saas';
 import { ActionError } from '@/lib/platform/session';
 import { CARD_CODE_ALPHABET } from '@/lib/validators/velox';
 import {
@@ -164,6 +165,23 @@ export async function createPublicCardRequest(
     console.error('[velox] inserting card request failed:', insertError.message);
     return { ok: false, status: 500, error: 'Could not save your request. Please try again.' };
   }
+
+  await Promise.all([
+    logAudit({
+      actorLabel: input.owner_email,
+      action: 'card_request.created',
+      targetType: 'card_request',
+      targetId: referenceCode,
+      details: { requested_slug: input.requested_slug, source: meta.source || 'request-portal' },
+    }),
+    dispatchWebhookEvent('card_request.created', {
+      reference_code: referenceCode,
+      full_name: input.full_name,
+      business_name: input.business_name || null,
+      owner_email: input.owner_email,
+      requested_slug: input.requested_slug,
+    }).catch((err) => console.error('[velox] webhook dispatch failed:', err)),
+  ]);
 
   return {
     ok: true,
@@ -372,6 +390,22 @@ export async function approveCardRequest(
       updated_at: now,
     })
     .eq('id', id);
+
+  await Promise.all([
+    logAudit({
+      actorUserId: ownerUserId,
+      action: 'card_request.approved',
+      targetType: 'tenant',
+      targetId: tenant.id as string,
+      details: { reference_code: req.reference_code, slug: tenant.slug },
+    }),
+    dispatchWebhookEvent('card_request.approved', {
+      reference_code: req.reference_code,
+      tenant_id: tenant.id,
+      slug: tenant.slug,
+      owner_email: req.owner_email,
+    }).catch((err) => console.error('[velox] webhook dispatch failed:', err)),
+  ]);
 
   return { tenantId: tenant.id as string, slug: tenant.slug as string };
 }

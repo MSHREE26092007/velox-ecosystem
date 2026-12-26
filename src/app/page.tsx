@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { ArrowRight, CreditCard, Database, FileText, Inbox, Nfc, Search, ShieldCheck, type LucideIcon } from 'lucide-react';
+import { ThemeToggle } from '@/components/site/ThemeToggle';
 import BuyerBlocks from '@/components/home/BuyerBlocks';
 import HomeStory from '@/components/home/HomeStory';
 import { HOME_FEATURES, type FeatureId } from '@/lib/home/features';
@@ -66,6 +67,7 @@ export default async function HomePage() {
             <Link href="/directory" className="hidden rounded-xl px-3 py-2 text-zinc-300 hover:text-white sm:inline-flex">
               Directory
             </Link>
+            <ThemeToggle />
             {user ? (
               <a href="/dashboard" className="rounded-xl bg-emerald-500 px-3.5 py-2 font-bold text-zinc-950 hover:bg-emerald-400">
                 Open dashboard

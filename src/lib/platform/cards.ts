@@ -56,7 +56,21 @@ export const loadPublicCard = cache(async (rawSlug: string): Promise<CardLookup>
       ...product,
       price: Number(product.price),
     }));
-    return { status: 'ok', tenant, profile: { ...toVendorProfile(profileResult.data), products } };
+    const baseProfile: VendorProfile = { ...toVendorProfile(profileResult.data), products };
+    if (tenant.database_mode === 'shared') {
+      const extra = await db
+        .from('profiles')
+        .select('card_theme, verification_status, gst_number, msme_number')
+        .eq('id', tenant.owner_user_id)
+        .maybeSingle();
+      if (extra.data) {
+        baseProfile.card_theme = (extra.data.card_theme as VendorProfile['card_theme']) || 'emerald';
+        baseProfile.verification_status = (extra.data.verification_status as VendorProfile['verification_status']) || 'unverified';
+        baseProfile.gst_number = (extra.data.gst_number as string | null) ?? null;
+        baseProfile.msme_number = (extra.data.msme_number as string | null) ?? null;
+      }
+    }
+    return { status: 'ok', tenant, profile: baseProfile };
   } catch (error) {
     console.error(`[velox] card ${slug} could not be loaded from its database:`, error);
     return { status: 'unavailable' };

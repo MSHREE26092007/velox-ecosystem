@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { dbError, runAction } from '@/lib/platform/action-result';
 import { loadPublicCard } from '@/lib/platform/cards';
 import { enforceRateLimit } from '@/lib/platform/rate-limit';
+import { recordConsent } from '@/lib/platform/saas';
 import { ActionError, actionTenant, getMyTenant, getSessionUser } from '@/lib/platform/session';
 import { getTenantDb, getTenantUploadTarget } from '@/lib/platform/tenant-db';
 import {
@@ -100,6 +101,13 @@ export async function submitLeadAction(
       visitor_slug: visitorSlug,
     });
     if (error) dbError('Could not send your details', error);
+    await recordConsent({
+      tenantId: card.tenant.id,
+      subjectEmail: values.customer_email || null,
+      subjectPhone: values.customer_phone || null,
+      purpose: 'lead_exchange',
+      granted: true,
+    }).catch(() => undefined);
     return undefined;
   });
 }

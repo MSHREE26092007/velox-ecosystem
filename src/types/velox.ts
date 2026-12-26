@@ -16,6 +16,9 @@ export interface CatalogProduct {
   sku: string | null;
   is_active: boolean;
   sort_order?: number;
+  stock_qty?: number | null;
+  low_stock_threshold?: number | null;
+  hsn_code?: string | null;
 }
 
 export interface VendorProfile {
@@ -42,6 +45,10 @@ export interface VendorProfile {
   /** Social media, shop, payment, map and document links, in the member's order. */
   links: CardLink[];
   products?: CatalogProduct[];
+  card_theme?: 'emerald' | 'obsidian' | 'gold' | 'ocean' | 'light';
+  verification_status?: 'unverified' | 'pending' | 'verified' | 'rejected';
+  gst_number?: string | null;
+  msme_number?: string | null;
 }
 
 export interface ConnectionLead {

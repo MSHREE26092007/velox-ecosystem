@@ -59,6 +59,7 @@ import {
   WhatsAppLogo,
 } from '@/components/profile/CardLinks';
 import { FloatingNfcCards } from '@/components/site/FloatingNfcCards';
+import { BookMeetingCard } from '@/components/profile/BookMeetingCard';
 import { isFolderUrl, isGoogleDriveUrl, isWebsiteLabel, readCardLinks } from '@/lib/card-links';
 import type { CatalogProduct, VendorProfile } from '@/types/velox';
 
@@ -297,13 +298,25 @@ export function VeloxProfileHub({ profile }: VeloxProfileHubProps) {
       extraWebsites.length > 0
   );
 
+  const theme = profile.card_theme ?? 'emerald';
+  const bannerClass =
+    theme === 'gold'
+      ? 'from-amber-500/40 via-zinc-900/95 to-yellow-600/25'
+      : theme === 'ocean'
+        ? 'from-sky-500/40 via-zinc-900/95 to-indigo-600/30'
+        : theme === 'obsidian'
+          ? 'from-zinc-700/40 via-zinc-950 to-zinc-800/40'
+          : theme === 'light'
+            ? 'from-emerald-200 via-white to-cyan-100'
+            : 'from-emerald-600/40 via-zinc-900/95 to-cyan-600/30';
+
   return (
-    <div className="relative min-h-screen overflow-x-clip bg-zinc-950 pb-32 text-zinc-100">
+    <div className={`relative min-h-screen overflow-x-clip pb-32 ${theme === 'light' ? 'velox-light bg-zinc-100 text-zinc-900' : 'bg-zinc-950 text-zinc-100'}`}>
       <FloatingNfcCards variant="profile" />
 
       <div className="relative z-10">
         {/* Top Ambient Hero Banner — reserves room so the brand badge and photo never overlap */}
-        <div className="relative flex flex-col items-center overflow-hidden bg-gradient-to-br from-emerald-600/40 via-zinc-900/95 to-cyan-600/30 px-4 pb-28 pt-6 sm:pb-32 sm:pt-7">
+        <div className={`relative flex flex-col items-center overflow-hidden bg-gradient-to-br px-4 pb-28 pt-6 sm:pb-32 sm:pt-7 ${bannerClass}`}>
           <div className="pointer-events-none absolute -top-12 left-1/2 h-48 w-96 -translate-x-1/2 rounded-full bg-emerald-400/20 blur-3xl" />
           <span className="relative z-10 inline-flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-zinc-950/65 px-4 py-1.5 text-[11px] font-bold uppercase tracking-[0.2em] text-emerald-300 backdrop-blur-md">
             <Nfc className="h-3.5 w-3.5" />
@@ -350,6 +363,13 @@ export function VeloxProfileHub({ profile }: VeloxProfileHubProps) {
                   {[profile.job_title, profile.business_name].filter(Boolean).join(' • ')}
                 </p>
               )}
+
+              {profile.verification_status === 'verified' ? (
+                <span className="mt-2 inline-flex items-center gap-1 rounded-full border border-cyan-500/40 bg-cyan-500/15 px-3 py-0.5 text-[11px] font-bold text-cyan-200">
+                  <BadgeCheck className="h-3.5 w-3.5" />
+                  Verified Business{profile.gst_number ? ' • GST' : profile.msme_number ? ' • MSME' : ''}
+                </span>
+              ) : null}
 
               {profile.location && (
                 <p className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-950/70 px-3 py-1 text-xs text-zinc-300">
@@ -792,6 +812,8 @@ export function VeloxProfileHub({ profile }: VeloxProfileHubProps) {
               </div>
             )}
           </section>
+
+          <BookMeetingCard slug={profile.slug} ownerName={profile.full_name} />
 
           {/* Brand Footer Pill */}
           <footer className="pb-4 pt-2 text-center">
