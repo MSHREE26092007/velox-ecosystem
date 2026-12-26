@@ -61,7 +61,9 @@ import {
 import { FloatingNfcCards } from '@/components/site/FloatingNfcCards';
 import { BookMeetingCard } from '@/components/profile/BookMeetingCard';
 import { CardAiVoiceWidget } from '@/components/profile/CardAiVoiceWidget';
+import { CardAdvancedExtras } from '@/components/profile/CardAdvancedExtras';
 import { isFolderUrl, isGoogleDriveUrl, isWebsiteLabel, readCardLinks } from '@/lib/card-links';
+import { getCardLabels, type CardLang } from '@/lib/i18n/card-labels';
 import { evaluateSmartRules } from '@/lib/profiles/templates';
 import type { CatalogProduct, VendorProfile } from '@/types/velox';
 
@@ -69,9 +71,17 @@ interface VeloxProfileHubProps {
   profile: VendorProfile;
   aiConfigured?: boolean;
   googleWalletConfigured?: boolean;
+  lang?: CardLang;
+  visitorCity?: string;
 }
 
-export function VeloxProfileHub({ profile, aiConfigured = false, googleWalletConfigured = false }: VeloxProfileHubProps) {
+export function VeloxProfileHub({
+  profile,
+  aiConfigured = false,
+  googleWalletConfigured = false,
+  lang = 'en',
+  visitorCity,
+}: VeloxProfileHubProps) {
   // Signed-in Velox members get a prefilled form and "Save to my contacts".
   const [viewer, setViewer] = useState<ViewerContext | null>(null);
   const [savingContact, setSavingContact] = useState(false);
@@ -837,9 +847,18 @@ export function VeloxProfileHub({ profile, aiConfigured = false, googleWalletCon
                   aiConfigured={aiConfigured}
                   googleWalletConfigured={googleWalletConfigured}
                 />
+                {lang !== 'en' || visitorCity ? (
+                  <p className="text-center text-[11px] text-zinc-500">
+                    {[lang !== 'en' ? `${getCardLabels(lang).catalog} · ${lang.toUpperCase()}` : '', visitorCity ? `Near ${decodeURIComponent(visitorCity)}` : '']
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </p>
+                ) : null}
               </>
             );
           })()}
+
+          <CardAdvancedExtras slug={profile.slug} ownerName={profile.full_name} />
 
           <BookMeetingCard slug={profile.slug} ownerName={profile.full_name} />
 

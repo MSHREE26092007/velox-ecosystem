@@ -11,10 +11,12 @@ import { DocumentsManager } from '@/components/dashboard/DocumentsManager';
 import { GrowthAiPanel } from '@/components/dashboard/GrowthAiPanel';
 import { MyCardsPanel } from '@/components/dashboard/MyCardsPanel';
 import { NetworkingEventsPanel } from '@/components/dashboard/NetworkingEventsPanel';
+import { NetworkingHubPanel } from '@/components/dashboard/NetworkingHubPanel';
 import { PrivacyCenter } from '@/components/dashboard/PrivacyCenter';
 import { ProductManager } from '@/components/dashboard/ProductManager';
 import { ReceivedCatalogsList } from '@/components/dashboard/ReceivedCatalogsList';
 import { SavedContactsList } from '@/components/dashboard/SavedContactsList';
+import { SecurityTrustPanel } from '@/components/dashboard/SecurityTrustPanel';
 import { WalletManager } from '@/components/dashboard/WalletManager';
 import { WorkspaceSearch } from '@/components/dashboard/WorkspaceSearch';
 import { ThemeToggle } from '@/components/site/ThemeToggle';
@@ -23,8 +25,9 @@ import { QrCodePanel } from '@/components/ui/QrCodePanel';
 import { getIntegrationStatuses } from '@/lib/integrations/status';
 import { listMemberCards } from '@/lib/platform/card-codes';
 import { loadCardStats } from '@/lib/platform/card-stats';
-import { getDirectoryListing } from '@/lib/platform/control-plane';
+import { getControlPlaneAdmin, getDirectoryListing } from '@/lib/platform/control-plane';
 import { getControlPlaneEnv, missingPlatformSettings } from '@/lib/platform/env';
+import { loadNetworkingHubData, loadRevenueAttribution } from '@/lib/platform/features50';
 import { listNetworkingEventsWithMatches, loadGrowthSummary } from '@/lib/platform/growth';
 import {
   getBookingSettings,
@@ -49,7 +52,9 @@ const TABS = [
   { id: 'bookings', label: 'Bookings' },
   { id: 'quotes', label: 'Quotes & GST' },
   { id: 'growth', label: 'Growth & AI' },
+  { id: 'network', label: 'Network' },
   { id: 'events', label: 'Events' },
+  { id: 'trust', label: 'Trust & Docs' },
   { id: 'privacy', label: 'Privacy & Links' },
   { id: 'contacts', label: 'Contacts' },
   { id: 'wallets', label: 'Wallets' },
@@ -174,8 +179,23 @@ export default async function VendorDashboardPage({
     ]);
     content = <BookingManager initialSettings={settings} initialAppointments={appointments} slug={tenant.slug} />;
   } else if (tab === 'quotes') {
-    const docs = await listSalesDocuments(tenant.id).catch(() => []);
-    content = <DocumentsManager initialDocs={docs} />;
+    const [docs, rev] = await Promise.all([
+      listSalesDocuments(tenant.id).catch(() => []),
+      loadRevenueAttribution(tenant.id).catch(() => null),
+    ]);
+    content = (
+      <div className="space-y-6">
+        {rev ? (
+          <section className="grid gap-3 sm:grid-cols-4 text-xs">
+            <div className="rounded-2xl border border-zinc-800 bg-zinc-900/75 p-4"><p className="text-zinc-400">Invoiced Revenue</p><p className="mt-1 font-mono text-lg font-extrabold text-emerald-300">₹{rev.invoicedTotal.toLocaleString('en-IN')}</p></div>
+            <div className="rounded-2xl border border-zinc-800 bg-zinc-900/75 p-4"><p className="text-zinc-400">Open Quotes</p><p className="mt-1 font-mono text-lg font-extrabold text-cyan-300">₹{rev.quotedTotal.toLocaleString('en-IN')}</p></div>
+            <div className="rounded-2xl border border-zinc-800 bg-zinc-900/75 p-4"><p className="text-zinc-400">Online Paid</p><p className="mt-1 font-mono text-lg font-extrabold text-amber-300">₹{rev.onlinePaidTotal.toLocaleString('en-IN')}</p></div>
+            <div className="rounded-2xl border border-zinc-800 bg-zinc-900/75 p-4"><p className="text-zinc-400">Attribution (NFC / QR)</p><p className="mt-1 font-mono text-lg font-extrabold text-white">{rev.nfcTaps} / {rev.qrScans}</p></div>
+          </section>
+        ) : null}
+        <DocumentsManager initialDocs={docs} />
+      </div>
+    );
   } else if (tab === 'growth') {
     const statuses = getIntegrationStatuses();
     const summary = await loadGrowthSummary(tenant.id, tenant.slug);
@@ -189,9 +209,25 @@ export default async function VendorDashboardPage({
         initial={summary}
       />
     );
+  } else if (tab === 'network') {
+    const hub = await loadNetworkingHubData(tenant.id);
+    content = <NetworkingHubPanel siteOrigin={VELOX_SITE_ORIGIN} initial={hub} />;
   } else if (tab === 'events') {
     const events = await listNetworkingEventsWithMatches(tenant.id).catch(() => []);
     content = <NetworkingEventsPanel initialEvents={events} />;
+  } else if (tab === 'trust') {
+    const admin = getControlPlaneAdmin();
+    const [creds, docs] = await Promise.all([
+      admin.from('professional_credentials').select('id, title, issuer, credential_code, status, signer_key_id').eq('tenant_id', tenant.id).order('created_at', { ascending: false }),
+      admin.from('secure_documents').select('id, token, title, sha256_hex, download_count, max_downloads, expires_at').eq('tenant_id', tenant.id).order('created_at', { ascending: false }),
+    ]);
+    content = (
+      <SecurityTrustPanel
+        siteOrigin={VELOX_SITE_ORIGIN}
+        credentials={(creds.data ?? []) as Array<{ id: string; title: string; issuer: string; credential_code: string | null; status: string; signer_key_id: string | null }>}
+        documents={(docs.data ?? []) as Array<{ id: string; token: string; title: string; sha256_hex: string | null; download_count: number; max_downloads: number | null; expires_at: string | null }>}
+      />
+    );
   } else if (tab === 'privacy') {
     const [smartLinks, privacyData] = await Promise.all([
       listSmartLinks(tenant.id).catch(() => []),

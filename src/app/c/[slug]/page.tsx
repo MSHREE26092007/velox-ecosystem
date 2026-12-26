@@ -121,6 +121,13 @@ export default async function VendorCardPage({ params, searchParams }: ProfilePa
     redirect(profile.direct_redirect_url);
   }
 
+  const hdrs = await headers();
+  const { detectCardLang } = await import('@/lib/i18n/card-labels');
+  const lang = detectCardLang(hdrs.get('accept-language'));
+  const visitorCity = hdrs.get('x-vercel-ip-city') ?? undefined;
+  const { recordHeatmapHit } = await import('@/lib/platform/features50');
+  after(() => recordHeatmapHit(card.tenant.id).catch(() => undefined));
+
   const statuses = (await import('@/lib/integrations/status')).getIntegrationStatuses();
   const aiConfigured = Boolean(statuses.find((s) => s.id === 'ai')?.configured);
   const googleWalletConfigured = Boolean(statuses.find((s) => s.id === 'google_wallet')?.configured);
@@ -134,6 +141,8 @@ export default async function VendorCardPage({ params, searchParams }: ProfilePa
         profile={toPublicProfile(profile)}
         aiConfigured={aiConfigured}
         googleWalletConfigured={googleWalletConfigured}
+        lang={lang}
+        visitorCity={visitorCity}
       />
     </>
   );
