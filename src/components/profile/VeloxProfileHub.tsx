@@ -62,6 +62,10 @@ import { FloatingNfcCards } from '@/components/site/FloatingNfcCards';
 import { BookMeetingCard } from '@/components/profile/BookMeetingCard';
 import { CardAiVoiceWidget } from '@/components/profile/CardAiVoiceWidget';
 import { CardAdvancedExtras } from '@/components/profile/CardAdvancedExtras';
+import { CinematicWelcome } from '@/components/experience/CinematicWelcome';
+import { CardExperienceSections, type PublicExperiencePayload } from '@/components/experience/CardExperienceSections';
+import { checkBusinessAnniversary } from '@/lib/experience/greetings';
+import type { SignatureSoundId } from '@/lib/experience/signature-sounds';
 import { isFolderUrl, isGoogleDriveUrl, isWebsiteLabel, readCardLinks } from '@/lib/card-links';
 import { getCardLabels, type CardLang } from '@/lib/i18n/card-labels';
 import { evaluateSmartRules } from '@/lib/profiles/templates';
@@ -73,6 +77,7 @@ interface VeloxProfileHubProps {
   googleWalletConfigured?: boolean;
   lang?: CardLang;
   visitorCity?: string;
+  experience?: PublicExperiencePayload | null;
 }
 
 export function VeloxProfileHub({
@@ -81,6 +86,7 @@ export function VeloxProfileHub({
   googleWalletConfigured = false,
   lang = 'en',
   visitorCity,
+  experience = null,
 }: VeloxProfileHubProps) {
   // Signed-in Velox members get a prefilled form and "Save to my contacts".
   const [viewer, setViewer] = useState<ViewerContext | null>(null);
@@ -327,6 +333,21 @@ export function VeloxProfileHub({
   return (
     <div className={`relative min-h-screen overflow-x-clip pb-32 ${theme === 'light' ? 'velox-light bg-zinc-100 text-zinc-900' : 'bg-zinc-950 text-zinc-100'}`}>
       <FloatingNfcCards variant="profile" />
+      {experience?.meta?.welcome_enabled !== false ? (
+        <CinematicWelcome
+          slug={profile.slug}
+          ownerName={profile.full_name}
+          businessName={profile.business_name}
+          welcomeMessage={experience?.meta?.welcome_message as string | null}
+          soundId={((experience?.meta?.signature_sound as SignatureSoundId) || 'velvet_chime')}
+          anniversary={checkBusinessAnniversary(
+            experience?.meta?.founded_on as string | null,
+            Boolean(experience?.meta?.anniversary_override)
+          )}
+          signatureText={experience?.meta?.signature_text as string | null}
+          signatureStyle={(experience?.meta?.signature_style as 'script' | 'crest' | 'monogram' | undefined) ?? 'script'}
+        />
+      ) : null}
 
       <div className="relative z-10">
         {/* Top Ambient Hero Banner — reserves room so the brand badge and photo never overlap */}
@@ -859,6 +880,10 @@ export function VeloxProfileHub({
           })()}
 
           <CardAdvancedExtras slug={profile.slug} ownerName={profile.full_name} />
+
+          {experience ? (
+            <CardExperienceSections slug={profile.slug} ownerName={profile.full_name} data={experience} />
+          ) : null}
 
           <BookMeetingCard slug={profile.slug} ownerName={profile.full_name} />
 

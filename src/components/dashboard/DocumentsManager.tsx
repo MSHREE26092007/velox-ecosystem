@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useState, useTransition } from 'react';
 import { FileText, Plus, Printer, Trash2 } from 'lucide-react';
+import { createQuotePublicLinkAction } from '@/app/dashboard/experience-actions';
 import { convertQuoteToInvoiceAction } from '@/app/dashboard/features50-actions';
 import { createSalesDocumentAction, updateSalesDocumentStatusAction } from '@/app/dashboard/saas-actions';
 import { Field, Notice, PrimaryButton, TextArea, TextInput } from '@/components/ui/form';
@@ -284,23 +285,42 @@ export function DocumentsManager({
                     ))}
                   </select>
                   {doc.doc_type === 'quotation' ? (
-                    <button
-                      type="button"
-                      disabled={pending}
-                      onClick={() => {
-                        startTransition(async () => {
-                          const res = await convertQuoteToInvoiceAction(doc.id);
-                          if (!res.ok) setNotice({ tone: 'error', text: res.error });
-                          else {
-                            setNotice({ tone: 'success', text: `Converted to invoice ${res.data.docNumber}!` });
-                            window.location.reload();
-                          }
-                        });
-                      }}
-                      className="rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-2.5 py-1.5 font-bold text-cyan-200 hover:bg-cyan-500/20"
-                    >
-                      Convert → Invoice
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        disabled={pending}
+                        onClick={() => {
+                          startTransition(async () => {
+                            const res = await createQuotePublicLinkAction(doc.id);
+                            if (res.ok) {
+                              const url = `${window.location.origin}/q/${res.data.token}`;
+                              await navigator.clipboard.writeText(url).catch(() => undefined);
+                              setNotice({ tone: 'success', text: `Accept link copied: ${url}` });
+                            } else setNotice({ tone: 'error', text: res.error });
+                          });
+                        }}
+                        className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 font-bold text-amber-200 hover:bg-amber-500/20"
+                      >
+                        Share Quote
+                      </button>
+                      <button
+                        type="button"
+                        disabled={pending}
+                        onClick={() => {
+                          startTransition(async () => {
+                            const res = await convertQuoteToInvoiceAction(doc.id);
+                            if (!res.ok) setNotice({ tone: 'error', text: res.error });
+                            else {
+                              setNotice({ tone: 'success', text: `Converted to invoice ${res.data.docNumber}!` });
+                              window.location.reload();
+                            }
+                          });
+                        }}
+                        className="rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-2.5 py-1.5 font-bold text-cyan-200 hover:bg-cyan-500/20"
+                      >
+                        Convert → Invoice
+                      </button>
+                    </>
                   ) : null}
                   <Link
                     href={`/dashboard/documents/${doc.id}`}

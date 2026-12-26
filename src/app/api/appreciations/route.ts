@@ -1,0 +1,43 @@
+import { NextResponse } from 'next/server';
+import { z } from 'zod';
+import { loadPublicCard } from '@/lib/platform/cards';
+import { getControlPlaneAdmin } from '@/lib/platform/control-plane';
+import { notifyTenant } from '@/lib/platform/experience';
+import { enforceRateLimit } from '@/lib/platform/rate-limit';
+
+export const dynamic = 'force-dynamic';
+
+const schema = z.object({
+  slug: z.string().trim().min(1).max(80),
+  authorName: z.string().trim().min(2).max(100),
+  authorCompany: z.string().trim().max(100).optional(),
+  message: z.string().trim().min(4).max(400),
+  rating: z.coerce.number().int().min(1).max(5).default(5),
+});
+
+export async function POST(req: Request) {
+  const parsed = schema.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) return NextResponse.json({ ok: false, error: 'Please share your name and appreciation message.' }, { status: 400 });
+  const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'anon';
+  await enforceRateLimit(`apprec:${ip}`, 6, 60);
+
+  const card = await loadPublicCard(parsed.data.slug);
+  if (card.status !== 'ok') return NextResponse.json({ ok: false, error: 'Card not found.' }, { status: 404 });
+
+  await getControlPlaneAdmin().from('appreciation_notes').insert({
+    tenant_id: card.tenant.id,
+    author_name: parsed.data.authorName,
+    author_company: parsed.data.authorCompany || null,
+    message: parsed.data.message,
+    rating: parsed.data.rating,
+    status: 'pending',
+  });
+  await notifyTenant({
+    tenantId: card.tenant.id,
+    kind: 'appreciation',
+    title: `New appreciation note from ${parsed.data.authorName}`,
+    body: 'Approve in Identity tab to display on your card.',
+    href: '/dashboard?tab=identity',
+  });
+  return NextResponse.json({ ok: true, message: 'Thank you! Your appreciation note is awaiting owner approval.' });
+}

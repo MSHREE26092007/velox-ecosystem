@@ -21,6 +21,12 @@ export default async function OwnerSaasPage() {
           <BackButton href="/owner" />
           <div className="flex flex-wrap items-center gap-2">
             <a
+              href="/owner/experience"
+              className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2 text-xs font-bold text-amber-200 hover:bg-amber-500/20"
+            >
+              Experience Admin →
+            </a>
+            <a
               href="/owner/security"
               className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2 text-xs font-bold text-emerald-200 hover:bg-emerald-500/20"
             >

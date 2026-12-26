@@ -2,6 +2,7 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { CreditCard, DoorOpen, Download, ExternalLink, FileEdit, LogOut, ShieldCheck, ShoppingBag, Users } from 'lucide-react';
 import { signOutAction } from '@/app/auth/actions';
+import { ArcadeGrowthPanel } from '@/components/dashboard/ArcadeGrowthPanel';
 import { BookingManager } from '@/components/dashboard/BookingManager';
 import { CardStatsPanel } from '@/components/dashboard/CardStatsPanel';
 import { CrmPipelinePanel } from '@/components/dashboard/CrmPipelinePanel';
@@ -9,9 +10,11 @@ import { CustomerCardSummary } from '@/components/dashboard/CustomerCardSummary'
 import { DirectoryOptIn } from '@/components/dashboard/DirectoryOptIn';
 import { DocumentsManager } from '@/components/dashboard/DocumentsManager';
 import { GrowthAiPanel } from '@/components/dashboard/GrowthAiPanel';
+import { IdentityStudioPanel } from '@/components/dashboard/IdentityStudioPanel';
 import { MyCardsPanel } from '@/components/dashboard/MyCardsPanel';
 import { NetworkingEventsPanel } from '@/components/dashboard/NetworkingEventsPanel';
 import { NetworkingHubPanel } from '@/components/dashboard/NetworkingHubPanel';
+import { OpsWorkspacePanel } from '@/components/dashboard/OpsWorkspacePanel';
 import { PrivacyCenter } from '@/components/dashboard/PrivacyCenter';
 import { ProductManager } from '@/components/dashboard/ProductManager';
 import { ReceivedCatalogsList } from '@/components/dashboard/ReceivedCatalogsList';
@@ -27,6 +30,12 @@ import { listMemberCards } from '@/lib/platform/card-codes';
 import { loadCardStats } from '@/lib/platform/card-stats';
 import { getControlPlaneAdmin, getDirectoryListing } from '@/lib/platform/control-plane';
 import { getControlPlaneEnv, missingPlatformSettings } from '@/lib/platform/env';
+import {
+  computeBadgeProgress,
+  loadProfileExperienceMeta,
+  loadTenantArcadeData,
+  loadTenantOpsData,
+} from '@/lib/platform/experience';
 import { loadNetworkingHubData, loadRevenueAttribution } from '@/lib/platform/features50';
 import { listNetworkingEventsWithMatches, loadGrowthSummary } from '@/lib/platform/growth';
 import {
@@ -51,6 +60,9 @@ const TABS = [
   { id: 'leads', label: 'Leads & CRM' },
   { id: 'bookings', label: 'Bookings' },
   { id: 'quotes', label: 'Quotes & GST' },
+  { id: 'ops', label: 'Ops & Queue' },
+  { id: 'identity', label: 'Identity Studio' },
+  { id: 'arcade', label: 'XP & Club' },
   { id: 'growth', label: 'Growth & AI' },
   { id: 'network', label: 'Network' },
   { id: 'events', label: 'Events' },
@@ -195,6 +207,43 @@ export default async function VendorDashboardPage({
         ) : null}
         <DocumentsManager initialDocs={docs} />
       </div>
+    );
+  } else if (tab === 'ops') {
+    const ops = await loadTenantOpsData(tenant.id);
+    content = (
+      <OpsWorkspacePanel
+        slug={tenant.slug}
+        siteOrigin={VELOX_SITE_ORIGIN}
+        initial={ops as Parameters<typeof OpsWorkspacePanel>[0]['initial']}
+      />
+    );
+  } else if (tab === 'identity') {
+    const [meta, badgeInfo, apprecRes] = await Promise.all([
+      loadProfileExperienceMeta(tenant.id),
+      computeBadgeProgress(tenant.id),
+      getControlPlaneAdmin()
+        .from('appreciation_notes')
+        .select('id, author_name, author_company, message, status')
+        .eq('tenant_id', tenant.id)
+        .order('created_at', { ascending: false })
+        .limit(20),
+    ]);
+    content = (
+      <IdentityStudioPanel
+        slug={tenant.slug}
+        xp={badgeInfo.xp}
+        meta={meta as Record<string, unknown> | null}
+        pendingAppreciations={(apprecRes.data ?? []) as Array<{ id: string; author_name: string; author_company: string | null; message: string; status: string }>}
+      />
+    );
+  } else if (tab === 'arcade') {
+    const arcade = await loadTenantArcadeData(tenant.id);
+    content = (
+      <ArcadeGrowthPanel
+        tenantId={tenant.id}
+        businessName={tenant.business_name || tenant.full_name}
+        initial={arcade as Parameters<typeof ArcadeGrowthPanel>[0]['initial']}
+      />
     );
   } else if (tab === 'growth') {
     const statuses = getIntegrationStatuses();
