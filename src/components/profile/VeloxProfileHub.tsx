@@ -302,18 +302,16 @@ export function VeloxProfileHub({ profile }: VeloxProfileHubProps) {
       <FloatingNfcCards variant="profile" />
 
       <div className="relative z-10">
-        {/* Top Ambient Hero Banner */}
-        <div className="relative h-44 w-full overflow-hidden bg-gradient-to-br from-emerald-600/40 via-zinc-900/95 to-cyan-600/30 sm:h-48">
+        {/* Top Ambient Hero Banner — reserves room so the brand badge and photo never overlap */}
+        <div className="relative flex flex-col items-center overflow-hidden bg-gradient-to-br from-emerald-600/40 via-zinc-900/95 to-cyan-600/30 px-4 pb-28 pt-6 sm:pb-32 sm:pt-7">
           <div className="pointer-events-none absolute -top-12 left-1/2 h-48 w-96 -translate-x-1/2 rounded-full bg-emerald-400/20 blur-3xl" />
-          <div className="mx-auto flex max-w-xl justify-center pt-5">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-zinc-950/60 px-3.5 py-1 text-[11px] font-bold uppercase tracking-[0.2em] text-emerald-300 backdrop-blur-md">
-              <Nfc className="h-3.5 w-3.5" />
-              Velox Connect
-            </span>
-          </div>
+          <span className="relative z-10 inline-flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-zinc-950/65 px-4 py-1.5 text-[11px] font-bold uppercase tracking-[0.2em] text-emerald-300 backdrop-blur-md">
+            <Nfc className="h-3.5 w-3.5" />
+            Velox Connect
+          </span>
         </div>
 
-        <main className="mx-auto -mt-20 max-w-xl space-y-6 px-4 sm:max-w-2xl">
+        <main className="mx-auto -mt-4 max-w-xl space-y-6 px-4 sm:-mt-6 sm:max-w-2xl">
           {/* Hero Profile Card */}
           <motion.section
             initial={{ opacity: 0, y: 18 }}
@@ -322,7 +320,7 @@ export function VeloxProfileHub({ profile }: VeloxProfileHubProps) {
           >
             {/* Enlarged Portrait Photo */}
             <div className="flex flex-col items-center">
-              <div className="-mt-16 flex h-32 w-32 items-center justify-center overflow-hidden rounded-[2rem] border-4 border-zinc-950 bg-zinc-800 text-4xl font-extrabold text-emerald-300 shadow-[0_18px_50px_-12px_rgba(16,185,129,0.5)] ring-2 ring-emerald-400/50 sm:-mt-20 sm:h-36 sm:w-36">
+              <div className="-mt-14 flex h-32 w-32 items-center justify-center overflow-hidden rounded-[2rem] border-4 border-zinc-950 bg-zinc-800 text-4xl font-extrabold text-emerald-300 shadow-[0_18px_50px_-12px_rgba(16,185,129,0.5)] ring-2 ring-emerald-400/50 sm:-mt-16 sm:h-36 sm:w-36">
                 {profile.avatar_url ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
