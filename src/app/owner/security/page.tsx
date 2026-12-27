@@ -1,6 +1,7 @@
 import { ShieldCheck } from 'lucide-react';
 import { NfcTapLockPanel } from '@/components/owner/NfcTapLockPanel';
 import { SecurityAdminConsole } from '@/components/owner/SecurityAdminConsole';
+import { PasskeySecurityPanel } from '@/components/security/PasskeySecurityPanel';
 import { BackButton } from '@/components/site/BackButton';
 import { FloatingNfcCards } from '@/components/site/FloatingNfcCards';
 import { ThemeToggle } from '@/components/site/ThemeToggle';
@@ -43,9 +44,10 @@ export default async function OwnerSecurityPage() {
             Velox Security &amp; Trust Center
           </p>
           <h1 className="mt-1.5 text-2xl font-extrabold text-white sm:text-3xl">
-            NFC-Only Lock, Cryptographic Keys, Ed25519 Signing &amp; Alerts
+            NFC-Only Lock, Biometric Passkeys, Ed25519 Signing &amp; Alerts
           </h1>
         </header>
+        <PasskeySecurityPanel heading="Founder Biometric Passkey (Face ID / Touch ID)" />
         <NfcTapLockPanel
           initialGlobalEnabled={policy.globalNfcTapOnly}
           initialTtlMinutes={policy.tapSessionMinutes}

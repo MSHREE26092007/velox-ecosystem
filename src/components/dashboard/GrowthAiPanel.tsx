@@ -8,6 +8,7 @@ import {
   Gift,
   Globe,
   Percent,
+  ScanLine,
   Send,
   Sparkles,
   Upload,
@@ -21,6 +22,7 @@ import {
   toggleDiscountRuleAction,
 } from '@/app/dashboard/growth-actions';
 import { Notice } from '@/components/ui/form';
+import { parseBusinessCardText, type ParsedCardFields } from '@/lib/contacts/card-ocr-parser';
 import { PROFILE_TEMPLATES, type ProfileTemplateId, type SmartProfileRule } from '@/lib/profiles/templates';
 
 interface GrowthProps {
@@ -60,6 +62,11 @@ export function GrowthAiPanel({ slug, siteOrigin, aiConfigured, gstConfigured, i
   const [targetLang, setTargetLang] = useState('Hindi');
   const [aiOutput, setAiOutput] = useState<string | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
+
+  // Offline QR / Business Card Scanner state
+  const [scanText, setScanText] = useState('');
+  const [parsedScan, setParsedScan] = useState<ParsedCardFields | null>(null);
+  const [scanStatus, setScanStatus] = useState<string | null>(null);
 
   // Referral copy
   const [copiedRef, setCopiedRef] = useState(false);
@@ -207,7 +214,7 @@ export function GrowthAiPanel({ slug, siteOrigin, aiConfigured, gstConfigured, i
           </div>
           {!aiConfigured ? (
             <p className="mt-2 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
-              AI proposal drafting, negotiation coach, multilingual translation, opportunity detection, and OCR card scanning activate automatically as soon as the founder sets <code>GEMINI_API_KEY</code> (or <code>OPENAI_API_KEY</code>) in Vercel. No mock outputs are shown.
+              AI proposal drafting, negotiation coach, multilingual translation, and opportunity detection activate automatically once the founder sets <code>GEMINI_API_KEY</code> (or <code>OPENAI_API_KEY</code>) in Vercel. Offline QR &amp; Card Scanner below works immediately right now.
             </p>
           ) : (
             <div className="mt-3 space-y-3 text-xs">
@@ -269,6 +276,101 @@ export function GrowthAiPanel({ slug, siteOrigin, aiConfigured, gstConfigured, i
               ) : null}
             </div>
           )}
+        </section>
+
+        <section className="rounded-3xl border border-emerald-500/25 bg-zinc-900/75 p-5 shadow-xl">
+          <h2 className="flex items-center gap-2 text-base font-bold text-white">
+            <ScanLine className="h-5 w-5 text-emerald-400" />
+            Instant Card &amp; QR Scanner (Offline)
+          </h2>
+          <p className="mt-1 text-xs text-zinc-400">
+            Upload a QR business-card photo (Chrome/Android) or paste copied text from Google Lens / phone camera — extracts Name, Role, Company, Phone, Email, Website &amp; GSTIN instantly with zero API key.
+          </p>
+          <div className="mt-3 space-y-2.5 text-xs">
+            <input
+              type="file"
+              accept="image/*"
+              capture="environment"
+              className="block w-full text-xs text-zinc-300"
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                setScanStatus('Scanning image for QR business card…');
+                try {
+                  const Detector = (window as unknown as { BarcodeDetector?: new (opts?: { formats: string[] }) => { detect: (img: ImageBitmap) => Promise<Array<{ rawValue: string }>> } }).BarcodeDetector;
+                  if (Detector && typeof createImageBitmap === 'function') {
+                    const bitmap = await createImageBitmap(file);
+                    const detector = new Detector({ formats: ['qr_code'] });
+                    const codes = await detector.detect(bitmap);
+                    if (codes.length && codes[0].rawValue) {
+                      setScanText(codes[0].rawValue);
+                      setParsedScan(parseBusinessCardText(codes[0].rawValue));
+                      setScanStatus('QR code decoded! Review and save to Contacts.');
+                      return;
+                    }
+                  }
+                  setScanStatus('No QR found (or BarcodeDetector unsupported in this browser). Copy text via phone camera/Lens and paste below.');
+                } catch {
+                  setScanStatus('Paste the card text copied from your phone camera below to extract fields.');
+                }
+              }}
+            />
+            <textarea
+              rows={3}
+              value={scanText}
+              onChange={(e) => {
+                setScanText(e.target.value);
+                setParsedScan(parseBusinessCardText(e.target.value));
+              }}
+              placeholder="Paste business card text or vCard QR content…"
+              className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-white placeholder:text-zinc-500"
+            />
+            {scanStatus ? <p className="text-[11px] text-amber-200">{scanStatus}</p> : null}
+            {parsedScan && (parsedScan.fullName || parsedScan.phone || parsedScan.email) ? (
+              <div className="space-y-2 rounded-2xl border border-emerald-500/30 bg-zinc-950/70 p-3">
+                <p className="font-bold text-emerald-300">Extracted Fields</p>
+                <div className="grid gap-1 text-[11px] text-zinc-300 sm:grid-cols-2">
+                  <span><strong>Name:</strong> {parsedScan.fullName || '—'}</span>
+                  <span><strong>Role:</strong> {parsedScan.role || '—'}</span>
+                  <span><strong>Company:</strong> {parsedScan.company || '—'}</span>
+                  <span><strong>Phone:</strong> {parsedScan.phone || '—'}</span>
+                  <span><strong>Email:</strong> {parsedScan.email || '—'}</span>
+                  <span><strong>Website:</strong> {parsedScan.website || '—'}</span>
+                  {parsedScan.gstin ? <span><strong>GSTIN:</strong> {parsedScan.gstin}</span> : null}
+                </div>
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() => {
+                    const vcf = [
+                      'BEGIN:VCARD',
+                      'VERSION:3.0',
+                      `FN:${parsedScan.fullName || parsedScan.company || 'Scanned Contact'}`,
+                      parsedScan.company ? `ORG:${parsedScan.company}` : '',
+                      parsedScan.role ? `TITLE:${parsedScan.role}` : '',
+                      parsedScan.phone ? `TEL:${parsedScan.phone}` : '',
+                      parsedScan.email ? `EMAIL:${parsedScan.email}` : '',
+                      parsedScan.website ? `URL:${parsedScan.website}` : '',
+                      parsedScan.gstin ? `NOTE:GSTIN ${parsedScan.gstin}` : '',
+                      'END:VCARD',
+                    ].filter(Boolean).join('\r\n');
+                    startTransition(async () => {
+                      const res = await importVCardContactsAction(vcf);
+                      setNotice({ tone: res.ok ? 'success' : 'error', text: res.ok ? 'Scanned contact saved to Connections!' : res.error || 'Save failed.' });
+                      if (res.ok) {
+                        setScanText('');
+                        setParsedScan(null);
+                        setScanStatus(null);
+                      }
+                    });
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-bold text-zinc-950 hover:bg-emerald-400 disabled:opacity-50"
+                >
+                  Save Scanned Contact
+                </button>
+              </div>
+            ) : null}
+          </div>
         </section>
 
         <section className="rounded-3xl border border-zinc-800/90 bg-zinc-900/75 p-5 shadow-xl">

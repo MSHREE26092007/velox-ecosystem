@@ -6,6 +6,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowUpRight,
   BadgeCheck,
+  Box,
   Building2,
   Check,
   CheckCircle2,
@@ -832,10 +833,19 @@ export function VeloxProfileHub({
                         {item.description && (
                           <p className="mt-0.5 line-clamp-2 text-xs text-zinc-400">{item.description}</p>
                         )}
-                        <p className="mt-1.5 font-mono text-sm font-bold text-emerald-400 sm:text-base">
-                          ₹{item.price.toLocaleString('en-IN')}
-                          {item.unit ? <span className="text-xs font-normal text-zinc-400"> / {item.unit}</span> : null}
-                        </p>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                          <p className="font-mono text-sm font-bold text-emerald-400 sm:text-base">
+                            ₹{item.price.toLocaleString('en-IN')}
+                            {item.unit ? <span className="text-xs font-normal text-zinc-400"> / {item.unit}</span> : null}
+                          </p>
+                          <Link
+                            href={`/ar/${encodeURIComponent(profile.slug)}/${encodeURIComponent(item.id)}`}
+                            className="inline-flex items-center gap-1 rounded-lg border border-amber-400/40 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-200 hover:bg-amber-500/20"
+                          >
+                            <Box className="h-3 w-3" />
+                            3D / AR
+                          </Link>
+                        </div>
                       </div>
 
                       <div className="flex shrink-0 items-center gap-2">

@@ -25,6 +25,7 @@ import { SavedContactsList } from '@/components/dashboard/SavedContactsList';
 import { SecurityTrustPanel } from '@/components/dashboard/SecurityTrustPanel';
 import { WalletManager } from '@/components/dashboard/WalletManager';
 import { WorkspaceSearch } from '@/components/dashboard/WorkspaceSearch';
+import { PasskeySecurityPanel } from '@/components/security/PasskeySecurityPanel';
 import { NotificationBell } from '@/components/site/NotificationBell';
 import { ThemeToggle } from '@/components/site/ThemeToggle';
 import { PlatformSetupNotice } from '@/components/ui/AuthShell';
@@ -297,11 +298,14 @@ export default async function VendorDashboardPage({
   } else if (tab === 'vault') {
     const vault = await listOwnerIdVaultData(tenant.id).catch(() => ({ documents: [], requests: [] }));
     content = (
-      <IdVaultPanel
-        ownerName={tenant.full_name}
-        initialDocuments={vault.documents}
-        initialRequests={vault.requests}
-      />
+      <div className="space-y-6">
+        <PasskeySecurityPanel heading="Biometric Vault Lock (Face ID / Fingerprint)" />
+        <IdVaultPanel
+          ownerName={tenant.full_name}
+          initialDocuments={vault.documents}
+          initialRequests={vault.requests}
+        />
+      </div>
     );
   } else if (tab === 'privacy') {
     const [smartLinks, privacyData] = await Promise.all([

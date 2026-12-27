@@ -53,6 +53,14 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
     const policy = await loadNfcSecurityPolicy();
     if (card.tenant_id) {
+      const { data: hw } = await getControlPlaneAdmin()
+        .from('card_hardware_profiles')
+        .select('is_lost')
+        .eq('tenant_id', card.tenant_id)
+        .maybeSingle();
+      if (hw?.is_lost) {
+        return go(`/lost/${code}`);
+      }
       after(() => recordCardView(card.tenant_id!, 'nfc').catch(() => undefined));
     }
 

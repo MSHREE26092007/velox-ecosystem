@@ -122,6 +122,18 @@ export default async function OwnerConsolePage({ searchParams }: { searchParams:
                 <Link href="/owner/saas" className="inline-flex items-center gap-2 rounded-xl border border-cyan-500/40 bg-cyan-500/10 px-3.5 py-2 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/20">
                   SaaS &amp; Webhooks
                 </Link>
+                <Link href="/owner/security" className="inline-flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/20">
+                  Security &amp; Passkeys
+                </Link>
+                <Link href="/owner/hardware" className="inline-flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-500/20">
+                  Hardware &amp; E-ink
+                </Link>
+                <Link href="/owner/integrations" className="inline-flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:bg-zinc-800">
+                  Integrations
+                </Link>
+                <Link href="/owner/experience" className="inline-flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:bg-zinc-800">
+                  Experience
+                </Link>
                 <CopyPortalLinkButton url={portalUrl} label="Share request site" />
               </>
             ) : null}

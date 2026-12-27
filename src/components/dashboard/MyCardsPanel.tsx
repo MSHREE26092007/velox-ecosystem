@@ -13,7 +13,8 @@ export function MyCardsPanel({ cards, direct }: { cards: CardCode[]; direct: boo
       </div>
       <p className="mt-1 text-sm text-zinc-400">
         Velox prepares and links your NFC cards before delivery.{' '}
-        <Link href="/contact" className="font-semibold text-emerald-300 underline">Report a lost card or request a change</Link>.
+        <Link href="/contact" className="font-semibold text-emerald-300 underline">Report a lost card</Link> or{' '}
+        <Link href="/dashboard?tab=vault" className="font-semibold text-amber-300 underline">manage biometric passkey &amp; ID vault</Link>.
       </p>
       {direct || cards.length ? (
         <ul className="mt-4 divide-y divide-zinc-800 text-sm text-zinc-300">
