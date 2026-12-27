@@ -211,3 +211,60 @@ export async function deleteSavedContactAction(id: string): Promise<ActionResult
     return undefined;
   });
 }
+
+const categorySchema = z.enum(['friend', 'client', 'customer', 'founder', 'other']);
+
+export async function updateSavedContactCategoryAction(input: {
+  id: string;
+  category: 'friend' | 'client' | 'customer' | 'founder' | 'other';
+}): Promise<ActionResult> {
+  return runAction('updateSavedContactCategory', async () => {
+    const { tenant } = await actionTenant();
+    if (tenant.database_mode !== 'shared') {
+      throw new ActionError('Contact categories require the shared workspace database.');
+    }
+    const category = categorySchema.parse(input.category);
+    const { error } = await getTenantDb(tenant)
+      .from('saved_contacts')
+      .update({ category })
+      .eq('id', idSchema.parse(input.id));
+    if (error) dbError('Could not update contact category', error);
+    revalidatePath('/dashboard');
+    return undefined;
+  });
+}
+
+export async function saveConnectionAsContactAction(input: {
+  name: string;
+  company?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  slug?: string | null;
+  notes?: string | null;
+  category: 'friend' | 'client' | 'customer' | 'founder' | 'other';
+}): Promise<ActionResult> {
+  return runAction('saveConnectionAsContact', async () => {
+    const { tenant } = await actionTenant();
+    const category = categorySchema.parse(input.category);
+    const cleanName = z.string().trim().min(1).max(120).parse(input.name);
+    const safeSlug =
+      input.slug?.trim().toLowerCase() ||
+      `conn-${cleanName.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 28)}-${(input.phone ?? '').replace(/[^\d]/g, '').slice(-4) || Math.random().toString(36).slice(2, 6)}`;
+
+    const row: Record<string, unknown> = {
+      owner_id: tenant.owner_user_id,
+      slug: safeSlug,
+      full_name: cleanName,
+      business_name: input.company?.trim() || null,
+      phone: input.phone?.trim() || null,
+      email: input.email?.trim() || null,
+      notes: input.notes?.trim().slice(0, 500) || null,
+    };
+    if (tenant.database_mode === 'shared') row.category = category;
+
+    const { error } = await getTenantDb(tenant).from('saved_contacts').upsert(row, { onConflict: 'owner_id,slug' });
+    if (error) dbError('Could not save this connection', error);
+    revalidatePath('/dashboard');
+    return undefined;
+  });
+}

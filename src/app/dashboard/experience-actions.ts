@@ -69,12 +69,39 @@ export async function saveExperienceSettingsAction(input: {
 export async function confirmHandshakeAction(handshakeId: string): Promise<ActionResult<true>> {
   return runAction('confirmHandshake', async () => {
     const { tenant } = await actionTenant();
-    const { error } = await getControlPlaneAdmin()
+    const admin = getControlPlaneAdmin();
+    const { data: hs, error } = await admin
       .from('digital_handshakes')
       .update({ owner_confirmed: true, confirmed_at: new Date().toISOString() })
       .eq('id', uuidSchema.parse(handshakeId))
-      .eq('tenant_id', tenant.id);
+      .eq('tenant_id', tenant.id)
+      .select('visitor_name, visitor_phone, visitor_email, visitor_note')
+      .single();
     if (error) throw new Error(error.message);
+
+    // Sync confirmed handshake straight into saved_contacts so it appears in Friends/Clients search.
+    if (hs?.visitor_name) {
+      const cleanName = String(hs.visitor_name).trim();
+      const telKey = String(hs.visitor_phone ?? '').replace(/[^\d]/g, '').slice(-4);
+      const slug = `hs-${cleanName.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 26)}-${telKey || handshakeId.slice(0, 4)}`;
+      await admin
+        .from('saved_contacts')
+        .upsert(
+          {
+            tenant_id: tenant.id,
+            owner_id: tenant.owner_user_id,
+            slug,
+            full_name: cleanName.slice(0, 120),
+            phone: (hs.visitor_phone as string | null) ?? null,
+            email: (hs.visitor_email as string | null) ?? null,
+            notes: (hs.visitor_note as string | null) || 'Sealed mutual digital handshake',
+            ...(tenant.database_mode === 'shared' ? { category: 'friend' } : {}),
+          },
+          { onConflict: 'owner_id,slug' }
+        )
+        .then(() => undefined, () => undefined);
+    }
+
     await awardXp(tenant.id, 30, 'Mutual digital handshake sealed');
     revalidatePath('/dashboard');
     return true as const;

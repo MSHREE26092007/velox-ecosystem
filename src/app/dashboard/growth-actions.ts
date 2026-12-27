@@ -36,7 +36,7 @@ export async function importVCardContactsAction(vcfText: string): Promise<Action
         slug,
         full_name: c.full_name.slice(0, 120),
         business_name: c.company,
-        role: c.role,
+        job_title: c.role,
         phone: c.phone,
         email: c.email,
         website_url: c.website,

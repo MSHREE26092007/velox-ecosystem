@@ -58,10 +58,14 @@ const AVAIL_STYLE: Record<string, { label: string; cls: string }> = {
 export function CardExperienceSections({
   slug,
   ownerName,
+  businessName,
+  signedIn = false,
   data,
 }: {
   slug: string;
   ownerName: string;
+  businessName?: string | null;
+  signedIn?: boolean;
   data: PublicExperiencePayload;
 }) {
   const [storyIdx, setStoryIdx] = useState<number | null>(null);
@@ -70,13 +74,46 @@ export function CardExperienceSections({
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [note, setNote] = useState('');
-  const [feedback, setFeedback] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ text: string; thankYouUrl?: string; isError?: boolean } | null>(null);
   const [votes, setVotes] = useState(data.votes);
+
+  // Live A->Z typeahead across the signed-in user's own connected list (never exposes owner's private list)
+  const [pickCat, setPickCat] = useState<'all' | 'friend' | 'client' | 'customer' | 'founder'>('all');
+  const [suggestions, setSuggestions] = useState<Array<{ id: string; name: string; company: string | null; phone: string | null; email: string | null; category: string; source: string }>>([]);
+  const [showDropdown, setShowDropdown] = useState(false);
+
+  useEffect(() => {
+    if (!signedIn || panel === 'none' || !showDropdown) return;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => {
+      const qs = new URLSearchParams({ q: name.trim(), category: pickCat });
+      fetch(`/api/contacts/search?${qs.toString()}`, { signal: ctrl.signal })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((json) => {
+          if (json?.ok && Array.isArray(json.results)) setSuggestions(json.results);
+        })
+        .catch(() => undefined);
+    }, 150);
+    return () => {
+      clearTimeout(timer);
+      ctrl.abort();
+    };
+  }, [signedIn, panel, showDropdown, name, pickCat]);
 
   const availKey = String(data.meta?.availability_status ?? 'available');
   const avail = AVAIL_STYLE[availKey] ?? AVAIL_STYLE.available;
   const sigText = (data.meta?.signature_text as string | null) ?? ownerName;
   const sigStyle = (data.meta?.signature_style as 'script' | 'crest' | 'monogram' | undefined) ?? 'script';
+
+  const recipientLabel = businessName ? `${ownerName} (${businessName})` : ownerName;
+  const destinationCopy =
+    panel === 'handshake'
+      ? `Saved in ${ownerName}'s Velox Inbox → XP & Club → Mutual Digital Handshakes.`
+      : panel === 'callback'
+        ? `Saved in ${ownerName}'s Velox Inbox → Ops & Queue → Callback Requests.`
+        : panel === 'appreciate'
+          ? `Sent to ${ownerName}'s Identity Studio for approval before appearing on this card.`
+          : `Saved in ${ownerName}'s Velox Inbox → Ops & Queue → Product Waitlist.`;
 
   const submitPanel = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -96,11 +133,15 @@ export function CardExperienceSections({
     const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     const json = await res.json();
     if (!res.ok || !json.ok) {
-      setFeedback(json.error || 'Could not submit.');
+      setFeedback({ text: json.error || 'Could not submit.', isError: true });
       return;
     }
-    setFeedback(json.thankYouUrl ? `Done! View your thank-you card at ${json.thankYouUrl}` : json.message || 'Submitted! Thank you.');
+    setFeedback({
+      text: json.message || `Sent directly to ${recipientLabel}!`,
+      thankYouUrl: json.thankYouUrl,
+    });
     setName(''); setPhone(''); setEmail(''); setNote('');
+    setShowDropdown(false);
   };
 
   return (
@@ -141,33 +182,122 @@ export function CardExperienceSections({
 
         {/* Smart Interaction Quick Actions (#53, #57, #68, #73) */}
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 text-xs">
-          <button type="button" onClick={() => setPanel(panel === 'handshake' ? 'none' : 'handshake')} className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 py-2.5 font-bold text-amber-200">
+          <button type="button" onClick={() => { setPanel(panel === 'handshake' ? 'none' : 'handshake'); setFeedback(null); }} className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 py-2.5 font-bold text-amber-200">
             <Handshake className="h-4 w-4" /> Handshake
           </button>
-          <button type="button" onClick={() => setPanel(panel === 'callback' ? 'none' : 'callback')} className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 py-2.5 font-semibold text-zinc-200">
+          <button type="button" onClick={() => { setPanel(panel === 'callback' ? 'none' : 'callback'); setFeedback(null); }} className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 py-2.5 font-semibold text-zinc-200">
             <PhoneCall className="h-4 w-4 text-emerald-400" /> Callback
           </button>
-          <button type="button" onClick={() => setPanel(panel === 'appreciate' ? 'none' : 'appreciate')} className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 py-2.5 font-semibold text-zinc-200">
+          <button type="button" onClick={() => { setPanel(panel === 'appreciate' ? 'none' : 'appreciate'); setFeedback(null); }} className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 py-2.5 font-semibold text-zinc-200">
             <Heart className="h-4 w-4 text-rose-400" /> Appreciate
           </button>
-          <button type="button" onClick={() => setPanel(panel === 'waitlist' ? 'none' : 'waitlist')} className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 py-2.5 font-semibold text-zinc-200">
+          <button type="button" onClick={() => { setPanel(panel === 'waitlist' ? 'none' : 'waitlist'); setFeedback(null); }} className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 py-2.5 font-semibold text-zinc-200">
             <Clock className="h-4 w-4 text-cyan-400" /> Waitlist
           </button>
         </div>
 
         {panel !== 'none' ? (
-          <form onSubmit={submitPanel} className="space-y-2 rounded-2xl border border-zinc-800 bg-black/60 p-3.5 text-xs">
-            <p className="font-bold uppercase tracking-wider text-amber-300">
-              {panel === 'handshake' ? 'Offer Mutual Digital Handshake' : panel === 'callback' ? 'Request a Callback' : panel === 'appreciate' ? 'Write on the Appreciation Wall' : 'Join Product Waitlist'}
-            </p>
-            <div className="grid grid-cols-2 gap-2">
-              <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" className="rounded-xl border border-zinc-700 bg-zinc-950 px-3 py-2 text-white" />
-              <input required={panel === 'callback'} value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Phone / WhatsApp" className="rounded-xl border border-zinc-700 bg-zinc-950 px-3 py-2 text-white" />
+          <form onSubmit={submitPanel} className="space-y-2.5 rounded-2xl border border-amber-500/30 bg-black/70 p-3.5 text-xs">
+            <div className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 py-2">
+              <p className="font-bold uppercase tracking-wider text-amber-300">
+                {panel === 'handshake' ? 'Offer Mutual Digital Handshake' : panel === 'callback' ? 'Request a Callback' : panel === 'appreciate' ? 'Write on the Appreciation Wall' : 'Join Product Waitlist'}
+              </p>
+              <p className="mt-0.5 text-[11px] text-amber-100">
+                Sending directly to <strong>{recipientLabel}</strong>
+              </p>
+              <p className="mt-0.5 text-[11px] text-zinc-300">{destinationCopy}</p>
             </div>
-            <input value={email} onChange={(e) => setEmail(e.target.value)} placeholder={panel === 'callback' ? 'Preferred time (e.g. Today 5 PM)' : panel === 'appreciate' ? 'Company (optional)' : 'Email (optional)'} className="w-full rounded-xl border border-zinc-700 bg-zinc-950 px-3 py-2 text-white" />
-            <textarea rows={2} required={panel === 'appreciate' || panel === 'waitlist'} value={note} onChange={(e) => setNote(e.target.value)} placeholder={panel === 'waitlist' ? 'Product name you want' : 'Short message…'} className="w-full rounded-xl border border-zinc-700 bg-zinc-950 px-3 py-2 text-white" />
-            {feedback ? <p className="rounded-lg bg-emerald-500/15 p-2 text-emerald-200">{feedback}</p> : null}
-            <button type="submit" className="w-full rounded-xl bg-amber-400 py-2 font-bold text-zinc-950">Send</button>
+
+            {signedIn ? (
+              <div className="flex flex-wrap items-center gap-1">
+                <span className="mr-1 text-[10px] font-semibold uppercase text-zinc-400">Pick from your list:</span>
+                {(['all', 'friend', 'client', 'customer', 'founder'] as const).map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => { setPickCat(cat); setShowDropdown(true); }}
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold capitalize transition ${
+                      pickCat === cat ? 'bg-amber-400 text-zinc-950' : 'border border-zinc-700 bg-zinc-900 text-zinc-300 hover:border-amber-400'
+                    }`}
+                  >
+                    {cat === 'all' ? 'All' : `${cat}s`}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <p className="text-[11px] text-zinc-400">
+                Want to type &amp; pick from your connected Friends, Clients, Customers &amp; Founders list?{' '}
+                <Link href={`/login?next=${encodeURIComponent(`/c/${slug}`)}`} className="font-semibold text-amber-300 underline">
+                  Sign in
+                </Link>
+              </p>
+            )}
+
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <div className="relative">
+                <input
+                  required
+                  value={name}
+                  onFocus={() => { if (signedIn) setShowDropdown(true); }}
+                  onBlur={() => setTimeout(() => setShowDropdown(false), 180)}
+                  onChange={(e) => { setName(e.target.value); if (signedIn) setShowDropdown(true); }}
+                  placeholder={signedIn ? 'Type a letter (e.g. A, B) or name…' : 'Your name'}
+                  autoComplete="off"
+                  className="w-full rounded-xl border border-zinc-700 bg-zinc-950 px-3 py-2 text-white outline-none focus:border-amber-400"
+                />
+                {signedIn && showDropdown ? (
+                  <div className="absolute left-0 right-0 top-full z-30 mt-1 max-h-52 overflow-y-auto rounded-xl border border-amber-500/40 bg-zinc-950 shadow-2xl">
+                    {suggestions.length === 0 ? (
+                      <p className="px-3 py-2.5 text-[11px] text-zinc-500">
+                        {name.trim() ? `No connected contact matches "${name.trim()}".` : 'No saved connections in this category yet.'}
+                      </p>
+                    ) : (
+                      suggestions.map((c) => (
+                        <button
+                          key={`${c.source}:${c.id}`}
+                          type="button"
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            setName(c.name);
+                            if (c.phone) setPhone(c.phone);
+                            if (panel !== 'callback' && panel !== 'appreciate' && c.email) setEmail(c.email);
+                            else if (panel === 'appreciate' && c.company) setEmail(c.company);
+                            setShowDropdown(false);
+                          }}
+                          className="flex w-full items-center justify-between gap-2 border-b border-zinc-800/80 px-3 py-2 text-left last:border-b-0 hover:bg-amber-500/10"
+                        >
+                          <span className="min-w-0">
+                            <span className="block truncate font-bold text-white">{c.name}</span>
+                            <span className="block truncate text-[10px] text-zinc-400">
+                              {[c.company, c.phone || c.email].filter(Boolean).join(' · ') || 'Velox connection'}
+                            </span>
+                          </span>
+                          <span className="shrink-0 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[9px] font-bold uppercase text-amber-200">
+                            {c.category}
+                          </span>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                ) : null}
+              </div>
+              <input required={panel === 'callback'} value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Phone / WhatsApp" className="rounded-xl border border-zinc-700 bg-zinc-950 px-3 py-2 text-white outline-none focus:border-amber-400" />
+            </div>
+            <input value={email} onChange={(e) => setEmail(e.target.value)} placeholder={panel === 'callback' ? 'Preferred time (e.g. Today 5 PM)' : panel === 'appreciate' ? 'Company (optional)' : 'Email (optional)'} className="w-full rounded-xl border border-zinc-700 bg-zinc-950 px-3 py-2 text-white outline-none focus:border-amber-400" />
+            <textarea rows={2} required={panel === 'appreciate' || panel === 'waitlist'} value={note} onChange={(e) => setNote(e.target.value)} placeholder={panel === 'waitlist' ? 'Product name you want' : 'Short message…'} className="w-full rounded-xl border border-zinc-700 bg-zinc-950 px-3 py-2 text-white outline-none focus:border-amber-400" />
+            {feedback ? (
+              <div className={`rounded-lg p-2.5 ${feedback.isError ? 'bg-red-500/15 text-red-200' : 'bg-emerald-500/15 text-emerald-200'}`}>
+                <p className="font-semibold">{feedback.text}</p>
+                {feedback.thankYouUrl ? (
+                  <Link href={feedback.thankYouUrl} className="mt-1 inline-block font-bold text-amber-300 underline">
+                    Open Thank-You Card &amp; Download Souvenir →
+                  </Link>
+                ) : null}
+              </div>
+            ) : null}
+            <button type="submit" className="w-full rounded-xl bg-amber-400 py-2.5 font-bold text-zinc-950 hover:bg-amber-300">
+              Send to {ownerName}
+            </button>
           </form>
         ) : null}
       </section>

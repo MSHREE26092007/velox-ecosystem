@@ -133,11 +133,13 @@ export function VeloxProfileHub({
     };
   }, [profile.slug]);
 
+  const [saveCategory, setSaveCategory] = useState<'friend' | 'client' | 'customer' | 'founder'>('founder');
+
   const handleSaveToContacts = async () => {
     setSavingContact(true);
     setSaveContactError(null);
     try {
-      const result = await saveCardToContactsAction(profile.slug);
+      const result = await saveCardToContactsAction(profile.slug, saveCategory);
       if (result.ok) setViewer((current) => (current ? { ...current, saved: true } : current));
       else setSaveContactError(result.error);
     } catch {
@@ -428,22 +430,38 @@ export function VeloxProfileHub({
                 </Link>
               </div>
             ) : viewer?.hasWorkspace ? (
-              <div className="mt-5 flex justify-center rounded-2xl border border-zinc-800 bg-zinc-950/70 px-4 py-3">
+              <div className="mt-5 flex flex-col items-center gap-2 rounded-2xl border border-zinc-800 bg-zinc-950/70 px-4 py-3">
                 {viewer.saved ? (
                   <p className="inline-flex items-center gap-2 text-xs font-semibold text-emerald-300">
                     <UserCheck className="h-4 w-4" />
-                    Saved to your Velox contacts
+                    Saved to your{' '}
+                    <Link href="/dashboard?tab=contacts" className="underline hover:text-emerald-200">
+                      Connections ({saveCategory}s)
+                    </Link>
                   </p>
                 ) : (
-                  <button
-                    type="button"
-                    onClick={handleSaveToContacts}
-                    disabled={savingContact}
-                    className="inline-flex items-center gap-2 text-xs font-bold text-emerald-300 hover:text-emerald-200 disabled:opacity-60"
-                  >
-                    <UserPlus className="h-4 w-4" />
-                    {savingContact ? 'Saving…' : 'Save to my Velox contacts'}
-                  </button>
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    <select
+                      aria-label="Save as list"
+                      value={saveCategory}
+                      onChange={(e) => setSaveCategory(e.target.value as 'friend' | 'client' | 'customer' | 'founder')}
+                      className="rounded-xl border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-xs font-semibold text-amber-200 outline-none focus:border-amber-400"
+                    >
+                      <option value="founder">Save as Founder</option>
+                      <option value="client">Save as Client</option>
+                      <option value="customer">Save as Customer</option>
+                      <option value="friend">Save as Friend</option>
+                    </select>
+                    <button
+                      type="button"
+                      onClick={handleSaveToContacts}
+                      disabled={savingContact}
+                      className="inline-flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-bold text-emerald-300 hover:bg-emerald-500/20 disabled:opacity-60"
+                    >
+                      <UserPlus className="h-4 w-4" />
+                      {savingContact ? 'Saving…' : 'Save to my list'}
+                    </button>
+                  </div>
                 )}
                 {saveContactError ? <p className="mt-1 text-[11px] text-red-300">{saveContactError}</p> : null}
               </div>
@@ -882,7 +900,13 @@ export function VeloxProfileHub({
           <CardAdvancedExtras slug={profile.slug} ownerName={profile.full_name} />
 
           {experience ? (
-            <CardExperienceSections slug={profile.slug} ownerName={profile.full_name} data={experience} />
+            <CardExperienceSections
+              slug={profile.slug}
+              ownerName={profile.full_name}
+              businessName={profile.business_name}
+              signedIn={Boolean(viewer?.hasWorkspace)}
+              data={experience}
+            />
           ) : null}
 
           <BookMeetingCard slug={profile.slug} ownerName={profile.full_name} />

@@ -28,6 +28,7 @@ import { QrCodePanel } from '@/components/ui/QrCodePanel';
 import { getIntegrationStatuses } from '@/lib/integrations/status';
 import { listMemberCards } from '@/lib/platform/card-codes';
 import { loadCardStats } from '@/lib/platform/card-stats';
+import { loadUnifiedConnections } from '@/lib/platform/connections';
 import { getControlPlaneAdmin, getDirectoryListing } from '@/lib/platform/control-plane';
 import { getControlPlaneEnv, missingPlatformSettings } from '@/lib/platform/env';
 import {
@@ -48,7 +49,7 @@ import {
 } from '@/lib/platform/saas';
 import { requireActiveTenant } from '@/lib/platform/session';
 import { getTenantDb } from '@/lib/platform/tenant-db';
-import { loadLeads, loadProducts, loadProfile, loadSavedContacts, loadWalletLedger } from '@/lib/platform/workspace';
+import { loadLeads, loadProducts, loadProfile, loadWalletLedger } from '@/lib/platform/workspace';
 import { buildQrCardUrl, buildVeloxCardUrl, VELOX_SITE_ORIGIN } from '@/lib/validators/velox';
 
 export const dynamic = 'force-dynamic';
@@ -68,7 +69,7 @@ const TABS = [
   { id: 'events', label: 'Events' },
   { id: 'trust', label: 'Trust & Docs' },
   { id: 'privacy', label: 'Privacy & Links' },
-  { id: 'contacts', label: 'Contacts' },
+  { id: 'contacts', label: 'Connections (A–Z)' },
   { id: 'wallets', label: 'Wallets' },
   { id: 'search', label: 'Search' },
 ] as const;
@@ -293,7 +294,7 @@ export default async function VendorDashboardPage({
       />
     );
   } else if (tab === 'contacts') {
-    content = <SavedContactsList initialContacts={await loadSavedContacts(db, ownerId)} />;
+    content = <SavedContactsList initialContacts={await loadUnifiedConnections(tenant)} />;
   } else if (tab === 'wallets') {
     const ledger = await loadWalletLedger(db);
     content = <WalletManager initialWallets={ledger.wallets} initialTransactions={ledger.transactions} />;

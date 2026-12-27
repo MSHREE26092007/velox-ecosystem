@@ -159,30 +159,37 @@ export async function getViewerContextAction(slug: string): Promise<ActionResult
   });
 }
 
-/** Copies a card's public details into the signed-in member's own saved contacts. */
-export async function saveCardToContactsAction(slug: string): Promise<ActionResult> {
+/** Copies a card's public details into the signed-in member's own saved contacts with category tag. */
+export async function saveCardToContactsAction(
+  slug: string,
+  category?: 'friend' | 'client' | 'customer' | 'founder' | 'other'
+): Promise<ActionResult> {
   return runAction('saveCardToContacts', async () => {
     const { tenant } = await actionTenant();
     const card = await requireLiveCard(slug);
     if (card.tenant.id === tenant.id) throw new ActionError('This is your own card.');
     const profile = card.profile;
+    const validCategory = z
+      .enum(['friend', 'client', 'customer', 'founder', 'other'])
+      .optional()
+      .parse(category) ?? 'founder';
+
+    const row: Record<string, unknown> = {
+      owner_id: tenant.owner_user_id,
+      slug: profile.slug,
+      full_name: profile.full_name,
+      business_name: profile.business_name,
+      job_title: profile.job_title,
+      phone: profile.phone || profile.whatsapp_number,
+      email: profile.email,
+      website_url: profile.website_url,
+      location: profile.location,
+    };
+    if (tenant.database_mode === 'shared') row.category = validCategory;
 
     const { error } = await getTenantDb(tenant)
       .from('saved_contacts')
-      .upsert(
-        {
-          owner_id: tenant.owner_user_id,
-          slug: profile.slug,
-          full_name: profile.full_name,
-          business_name: profile.business_name,
-          job_title: profile.job_title,
-          phone: profile.phone || profile.whatsapp_number,
-          email: profile.email,
-          website_url: profile.website_url,
-          location: profile.location,
-        },
-        { onConflict: 'owner_id,slug' }
-      );
+      .upsert(row, { onConflict: 'owner_id,slug' });
     if (error) dbError('Could not save this contact', error);
     return undefined;
   });
