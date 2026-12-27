@@ -7,6 +7,7 @@ import {
   normalizeLinkUrl,
   type CardLink,
 } from '@/lib/card-links';
+import { buildUpiAppLinks, buildUpiDeepLink, type UpiAppLinks, type UpiLinkParams } from '@/lib/upi-links';
 import type { TapMode, VendorProfile } from '@/types/velox';
 
 /**
@@ -139,24 +140,10 @@ export function extractSocialHandle(raw: string, platform: 'linkedin' | 'instagr
   return match ? match[1] : trimmed.replace(/^@/, '');
 }
 
-export function buildUpiUri(params: {
-  upiId: string;
-  payeeName: string;
-  amount?: number;
-  note?: string;
-}): string {
-  const search = new URLSearchParams({
-    pa: params.upiId.trim(),
-    pn: params.payeeName.trim() || 'Velox Merchant',
-    cu: 'INR',
-  });
-  if (params.amount && params.amount > 0) {
-    search.set('am', params.amount.toFixed(2));
-  }
-  if (params.note && params.note.trim()) {
-    search.set('tn', params.note.trim().slice(0, 60));
-  }
-  return `upi://pay?${search.toString()}`;
+export { buildUpiAppLinks, type UpiAppLinks, type UpiLinkParams };
+
+export function buildUpiUri(params: UpiLinkParams): string {
+  return buildUpiDeepLink(params);
 }
 
 /** The places Direct link mode can send a tap: the website, then the card's links. */

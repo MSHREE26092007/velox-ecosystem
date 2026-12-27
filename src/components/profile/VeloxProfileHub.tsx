@@ -43,7 +43,6 @@ import {
 import { uploadToSignedTarget } from '@/lib/uploads/signed-upload';
 import {
   ALLOWED_CATALOG_MIME_TYPES,
-  buildUpiUri,
   buildVeloxCardUrl,
   connectionDropSchema,
   extractSocialHandle,
@@ -66,7 +65,9 @@ import { CinematicWelcome } from '@/components/experience/CinematicWelcome';
 import { CardExperienceSections, type PublicExperiencePayload } from '@/components/experience/CardExperienceSections';
 import { LocationShareCard, type PublicOwnerLocation } from '@/components/location/LocationShareCard';
 import { CardMeetingNotes } from '@/components/notes/CardMeetingNotes';
+import { UpiAppButtons } from '@/components/profile/UpiAppButtons';
 import { ProtectedIdVaultCard } from '@/components/vault/ProtectedIdVaultCard';
+import { buildUpiAppLinks } from '@/lib/upi-links';
 import type { PublicLockedIdBadge } from '@/lib/platform/id-vault';
 import { checkBusinessAnniversary } from '@/lib/experience/greetings';
 import type { SignatureSoundId } from '@/lib/experience/signature-sounds';
@@ -174,14 +175,15 @@ export function VeloxProfileHub({
     : null;
 
   const parsedUpiAmount = Number.parseFloat(upiAmount);
-  const upiPayUri = profile.upi_id
-    ? buildUpiUri({
+  const upiAppLinks = profile.upi_id
+    ? buildUpiAppLinks({
         upiId: profile.upi_id,
         payeeName: profile.business_name || profile.full_name,
         amount: Number.isFinite(parsedUpiAmount) && parsedUpiAmount > 0 ? parsedUpiAmount : undefined,
         note: `Velox Connect - ${profile.full_name}`,
       })
     : null;
+  const upiPayUri = upiAppLinks?.upi ?? null;
 
   const cartItems = useMemo(() => {
     return products
@@ -671,17 +673,26 @@ export function VeloxProfileHub({
                 </button>
               </div>
 
-              {/* Large Scannable QR directly on the page */}
+              {/* Large Scannable & Clickable QR directly on the page */}
               <div className="mt-6 flex flex-col items-center">
-                <QrCodePanel
-                  value={upiPayUri}
-                  filenamePrefix={`upi-${profile.slug}`}
-                  size={260}
-                  showDownloads={false}
-                />
+                <a
+                  href={upiPayUri}
+                  aria-label={`Tap to open UPI app and pay ${profile.business_name || profile.full_name}`}
+                  className="group block rounded-2xl transition active:scale-[0.98] hover:ring-2 hover:ring-indigo-400/70"
+                >
+                  <QrCodePanel
+                    value={upiPayUri}
+                    filenamePrefix={`upi-${profile.slug}`}
+                    size={260}
+                    showDownloads={false}
+                  />
+                </a>
+                <p className="mt-2.5 text-[11px] font-semibold text-indigo-300">
+                  Tap the QR code to launch your UPI app instantly
+                </p>
 
                 {/* Prominent Copyable UPI ID */}
-                <div className="mt-5 flex w-full max-w-sm items-center justify-between gap-3 rounded-2xl border border-zinc-800 bg-zinc-950/90 px-4 py-3">
+                <div className="mt-4 flex w-full max-w-sm items-center justify-between gap-3 rounded-2xl border border-zinc-800 bg-zinc-950/90 px-4 py-3">
                   <div className="min-w-0">
                     <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">UPI ID</p>
                     <p className="break-all font-mono text-sm font-bold text-white sm:text-base">
@@ -701,7 +712,7 @@ export function VeloxProfileHub({
                 {/* Optional Amount */}
                 <div className="mt-3 w-full max-w-sm">
                   <label htmlFor="inline-upi-amount" className="block text-[11px] font-semibold text-zinc-400">
-                    Optional amount (₹ INR) — updates QR live
+                    Optional amount (₹ INR) — updates QR &amp; links live
                   </label>
                   <input
                     id="inline-upi-amount"
@@ -715,19 +726,13 @@ export function VeloxProfileHub({
                   />
                 </div>
 
-                {/* Direct Pay Button */}
-                <div className="mt-4 grid w-full max-w-sm grid-cols-1 gap-2.5 sm:grid-cols-2">
-                  <a
-                    href={upiPayUri}
-                    className="inline-flex items-center justify-center gap-2 rounded-2xl bg-indigo-500 px-4 py-3.5 text-sm font-extrabold text-white shadow-lg shadow-indigo-500/20 transition active:scale-[0.98] hover:bg-indigo-400"
-                  >
-                    Pay via UPI
-                    <ArrowUpRight className="h-4 w-4 shrink-0" />
-                  </a>
+                {/* Direct Installed UPI App Launch Buttons */}
+                <div className="mt-4 flex w-full flex-col items-center gap-2.5">
+                  {upiAppLinks ? <UpiAppButtons links={upiAppLinks} /> : null}
                   <button
                     type="button"
                     onClick={() => setShowUpiModal(true)}
-                    className="inline-flex items-center justify-center gap-2 rounded-2xl border border-zinc-700 bg-zinc-900 px-4 py-3.5 text-sm font-bold text-zinc-200 transition active:scale-[0.98] hover:bg-zinc-800"
+                    className="inline-flex w-full max-w-sm items-center justify-center gap-2 rounded-2xl border border-zinc-700 bg-zinc-900 px-4 py-3 text-xs font-bold text-zinc-200 transition active:scale-[0.98] hover:bg-zinc-800"
                   >
                     <QrCode className="h-4 w-4 shrink-0 text-indigo-300" />
                     Full Screen QR
@@ -1034,24 +1039,26 @@ export function VeloxProfileHub({
 
               <div className="mt-5 flex justify-center">
                 {upiPayUri && (
-                  <QrCodePanel
-                    value={upiPayUri}
-                    filenamePrefix={`upi-${profile.slug}`}
-                    size={280}
-                    showDownloads={false}
-                    caption={profile.upi_id}
-                  />
+                  <a
+                    href={upiPayUri}
+                    aria-label={`Tap to open UPI app and pay ${profile.business_name || profile.full_name}`}
+                    className="block rounded-2xl transition active:scale-[0.98] hover:ring-2 hover:ring-indigo-400/70"
+                  >
+                    <QrCodePanel
+                      value={upiPayUri}
+                      filenamePrefix={`upi-${profile.slug}`}
+                      size={280}
+                      showDownloads={false}
+                      caption={profile.upi_id}
+                    />
+                  </a>
                 )}
               </div>
 
-              {upiPayUri && (
-                <a
-                  href={upiPayUri}
-                  className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-500 py-3 text-sm font-bold text-white transition hover:bg-indigo-400"
-                >
-                  Open Installed UPI App
-                  <ArrowUpRight className="h-4 w-4" />
-                </a>
+              {upiAppLinks && (
+                <div className="mt-5 flex justify-center">
+                  <UpiAppButtons links={upiAppLinks} />
+                </div>
               )}
             </motion.div>
           </motion.div>

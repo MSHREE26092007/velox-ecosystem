@@ -15,7 +15,7 @@ export const dynamic = 'force-dynamic';
 
 interface ProfilePageProps {
   params: Promise<{ slug: string }>;
-  searchParams?: Promise<{ src?: string | string[] }>;
+  searchParams?: Promise<{ src?: string | string[]; view?: string | string[] }>;
 }
 
 /** Counts this visit in the member's card stats, unless it is a bot, a prefetch or the member themselves. */
@@ -173,11 +173,28 @@ export default async function VendorCardPage({ params, searchParams }: ProfilePa
     return <NfcTapRequiredScreen slug={card.profile.slug} />;
   }
 
+  const resolvedSearch = await searchParams;
   const { profile } = card;
-  await countVisit(card.tenant.id, card.tenant.owner_user_id, (await searchParams)?.src);
+  await countVisit(card.tenant.id, card.tenant.owner_user_id, resolvedSearch?.src);
 
-  // Server-side direct redirect for instant native app launch (LinkedIn, WhatsApp, Instagram, UPI)
-  if (profile.tap_mode !== 'hub' && profile.direct_redirect_url) {
+  const viewMode = Array.isArray(resolvedSearch?.view) ? resolvedSearch?.view[0] : resolvedSearch?.view;
+
+  // Button-first splash for Direct UPI Pay so Android/iOS browsers never block payment links.
+  if (viewMode !== 'hub' && profile.tap_mode === 'upi' && profile.upi_id) {
+    const { DirectUpiSplash } = await import('@/components/profile/DirectUpiSplash');
+    return (
+      <DirectUpiSplash
+        slug={profile.slug}
+        fullName={profile.full_name}
+        businessName={profile.business_name}
+        avatarUrl={profile.avatar_url}
+        upiId={profile.upi_id}
+      />
+    );
+  }
+
+  // Server-side direct redirect for instant native app launch (LinkedIn, WhatsApp, Instagram, Link)
+  if (viewMode !== 'hub' && profile.tap_mode !== 'hub' && profile.tap_mode !== 'upi' && profile.direct_redirect_url) {
     redirect(profile.direct_redirect_url);
   }
 
