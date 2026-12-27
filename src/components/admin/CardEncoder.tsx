@@ -41,6 +41,12 @@ import {
   lookupScannedTagAction,
   type ScannedTagOwner,
 } from '@/app/admin/encode/actions';
+import {
+  autoGenerateAndSaveCardLockAction,
+  checkNtag216LockStatusAction,
+  verifyNtag216WritePasswordAction,
+} from '@/app/admin/encode/lock-actions';
+import { Ntag216PasswordLockPanel } from '@/components/admin/Ntag216PasswordLockPanel';
 import { ProfileEditor } from '@/components/dashboard/ProfileEditor';
 import { TapModeSwitcher } from '@/components/dashboard/TapModeSwitcher';
 import { ApproveClientButtons } from '@/components/owner/ApproveClientButtons';
@@ -138,6 +144,7 @@ export function CardEncoder({
   const [phase, setPhase] = useState<EncodePhase>('idle');
   const [statusMessage, setStatusMessage] = useState<string>('');
   const [lastBoundUid, setLastBoundUid] = useState<string | null>(firstCard?.card_uid ?? null);
+  const [lockRefreshToken, setLockRefreshToken] = useState(0);
   const [scanResult, setScanResult] = useState<{ cardUid: string; records: string[] } | null>(null);
   const [tagOwner, setTagOwner] = useState<ScannedTagOwner | null>(null);
   const [lookingUpTag, setLookingUpTag] = useState(false);
@@ -331,6 +338,23 @@ export function CardEncoder({
       const check = await checkCardWriteAction({ tenantId: selectedProfile.id, cardUid: tag.cardUid, slug: normalizedSlug });
       if (controller.signal.aborted) return;
       if (!check.ok) throw new Error(check.error);
+
+      // If this chip UID is already password-locked in the founder's vault, require the password before overwriting.
+      const lockStatus = await checkNtag216LockStatusAction(tag.cardUid);
+      if (lockStatus.ok && lockStatus.data.locked) {
+        const entered = window.prompt(
+          `This ${lockStatus.data.chipModel || 'NTAG 216'} card (${tag.cardUid}) is password-locked.\nEnter the founder's 8-character write password to overwrite it:`
+        );
+        if (!entered) {
+          handleCancelNfc();
+          return;
+        }
+        const verified = await verifyNtag216WritePasswordAction({ cardUid: tag.cardUid, password: entered });
+        if (!verified.ok || !verified.data.valid) {
+          throw new Error('Wrong write password — this card is password-locked by the Velox founder.');
+        }
+      }
+
       if (tag.records.some((record) => /^https?:\/\/[^/]+\/t\//i.test(record))) {
         throw new Error('This card already has an activation link. Assign its printed code below instead.');
       }
@@ -360,10 +384,22 @@ export function CardEncoder({
         throw new Error(`Card written (${cardUid}), but linking failed: ${bound.error}`);
       }
 
+      // Automatically generate & store a unique founder-only NTAG 216 write-lock password in Supabase.
+      const autoLock = await autoGenerateAndSaveCardLockAction({
+        tenantId: selectedProfile.id,
+        cardUid,
+        chipModel: 'NTAG216',
+      });
+      setLockRefreshToken((n) => n + 1);
+
       setProfiles((prev) => prev.map((item) => (item.id === selectedProfile.id ? bound.data : item)));
       setLastBoundUid(cardUid);
       setPhase('success');
-      setStatusMessage(`Encoded & verified (${urlByteLength}B) and bound UID ${cardUid} to ${selectedProfile.full_name}.`);
+      setStatusMessage(
+        autoLock.ok
+          ? `Encoded & verified (${urlByteLength}B), bound UID ${cardUid} to ${selectedProfile.full_name}, and auto-generated NTAG 216 write password (${autoLock.data.pwd_hex}) saved in your Admin Vault below.`
+          : `Encoded & verified (${urlByteLength}B) and bound UID ${cardUid} to ${selectedProfile.full_name}.`
+      );
     } catch (err) {
       if (controller.signal.aborted) return;
       if (err instanceof DOMException && err.name === 'AbortError') {
@@ -1145,6 +1181,13 @@ export function CardEncoder({
                             ) : null}
                           </div>
                         ) : null}
+
+                        <Ntag216PasswordLockPanel
+                          tenantId={selectedProfile?.id ?? null}
+                          tenantName={selectedProfile?.full_name ?? null}
+                          activeUid={scanResult?.cardUid ?? lastBoundUid}
+                          refreshToken={lockRefreshToken}
+                        />
 
                         {/* Pre-written code assignment */}
                         {isActive ? (
