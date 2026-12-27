@@ -31,7 +31,7 @@ export function MobileNavMenu({ isSignedIn }: { isSignedIn: boolean }) {
       </button>
 
       {open ? (
-        <div className="fixed inset-x-0 top-14 z-50 border-b border-zinc-800 bg-zinc-950/95 px-4 py-4 shadow-2xl backdrop-blur-lg">
+        <div className="fixed inset-x-0 top-14 z-50 border-b border-zinc-800 bg-zinc-950 px-4 py-4 shadow-2xl">
           <nav className="flex flex-col gap-1 text-sm font-semibold">
             {links.map((item) => (
               <Link

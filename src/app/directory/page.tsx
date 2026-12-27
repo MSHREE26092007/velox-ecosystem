@@ -56,7 +56,7 @@ function FounderCard({ founder }: { founder: DirectoryListing }) {
           {founder.city ? (
             <span className="inline-flex items-center gap-1">
               <MapPin className="h-3 w-3 shrink-0" />
-              {founder.city}
+              {founder.city.replace(/,(?!\s)/g, ', ')}
             </span>
           ) : null}
         </p>

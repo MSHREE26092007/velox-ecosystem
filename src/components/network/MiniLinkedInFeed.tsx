@@ -417,7 +417,7 @@ export function MiniLinkedInFeed({
         ) : null}
 
         {/* Filter Bar */}
-        <nav className="w-full max-w-full overflow-x-auto pb-1" aria-label="Feed filters">
+        <nav className="w-full max-w-full overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" aria-label="Feed filters">
           <div className="flex w-max gap-1.5 rounded-2xl border border-zinc-800 bg-zinc-900/70 p-1.5">
             {FILTERS.map((f) => (
               <Link

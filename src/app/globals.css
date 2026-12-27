@@ -265,20 +265,28 @@ html.velox-light body {
   color: #18181b !important;
 }
 
+html.velox-light .bg-black,
 html.velox-light .bg-zinc-950,
+html.velox-light .bg-zinc-950\/60,
+html.velox-light .bg-zinc-950\/70,
 html.velox-light .bg-zinc-950\/75,
 html.velox-light .bg-zinc-950\/80,
-html.velox-light .bg-zinc-950\/90 {
-  background-color: rgba(244, 244, 245, 0.94) !important;
+html.velox-light .bg-zinc-950\/85,
+html.velox-light .bg-zinc-950\/90,
+html.velox-light .bg-zinc-950\/95 {
+  background-color: rgba(244, 244, 245, 0.96) !important;
 }
 
 html.velox-light .bg-zinc-900,
+html.velox-light .bg-zinc-900\/50,
+html.velox-light .bg-zinc-900\/60,
 html.velox-light .bg-zinc-900\/70,
 html.velox-light .bg-zinc-900\/75,
 html.velox-light .bg-zinc-900\/80,
 html.velox-light .bg-zinc-900\/85,
-html.velox-light .bg-zinc-900\/90 {
-  background-color: rgba(255, 255, 255, 0.92) !important;
+html.velox-light .bg-zinc-900\/90,
+html.velox-light .bg-zinc-900\/95 {
+  background-color: rgba(255, 255, 255, 0.96) !important;
 }
 
 html.velox-light .text-white,
