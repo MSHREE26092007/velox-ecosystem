@@ -15,7 +15,7 @@ export default async function OwnerHardwarePage() {
   const admin = getControlPlaneAdmin();
 
   const [tenantsRes, hwRes, reportsRes, codesRes] = await Promise.all([
-    admin.from('tenants').select('id, full_name, slug').order('created_at', { ascending: false }).limit(200),
+    admin.from('tenants').select('id, full_name, slug, business_name, job_title, phone').order('created_at', { ascending: false }).limit(200),
     admin.from('card_hardware_profiles').select('*').limit(200),
     admin.from('lost_card_reports').select('*').order('created_at', { ascending: false }).limit(100),
     admin.from('card_codes').select('code, tenant_id').not('tenant_id', 'is', null).limit(300),
@@ -32,6 +32,9 @@ export default async function OwnerHardwarePage() {
     id: String(t.id),
     full_name: String(t.full_name),
     slug: String(t.slug),
+    company_name: (t.business_name as string | null) ?? null,
+    role_title: (t.job_title as string | null) ?? null,
+    phone: (t.phone as string | null) ?? null,
     card_code: codeByTenant.get(String(t.id)) ?? null,
   }));
 

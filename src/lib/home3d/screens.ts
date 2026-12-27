@@ -927,7 +927,7 @@ function drawSecurity(ctx: Ctx): void {
   // Blocked URL bar preview
   fillBox(ctx, 44, 622, 512, 74, 24, '#1f1215');
   strokeBox(ctx, 44, 622, 512, 74, 24, 'rgba(248,113,113,0.55)', 2);
-  text(ctx, 'velox-connect.vercel.app/c/…', 72, 667, 23, 600, '#fca5a5', 'left', 340);
+  text(ctx, 'velox-connect…/c/slug', 72, 667, 21, 600, '#fca5a5', 'left', 330);
   fillBox(ctx, 422, 639, 118, 40, 20, 'rgba(239,68,68,0.25)');
   text(ctx, 'BLOCKED', 481, 665, 17, 800, '#fca5a5', 'center');
 

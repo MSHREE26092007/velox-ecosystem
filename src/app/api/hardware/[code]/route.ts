@@ -13,7 +13,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
   const admin = getControlPlaneAdmin();
   const { data: card } = await admin
     .from('card_codes')
-    .select('code, tenant_id, member_slug, disabled_at')
+    .select('code, tenant_id, disabled_at')
     .eq('code', code)
     .maybeSingle();
 
@@ -21,12 +21,16 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     return NextResponse.json({ error: 'Card not assigned.' }, { status: 404 });
   }
 
-  const { data: hw } = await admin
-    .from('card_hardware_profiles')
-    .select('single_tap_url, double_tap_url, long_press_url, led_pattern, led_color, eink_model, is_lost, updated_at')
-    .eq('tenant_id', card.tenant_id)
-    .maybeSingle();
+  const [{ data: hw }, { data: tenant }] = await Promise.all([
+    admin
+      .from('card_hardware_profiles')
+      .select('single_tap_url, double_tap_url, long_press_url, led_pattern, led_color, eink_model, is_lost, updated_at')
+      .eq('tenant_id', card.tenant_id)
+      .maybeSingle(),
+    admin.from('tenants').select('slug').eq('id', card.tenant_id).maybeSingle(),
+  ]);
 
+  const memberSlug = tenant?.slug ? String(tenant.slug) : null;
   const origin = process.env.NEXT_PUBLIC_SITE_URL || 'https://velox-connect.vercel.app';
   const defaultTap = `${origin}/t/${code}`;
 
@@ -40,8 +44,8 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
       einkModel: hw?.eink_model ?? '296x128_bwr',
       buttons: {
         singleTapUrl: hw?.is_lost ? `${origin}/lost/${code}` : hw?.single_tap_url || defaultTap,
-        doubleTapUrl: hw?.is_lost ? `${origin}/lost/${code}` : hw?.double_tap_url || (card.member_slug ? `${origin}/c/${card.member_slug}?pay=1` : defaultTap),
-        longPressUrl: hw?.is_lost ? `${origin}/lost/${code}` : hw?.long_press_url || (card.member_slug ? `${origin}/passport/${card.member_slug}` : defaultTap),
+        doubleTapUrl: hw?.is_lost ? `${origin}/lost/${code}` : hw?.double_tap_url || (memberSlug ? `${origin}/c/${memberSlug}?pay=1` : defaultTap),
+        longPressUrl: hw?.is_lost ? `${origin}/lost/${code}` : hw?.long_press_url || (memberSlug ? `${origin}/passport/${memberSlug}` : defaultTap),
       },
       updatedAt: hw?.updated_at ?? null,
     },

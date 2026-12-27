@@ -295,8 +295,27 @@ html.velox-light .text-zinc-400 {
   color: #52525b !important;
 }
 
+html.velox-light .text-zinc-500 {
+  color: #3f3f46 !important;
+}
+
+html.velox-light .text-emerald-300,
+html.velox-light .text-emerald-400 {
+  color: #047857 !important;
+}
+
+html.velox-light .text-amber-200,
+html.velox-light .text-amber-300 {
+  color: #b45309 !important;
+}
+
 html.velox-light .border-zinc-800,
 html.velox-light .border-zinc-800\/90,
-html.velox-light .border-zinc-700 {
+html.velox-light .border-zinc-700,
+html.velox-light .border-zinc-700\/80 {
   border-color: #d4d4d8 !important;
+}
+
+html.velox-light .bg-zinc-900\/70 {
+  background-color: rgba(255, 255, 255, 0.94) !important;
 }

@@ -248,9 +248,9 @@ export function MiniLinkedInFeed({
   };
 
   return (
-    <div className="mx-auto grid max-w-6xl gap-6 lg:grid-cols-[260px_1fr_280px]">
+    <div className="mx-auto grid w-full max-w-6xl gap-6 overflow-x-clip lg:grid-cols-[260px_minmax(0,1fr)_280px]">
       {/* Left Rail: Mini Profile */}
-      <aside className="space-y-4">
+      <aside className="min-w-0 space-y-4">
         {viewer ? (
           <div className="overflow-hidden rounded-3xl border border-amber-500/30 bg-zinc-900/85 shadow-xl">
             <div className="h-14 bg-gradient-to-r from-amber-500/30 via-yellow-500/20 to-emerald-500/25" />
@@ -321,7 +321,7 @@ export function MiniLinkedInFeed({
       </aside>
 
       {/* Center Feed */}
-      <main className="space-y-4">
+      <main className="min-w-0 space-y-4">
         {notice ? (
           <div
             className={`rounded-2xl border px-4 py-2.5 text-xs font-semibold ${
@@ -417,7 +417,7 @@ export function MiniLinkedInFeed({
         ) : null}
 
         {/* Filter Bar */}
-        <nav className="overflow-x-auto" aria-label="Feed filters">
+        <nav className="w-full max-w-full overflow-x-auto pb-1" aria-label="Feed filters">
           <div className="flex w-max gap-1.5 rounded-2xl border border-zinc-800 bg-zinc-900/70 p-1.5">
             {FILTERS.map((f) => (
               <Link

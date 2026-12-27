@@ -52,7 +52,7 @@ function FounderCard({ founder }: { founder: DirectoryListing }) {
 
       {founder.industry || founder.city ? (
         <p className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-zinc-400">
-          {founder.industry ? <span className="font-semibold text-zinc-300">{founder.industry}</span> : null}
+          {founder.industry ? <span className="font-semibold text-zinc-300">{founder.industry.replace(/,(?!\s)/g, ', ')}</span> : null}
           {founder.city ? (
             <span className="inline-flex items-center gap-1">
               <MapPin className="h-3 w-3 shrink-0" />
@@ -129,20 +129,22 @@ export default async function DirectoryPage({ searchParams }: { searchParams: Pr
 
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100">
-      <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
-        <BackButton href="/" className="mb-6" />
-        <header className="flex flex-wrap items-center justify-between gap-3">
-          <Link href="/" className="flex items-center gap-2 text-sm font-bold text-white">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400">
-              <Nfc className="h-5 w-5" />
-            </span>
-            Velox Connect
-          </Link>
+      <div className="mx-auto max-w-5xl px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800/70 pb-4">
+          <div className="flex items-center gap-3">
+            <BackButton href="/" />
+            <Link href="/" className="flex items-center gap-2 text-sm font-bold text-white">
+              <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400">
+                <Nfc className="h-4 w-4" />
+              </span>
+              Velox Connect
+            </Link>
+          </div>
           <Link
-            href="/signup"
-            className="rounded-xl border border-zinc-700 px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:border-emerald-500/50 hover:text-white"
+            href="/request"
+            className="rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-bold text-zinc-950 hover:bg-emerald-400"
           >
-            Get your card
+            Request card
           </Link>
         </header>
 

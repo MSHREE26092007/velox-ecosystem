@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
 import { getControlPlaneAdmin } from '@/lib/platform/control-plane';
+import { notifyTenant } from '@/lib/platform/experience';
 import { normalizeCardCode } from '@/lib/validators/velox';
 
 export const dynamic = 'force-dynamic';
@@ -24,7 +25,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const admin = getControlPlaneAdmin();
   const { data: card } = await admin
     .from('card_codes')
-    .select('code, tenant_id, member_slug')
+    .select('code, tenant_id')
     .eq('code', code)
     .maybeSingle();
 
@@ -61,20 +62,13 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         );
     }
 
-    const { data: tenant } = await admin.from('tenants').select('owner_user_id').eq('id', card.tenant_id).maybeSingle();
-    if (tenant?.owner_user_id) {
-      try {
-        await admin.from('in_app_notifications').insert({
-          user_id: tenant.owner_user_id,
-          type: 'lost_card_found',
-          title: `Lost card ${code} reported found!`,
-          body: `${parsed.data.finderName}${parsed.data.finderPhone ? ` (${parsed.data.finderPhone})` : ''}${hasCoords ? ' shared a GPS location' : ''}.`,
-          link_url: '/dashboard?tab=vault',
-        });
-      } catch {
-        // Keep report success even if notification table has differing schema
-      }
-    }
+    await notifyTenant({
+      tenantId: String(card.tenant_id),
+      kind: 'lost_card_found',
+      title: `Lost card ${code} reported found!`,
+      body: `${parsed.data.finderName}${parsed.data.finderPhone ? ` (${parsed.data.finderPhone})` : ''}${hasCoords ? ' shared a GPS location' : ''}.`,
+      href: '/dashboard?tab=vault',
+    });
   }
 
   return NextResponse.json({ ok: true, sharedGps: hasCoords });

@@ -17,6 +17,7 @@ import {
   Users,
   type LucideIcon,
 } from 'lucide-react';
+import { MobileNavMenu } from '@/components/site/MobileNavMenu';
 import { ThemeToggle } from '@/components/site/ThemeToggle';
 import BuyerBlocks from '@/components/home/BuyerBlocks';
 import HomeStory from '@/components/home/HomeStory';
@@ -68,15 +69,16 @@ export default async function HomePage() {
 
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100">
-      <nav className="z-40 border-b border-zinc-800/60 bg-zinc-950/75 backdrop-blur-md sm:sticky sm:top-0">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:h-16 sm:flex-nowrap sm:px-6 sm:py-0 lg:px-8">
-          <Link href="/" className="flex items-center gap-2 text-sm font-bold text-white">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400">
-              <Nfc className="h-5 w-5" />
+      <nav className="sticky top-0 z-40 border-b border-zinc-800/60 bg-zinc-950/85 backdrop-blur-md">
+        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4 sm:h-16 sm:px-6 lg:px-8">
+          <Link href="/" className="flex shrink-0 items-center gap-2 text-sm font-bold text-white">
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400 sm:h-9 sm:w-9">
+              <Nfc className="h-4 w-4 sm:h-5 sm:w-5" />
             </span>
             Velox Connect
           </Link>
-          <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold sm:gap-2">
+          <MobileNavMenu isSignedIn={Boolean(user)} />
+          <div className="hidden items-center gap-1.5 text-xs font-semibold sm:flex sm:gap-2">
             <Link href="/shop" className="rounded-xl px-2.5 py-2 text-zinc-300 hover:text-white sm:px-3">
               Buy card
             </Link>
@@ -86,7 +88,7 @@ export default async function HomePage() {
             <Link href="/bulk-orders" className="hidden rounded-xl px-3 py-2 text-zinc-300 hover:text-white md:inline-flex">
               Bulk orders
             </Link>
-            <Link href="/directory" className="hidden rounded-xl px-3 py-2 text-zinc-300 hover:text-white sm:inline-flex">
+            <Link href="/directory" className="rounded-xl px-2.5 py-2 text-zinc-300 hover:text-white sm:px-3">
               Directory
             </Link>
             <Link href="/network" className="rounded-xl px-2.5 py-2 text-amber-300 hover:text-amber-200 sm:px-3">

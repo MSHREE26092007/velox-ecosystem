@@ -275,7 +275,7 @@ export default function HomeStory({ children }: { children: ReactNode }) {
                   data-tap-sound={sound}
                   onClick={toggle}
                   aria-label={sound === 'on' ? 'Turn off sound' : 'Turn on sound'}
-                  className="absolute right-3 top-3 flex h-11 min-w-11 items-center justify-center gap-2 rounded-full border border-zinc-700 bg-zinc-950/80 px-3 text-xs font-semibold text-zinc-200 hover:border-emerald-500/60 hover:text-white md:bottom-6 md:right-6 md:top-auto"
+                  className="absolute bottom-3 right-3 z-20 flex h-10 min-w-10 items-center justify-center gap-2 rounded-full border border-zinc-700 bg-zinc-950/85 px-3 text-xs font-semibold text-zinc-200 shadow-lg backdrop-blur-sm hover:border-emerald-500/60 hover:text-white md:bottom-6 md:right-6 md:h-11 md:min-w-11"
                 >
                   {sound === 'on' ? <Volume2 className="h-5 w-5 text-emerald-300" /> : <VolumeX className="h-5 w-5" />}
                   {sound === 'waiting' ? 'Turn on sound' : null}
