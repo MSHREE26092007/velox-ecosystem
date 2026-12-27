@@ -355,8 +355,14 @@ export function createHomeEngine(canvas: HTMLCanvasElement, options: EngineOptio
       objects.fadeTiles[i](out);
     });
 
-    // workspace: two rings circle the phone, each with a bead of light
-    const wOrbits = weight(story, 5);
+    // workspace, location, vault, security & standee: reuse the two orbiting rings with zero extra geometry
+    const wOrbits = Math.max(
+      weight(story, 5),
+      weight(story, 7) * 0.65,
+      weight(story, 10),
+      weight(story, 11),
+      weight(story, 12),
+    );
     objects.fadeOrbits(wOrbits);
     if (wOrbits > 0) {
       const grow = 0.8 + 0.2 * easeOut(wOrbits);
@@ -370,8 +376,8 @@ export function createHomeEngine(canvas: HTMLCanvasElement, options: EngineOptio
       });
     }
 
-    // search: four founders orbit the phone
-    const wFounders = weight(story, 6);
+    // search & network: four founders orbit the phone
+    const wFounders = Math.max(weight(story, 6), weight(story, 8));
     objects.avatars.forEach((avatar, i) => {
       const appear = easeOut(clamp(wFounders * 1.25 - i * 0.08, 0, 1));
       const angle = clock * 0.42 + (i * Math.PI) / 2;

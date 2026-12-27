@@ -1,7 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  WORKFLOWS, catalogBeats, contactBeats, leadsBeats, nextClock, payBeats, searchBeats, workflowInView,
+  WORKFLOWS,
+  catalogBeats,
+  contactBeats,
+  leadsBeats,
+  locationBeats,
+  networkBeats,
+  nextClock,
+  notesBeats,
+  payBeats,
+  searchBeats,
+  securityBeats,
+  standeeBeats,
+  vaultBeats,
+  workflowInView,
 } from '../../src/lib/home3d/workflow-beats.ts';
 
 const STEPS = Array.from({ length: 1000 }, (_, i) => i / 1000);
@@ -20,7 +33,7 @@ for (const [name, screen] of [['phone', PHONE], ['computer', COMPUTER]]) {
 
   test(`${name}: scrolling never swaps one workflow for another while either can be seen`, () => {
     let before = workflowInView(screen.slots(-screen.viewport), screen.viewport, screen.wide);
-    for (let y = -screen.viewport; y < screen.step * 7; y += 4) {
+    for (let y = -screen.viewport; y < screen.step * (WORKFLOWS.length + 1); y += 4) {
       const now = workflowInView(screen.slots(y), screen.viewport, screen.wide);
       if (now.index !== before.index) assert.ok(before.opacity < 0.05 && now.opacity < 0.05, `swap at ${y}: ${before.opacity} to ${now.opacity}`);
       before = now;
@@ -84,13 +97,58 @@ test('search: the magnifier passes every founder, then rests on the third, and o
   assert.ok(searchBeats(0.75).found === 1);
 });
 
+test('location: arrives only after route progress completes', () => {
+  const arrived = firstTime((t) => locationBeats(t).arrived);
+  assert.ok(locationBeats(arrived).progress > 0.99);
+});
+
+test('network: post lands and likes before DM reply travels back', () => {
+  const liked = firstTime((t) => networkBeats(t).liked);
+  const replyStarts = firstTime((t) => networkBeats(t).reply > 0);
+  assert.ok(liked < replyStarts);
+  assert.ok(networkBeats(liked).post > 0.99);
+});
+
+test('notes: voice dictation speaks before note flies and saves to Supabase', () => {
+  const saved = firstTime((t) => notesBeats(t).saved);
+  assert.ok(notesBeats(0.3).speak > 0.5);
+  assert.ok(notesBeats(saved).fly > 0.99);
+});
+
+test('vault: request travels before IDs unlock, and re-locks before reset', () => {
+  const unlocked = firstTime((t) => vaultBeats(t).unlocked);
+  assert.ok(vaultBeats(unlocked).request > 0.99);
+  assert.equal(vaultBeats(0.95).unlocked, false);
+});
+
+test('security: card taps to lock shield before spoof cube bounces', () => {
+  const locked = firstTime((t) => securityBeats(t).locked);
+  const spoofStarts = firstTime((t) => securityBeats(t).spoof > 0);
+  assert.ok(locked < spoofStarts);
+});
+
+test('standee: badge lights after gleam begins', () => {
+  const badge = firstTime((t) => standeeBeats(t).badge);
+  assert.ok(standeeBeats(badge).gleam > 0.5);
+});
+
 test('every loop ends where it began, so it repeats without a jump', () => {
   const close = (a, b) => assert.ok(Math.abs(a - b) < 0.02, `${a} and ${b}`);
   close(payBeats(0.999).card, payBeats(0).card);
   close(searchBeats(0.999).lens, searchBeats(0).lens);
   close(searchBeats(0.999).found, searchBeats(0).found);
+  close(locationBeats(0.999).progress, locationBeats(0).progress);
+  close(notesBeats(0.999).speak, notesBeats(0).speak);
+  close(vaultBeats(0.999).glow, vaultBeats(0).glow);
+  close(securityBeats(0.999).tap, securityBeats(0).tap);
   assert.equal(payBeats(0.999).paid, false);
   assert.equal(contactBeats(0.999).saved, false);
   assert.equal(leadsBeats(0.999).arrived, false);
   assert.equal(catalogBeats(0.999).count, 0);
+  assert.equal(locationBeats(0.999).arrived, false);
+  assert.equal(networkBeats(0.999).liked, false);
+  assert.equal(notesBeats(0.999).saved, false);
+  assert.equal(vaultBeats(0.999).unlocked, false);
+  assert.equal(securityBeats(0.999).locked, false);
+  assert.equal(standeeBeats(0.999).badge, false);
 });

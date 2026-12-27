@@ -255,3 +255,183 @@ export const founderFace = ([initials, name, business]: (typeof FOUNDERS)[number
     text(c, name, 180, 366, 50, C.white, 800, 'center');
     text(c, business, 180, 430, 34, on ? C.mint : C.grey, 600, 'center');
   });
+
+// ---------------------------------------------------------------- six new workflow faces
+
+/** Small map tile showing a dotted route curve and live GPS status. */
+export const mapFace = (arrived: boolean) =>
+  draw(480, 360, (c) => {
+    box(c, 4, 4, 472, 352, 32, '#0d1916', arrived ? C.green : 'rgba(52,211,153,0.45)', 5);
+    c.strokeStyle = 'rgba(52,211,153,0.16)';
+    c.lineWidth = 2;
+    for (let x = 60; x < 480; x += 60) {
+      c.beginPath();
+      c.moveTo(x, 12);
+      c.lineTo(x, 348);
+      c.stroke();
+    }
+    for (let y = 60; y < 360; y += 60) {
+      c.beginPath();
+      c.moveTo(12, y);
+      c.lineTo(468, y);
+      c.stroke();
+    }
+    c.beginPath();
+    c.setLineDash([12, 10]);
+    c.strokeStyle = C.green;
+    c.lineWidth = 7;
+    c.moveTo(86, 268);
+    c.bezierCurveTo(150, 120, 290, 220, 392, 104);
+    c.stroke();
+    c.setLineDash([]);
+    disc(c, 86, 268, 16, C.mint);
+    disc(c, 392, 104, 24, arrived ? C.green : '#f59e0b');
+    box(c, 28, 26, 210, 48, 24, arrived ? C.deep : '#141a18', C.green, 3);
+    text(c, arrived ? 'Arrived ✓' : 'Live GPS', 133, 51, 24, C.white, 800, 'center');
+  });
+
+/** Small destination status slab for the live location workflow. */
+export const destinationFace = (arrived: boolean) =>
+  draw(400, 500, (c) => {
+    box(c, 4, 4, 392, 492, 36, C.panel, arrived ? C.green : C.line, arrived ? 6 : 4);
+    disc(c, 200, 130, 56, arrived ? C.green : '#1a2622');
+    if (arrived) {
+      tick(c, 200, 130, 26, C.ink, 12);
+    } else {
+      disc(c, 200, 130, 22, '#f59e0b');
+    }
+    text(c, 'T. Nagar', 200, 246, 44, C.white, 800, 'center');
+    text(c, 'Multi-stop route', 200, 296, 26, C.grey, 600, 'center');
+    box(c, 40, 360, 320, 86, 26, arrived ? C.green : '#1a2622');
+    text(c, arrived ? 'Arrived' : 'Tracking...', 200, 404, 32, arrived ? C.ink : C.mint, 800, 'center');
+  });
+
+/** Compact founder phone face for the Velox Network feed and DM exchange. */
+export const networkPhoneFace = (initials: string, role: string, tag: string, lit: boolean) =>
+  phone((c) => {
+    disc(c, 100, 126, 44, lit ? C.green : '#27302d');
+    text(c, initials, 100, 129, 36, lit ? C.ink : C.white, 800, 'center');
+    text(c, role, 162, 114, 30, C.white, 800);
+    text(c, tag, 162, 150, 22, lit ? C.mint : '#fbbf24', 700);
+    box(c, 36, 210, 348, 220, 26, lit ? C.lit : '#141a18', lit ? C.green : C.line, 4);
+    box(c, 62, 246, 240, 22, 11, C.white);
+    box(c, 62, 292, 290, 18, 9, C.grey);
+    box(c, 62, 330, 210, 18, 9, C.grey);
+    box(c, 62, 372, 126, 36, 18, lit ? C.green : '#27302d');
+    text(c, lit ? 'Liked ♥' : 'Like', 125, 391, 20, lit ? C.ink : C.white, 800, 'center');
+    box(c, 36, 470, 348, 120, 24, '#1a2622');
+    text(c, 'Direct Message', 210, 514, 26, C.mint, 700, 'center');
+    text(c, lit ? 'Reply received' : 'Tap to message', 210, 554, 24, C.white, 600, 'center');
+  });
+
+/** Flying post spark or DM bubble for the network workflow. */
+export const sparkBadgeFace = (label: string, accent: string, ink: string) =>
+  draw(320, 120, (c) => {
+    box(c, 6, 6, 308, 108, 54, accent);
+    text(c, label, 160, 62, 38, ink, 800, 'center');
+  });
+
+/** Voice-typed meeting note sheet that flies into the Supabase vault. */
+export const noteSheetFace = () =>
+  draw(360, 440, (c) => {
+    box(c, 6, 6, 348, 428, 30, '#f4f4f5', C.green, 6);
+    box(c, 36, 38, 146, 46, 23, '#059669');
+    text(c, 'VOICE NOTE', 109, 62, 20, C.white, 800, 'center');
+    text(c, 'EN-IN · தமிழ்', 202, 62, 20, '#047857', 700);
+    [280, 250, 220, 265, 190].forEach((w, i) => {
+      box(c, 36, 126 + i * 52, w, 24, 12, i === 0 ? '#18181b' : '#52525b');
+    });
+  });
+
+/** Supabase cloud vault face showing saved status. */
+export const cloudSavedFace = (saved: boolean) =>
+  draw(400, 480, (c) => {
+    box(c, 6, 6, 388, 468, 36, C.panel, saved ? C.green : C.line, saved ? 6 : 4);
+    disc(c, 200, 150, 66, saved ? C.green : '#1a2622');
+    if (saved) {
+      tick(c, 200, 150, 28, C.ink, 13);
+    } else {
+      text(c, 'DB', 200, 154, 44, C.mint, 800, 'center');
+    }
+    text(c, 'Supabase', 200, 268, 44, C.white, 800, 'center');
+    text(c, saved ? 'Note auto-saved' : 'Waiting for note', 200, 326, 26, saved ? C.mint : C.grey, 600, 'center');
+    box(c, 52, 376, 296, 56, 28, saved ? C.deep : '#1a2622');
+    text(c, saved ? 'PRIVATE SYNC' : 'READY', 200, 405, 22, C.white, 800, 'center');
+  });
+
+/** Encrypted Government ID card tile (Aadhaar / PAN / GST). */
+export const idDocFace = (label: string, unlocked: boolean) =>
+  draw(420, 260, (c) => {
+    box(c, 4, 4, 412, 252, 28, unlocked ? '#0f3a2c' : '#141a18', unlocked ? C.green : '#fbbf24', 6);
+    text(c, label, 36, 68, 38, C.white, 800);
+    text(c, unlocked ? 'APPROVED · 10M LINK' : 'AES-256 LOCKED', 36, 118, 22, unlocked ? C.mint : '#fbbf24', 700);
+    box(c, 36, 166, 210, 24, 12, unlocked ? C.green : '#3f4745');
+    box(c, 36, 204, 140, 18, 9, '#27302d');
+    box(c, 300, 158, 86, 64, 14, unlocked ? C.deep : '#2b2110', unlocked ? C.green : '#fbbf24', 3);
+    text(c, unlocked ? 'OPEN' : 'LOCK', 343, 191, 20, unlocked ? C.white : '#fbbf24', 800, 'center');
+  });
+
+/** Security shield face for NFC-Tap-Only Gate & NTAG 216 password lock. */
+export const securityShieldFace = (locked: boolean) =>
+  draw(420, 460, (c) => {
+    box(c, 4, 4, 412, 452, 40, C.panel, locked ? C.green : '#3f4745', 6);
+    c.beginPath();
+    c.moveTo(210, 62);
+    c.lineTo(318, 102);
+    c.lineTo(318, 206);
+    c.quadraticCurveTo(310, 294, 210, 342);
+    c.quadraticCurveTo(110, 294, 102, 206);
+    c.lineTo(102, 102);
+    c.closePath();
+    c.fillStyle = locked ? C.deep : '#1f2937';
+    c.fill();
+    c.strokeStyle = locked ? C.green : '#a1a1aa';
+    c.lineWidth = 10;
+    c.stroke();
+    if (locked) {
+      tick(c, 210, 198, 42, C.white, 16);
+    } else {
+      text(c, 'KEY', 210, 202, 42, '#fbbf24', 800, 'center');
+    }
+    text(c, locked ? 'LOCKED & VERIFIED' : 'TAP TO LOCK', 210, 396, 26, locked ? C.mint : C.grey, 800, 'center');
+  });
+
+/** Red rogue URL block cube face that bounces off the shield. */
+export const spoofFace = () =>
+  draw(280, 160, (c) => {
+    box(c, 4, 4, 272, 152, 26, '#2a1215', '#f87171', 6);
+    text(c, 'DIRECT URL', 140, 58, 28, '#fca5a5', 800, 'center');
+    text(c, 'BLOCKED ✕', 140, 108, 30, '#ef4444', 800, 'center');
+  });
+
+/** Upright print-ready QR Standee face. */
+export const standeeFace = () =>
+  draw(400, 580, (c) => {
+    box(c, 4, 4, 392, 572, 30, '#0d1412', '#fbbf24', 8);
+    text(c, 'VELOX CONNECT', 200, 58, 22, '#fbbf24', 800, 'center');
+    text(c, OWNER.name, 200, 106, 38, C.white, 800, 'center');
+    box(c, 74, 150, 252, 252, 22, '#fafafa');
+    const cells = 7;
+    const step = 200 / cells;
+    c.fillStyle = '#09090b';
+    for (let r = 0; r < cells; r += 1) {
+      for (let col = 0; col < cells; col += 1) {
+        if ((r < 2 && col < 2) || (r < 2 && col >= 5) || (r >= 5 && col < 2) || (r * 5 + col * 3) % 2 === 0) {
+          c.fillRect(100 + col * step, 176 + r * step, step * 0.82, step * 0.82);
+        }
+      }
+    }
+    box(c, 58, 434, 284, 54, 27, C.deep, C.green, 3);
+    text(c, 'A5 · A4 STANDEE', 200, 463, 22, C.white, 800, 'center');
+    text(c, 'GPay · PhonePe · Paytm', 200, 526, 20, '#fbbf24', 700, 'center');
+  });
+
+/** Passport XP achievement badge face. */
+export const xpBadgeFace = (active: boolean) =>
+  draw(340, 220, (c) => {
+    box(c, 4, 4, 332, 212, 34, active ? '#1c180c' : C.panel, active ? '#fbbf24' : C.line, active ? 7 : 4);
+    text(c, 'PASSPORT', 170, 58, 22, active ? '#fbbf24' : C.grey, 800, 'center');
+    text(c, '1,250 XP', 170, 118, 52, C.white, 800, 'center');
+    text(c, 'Pioneer Badge', 170, 174, 24, active ? C.mint : C.grey, 700, 'center');
+  });
+

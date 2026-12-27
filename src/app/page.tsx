@@ -1,6 +1,22 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
-import { ArrowRight, CreditCard, Database, FileText, Inbox, Nfc, Search, ShieldCheck, type LucideIcon } from 'lucide-react';
+import {
+  ArrowRight,
+  CreditCard,
+  Database,
+  FileText,
+  Inbox,
+  KeyRound,
+  Lock,
+  MapPin,
+  Mic,
+  Nfc,
+  QrCode,
+  Search,
+  ShieldCheck,
+  Users,
+  type LucideIcon,
+} from 'lucide-react';
 import { ThemeToggle } from '@/components/site/ThemeToggle';
 import BuyerBlocks from '@/components/home/BuyerBlocks';
 import HomeStory from '@/components/home/HomeStory';
@@ -19,6 +35,12 @@ const FEATURE_ICONS: Record<FeatureId, LucideIcon> = {
   pay: CreditCard,
   workspace: Database,
   search: Search,
+  location: MapPin,
+  network: Users,
+  notes: Mic,
+  vault: Lock,
+  security: KeyRound,
+  standee: QrCode,
 };
 
 /** The page's two kinds of button: the one thing to do next, and the other choice beside it. */
@@ -100,7 +122,7 @@ export default async function HomePage() {
                 The NFC business card for founders and business owners
               </h1>
               <p className="mt-3 max-w-2xl text-sm leading-relaxed text-zinc-400 sm:text-base">
-                One tap shares your details, catalog and payment options. Submit your card details online, our founder approves it, and we securely program and deliver your NFC card.
+                One tap shares your details, catalog, instant UPI apps, live location and network profile. Submit your card details online, our founder approves it, and we securely program and lock your NFC card.
               </p>
               <div className="mt-6 flex flex-wrap gap-3">
                 {user ? (
@@ -151,6 +173,11 @@ export default async function HomePage() {
                       <span className="font-mono text-xs font-bold tracking-[0.2em] text-emerald-400">
                         {String(index + 1).padStart(2, '0')}
                       </span>
+                      {feature.badge ? (
+                        <span className="rounded-full border border-amber-400/40 bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-bold tracking-wider text-amber-300">
+                          {feature.badge}
+                        </span>
+                      ) : null}
                       <span className="h-px flex-1 bg-gradient-to-r from-emerald-500/40 to-transparent" />
                       <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-400">
                         <Icon className="h-5 w-5" />
@@ -165,16 +192,26 @@ export default async function HomePage() {
                     aria-hidden="true"
                     className="absolute -inset-x-4 top-full mt-3 h-[min(30svh,15rem)] md:static md:-ml-6 md:mr-[calc(-2rem-6vw)] md:mt-2 md:aspect-[1.75] md:h-auto md:max-h-[46svh] lg:-ml-8 [@media(max-height:479px)]:hidden"
                   >
-                    {/* eslint-disable-next-line @next/next/no-img-element -- already sized and compressed, and only loaded where 3D can't run */}
-                    <img
-                      src={`/home/workflow-${feature.id}.webp`}
-                      alt=""
-                      width={993}
-                      height={569}
-                      loading="lazy"
-                      decoding="async"
-                      className="hidden h-full w-full object-contain group-data-[workflows=still]/story:block"
-                    />
+                    {feature.hasStillWebp ? (
+                      // eslint-disable-next-line @next/next/no-img-element -- already sized and compressed, and only loaded where 3D can't run
+                      <img
+                        src={`/home/workflow-${feature.id}.webp`}
+                        alt=""
+                        width={993}
+                        height={569}
+                        loading="lazy"
+                        decoding="async"
+                        className="hidden h-full w-full object-contain group-data-[workflows=still]/story:block"
+                      />
+                    ) : (
+                      <div className="hidden h-full w-full flex-col items-center justify-center gap-3 rounded-3xl border border-emerald-500/20 bg-gradient-to-br from-emerald-950/40 via-zinc-950/80 to-zinc-900/60 p-6 text-center group-data-[workflows=still]/story:flex">
+                        <span className="flex h-14 w-14 items-center justify-center rounded-2xl border border-emerald-400/30 bg-emerald-500/15 text-emerald-300 shadow-[0_0_40px_rgba(16,185,129,0.25)]">
+                          <Icon className="h-7 w-7" />
+                        </span>
+                        <p className="text-sm font-semibold text-white">{feature.title}</p>
+                        <div className="h-0.5 w-32 rounded-full bg-gradient-to-r from-transparent via-emerald-400/70 to-transparent" />
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
@@ -210,6 +247,9 @@ export default async function HomePage() {
         <footer className="mt-8 flex flex-wrap items-center justify-between gap-3 text-xs text-zinc-500">
           <span>Velox Connect · SHREE GROUPS</span>
           <nav className="flex flex-wrap gap-x-4 gap-y-2">
+            <Link href="/network" className="hover:text-white">
+              Velox Network
+            </Link>
             <Link href="/directory" className="hover:text-white">
               Founder directory
             </Link>

@@ -1,6 +1,20 @@
 // Which part of the home page story is in view. Pure: no imports, so unit tests run it directly.
 
-export const STORY_STEPS = ['hero', 'contact', 'catalog', 'leads', 'pay', 'workspace', 'search'] as const;
+export const STORY_STEPS = [
+  'hero',
+  'contact',
+  'catalog',
+  'leads',
+  'pay',
+  'workspace',
+  'search',
+  'location',
+  'network',
+  'notes',
+  'vault',
+  'security',
+  'standee',
+] as const;
 
 export type StoryStep = (typeof STORY_STEPS)[number];
 

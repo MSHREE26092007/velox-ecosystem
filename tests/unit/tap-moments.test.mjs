@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { LOOP_SECONDS, passes, TAP_SECONDS, tapFrame } from '../../src/lib/home3d/timeline.ts';
-import { contactBeats, payBeats, WORKFLOW_TAPS } from '../../src/lib/home3d/workflow-beats.ts';
+import { contactBeats, payBeats, securityBeats, WORKFLOW_TAPS } from '../../src/lib/home3d/workflow-beats.ts';
 
 /** How often the sound plays over `seconds` drawn at `fps`. */
 const count = (moment, loop, seconds, fps) => {
@@ -25,10 +25,12 @@ test('nothing sounds before the touch, while time stands still, or when the loop
   assert.equal(passes(1.9, 7.2, 1.9, 1.95), false, 'one touch, one sound');
 });
 
-test('the small workflows sound where a card touches: the contact at its nearest, the payment as the terminal is reached', () => {
-  assert.deepEqual(Object.keys(WORKFLOW_TAPS), ['contact', 'pay']);
+test('the small workflows sound where a card touches: the contact at its nearest, the payment as the terminal is reached, and security as the shield locks', () => {
+  assert.deepEqual(Object.keys(WORKFLOW_TAPS), ['contact', 'pay', 'security']);
   const near = contactBeats(WORKFLOW_TAPS.contact).tap;
   assert.ok(near > 0.999, `the card is at ${near}`);
   assert.ok(payBeats(WORKFLOW_TAPS.pay).card > 0.999);
   assert.equal(payBeats(WORKFLOW_TAPS.pay).paid, false, 'the sound comes before Paid');
+  assert.ok(securityBeats(WORKFLOW_TAPS.security).tap > 0.999);
+  assert.equal(securityBeats(WORKFLOW_TAPS.security).locked, false, 'the sound comes before Locked');
 });

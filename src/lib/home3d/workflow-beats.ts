@@ -1,6 +1,19 @@
 // When each workflow under a home page chapter shows, and what moves when. Pure: no imports, so unit tests run it directly.
 
-export const WORKFLOWS = ['contact', 'catalog', 'leads', 'pay', 'workspace', 'search'] as const;
+export const WORKFLOWS = [
+  'contact',
+  'catalog',
+  'leads',
+  'pay',
+  'workspace',
+  'search',
+  'location',
+  'network',
+  'notes',
+  'vault',
+  'security',
+  'standee',
+] as const;
 
 export type WorkflowId = (typeof WORKFLOWS)[number];
 
@@ -58,7 +71,7 @@ export function contactBeats(t: number): { tap: number; wave: number; fly: numbe
 }
 
 /** Where in a play (0 to 1) a card touches something, for the workflows in which one does. */
-export const WORKFLOW_TAPS: Partial<Record<WorkflowId, number>> = { contact: 0.11, pay: 0.24 };
+export const WORKFLOW_TAPS: Partial<Record<WorkflowId, number>> = { contact: 0.11, pay: 0.24, security: 0.19 };
 
 /** Three products leave the catalog one after another; the quote counts each as it arrives. */
 export function catalogBeats(t: number): { tiles: number[]; count: number } {
@@ -84,5 +97,60 @@ export function searchBeats(t: number): { lens: number; found: number } {
   return {
     lens: ramp(0.03, 0.38, t) - ramp(0.42, 0.56, t) / 3 - (2 / 3) * ramp(0.93, 1, t),
     found: ramp(0.53, 0.62, t) * (1 - ramp(0.87, 0.93, t)),
+  };
+}
+
+/** A GPS pin pulses, glides across the route curve, and lights the Arrived badge before resetting. */
+export function locationBeats(t: number): { progress: number; wave: number; arrived: boolean } {
+  return {
+    progress: ramp(0.08, 0.6, t) * (1 - ramp(0.92, 1, t)),
+    wave: ramp(0.55, 0.85, t),
+    arrived: during(0.6, t),
+  };
+}
+
+/** Two founder phones exchange a post spark and a DM bubble back and forth smoothly. */
+export function networkBeats(t: number): { post: number; reply: number; liked: boolean } {
+  return {
+    post: ramp(0.08, 0.42, t),
+    reply: ramp(0.46, 0.78, t),
+    liked: during(0.42, t),
+  };
+}
+
+/** Voice mic pulses sound bars, then a note sheet flies into the Supabase cloud vault. */
+export function notesBeats(t: number): { speak: number; fly: number; saved: boolean } {
+  return {
+    speak: ramp(0.04, 0.36, t) * (1 - ramp(0.38, 0.5, t)),
+    fly: ramp(0.34, 0.66, t),
+    saved: during(0.66, t),
+  };
+}
+
+/** A request badge flies to the locked ID vault, the owner approves, and it unlocks briefly before re-locking. */
+export function vaultBeats(t: number): { request: number; unlocked: boolean; glow: number } {
+  return {
+    request: ramp(0.08, 0.38, t),
+    unlocked: t >= 0.48 && t < 0.86,
+    glow: ramp(0.44, 0.56, t) * (1 - ramp(0.82, 0.92, t)),
+  };
+}
+
+/** An NFC card approaches the shield ring; valid password locks it green, spoof pulse bounces off. */
+export function securityBeats(t: number): { tap: number; wave: number; locked: boolean; spoof: number } {
+  return {
+    tap: Math.sin(Math.PI * ramp(0.04, 0.34, t)),
+    wave: ramp(0.18, 0.46, t),
+    locked: during(0.3, t),
+    spoof: ramp(0.5, 0.8, t),
+  };
+}
+
+/** The 3D business globe turns smoothly while the QR standee gleams and pulses XP rings. */
+export function standeeBeats(t: number): { gleam: number; pulse: number; badge: boolean } {
+  return {
+    gleam: ramp(0.08, 0.65, t),
+    pulse: ramp(0.16, 0.55, t),
+    badge: during(0.45, t),
   };
 }

@@ -1,5 +1,6 @@
 import {
   BoxGeometry,
+  ConeGeometry,
   CylinderGeometry,
   Group,
   Mesh,
@@ -17,13 +18,48 @@ import {
 } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { badgeTexture, cardFaceTexture, leadTexture, ringTexture, tileTexture, walletFaceTexture } from './textures';
-import { catalogBeats, contactBeats, leadsBeats, payBeats, ramp, searchBeats, type WorkflowId } from './workflow-beats';
 import {
-  cubeFace, FOUNDERS, formFace, founderFace, inboxFace, pdfFace, profileFace, quoteFace, receiptFace, shieldFace, terminalFace,
+  catalogBeats,
+  contactBeats,
+  leadsBeats,
+  locationBeats,
+  networkBeats,
+  notesBeats,
+  payBeats,
+  ramp,
+  searchBeats,
+  securityBeats,
+  standeeBeats,
+  vaultBeats,
+  type WorkflowId,
+} from './workflow-beats';
+import {
+  cloudSavedFace,
+  cubeFace,
+  destinationFace,
+  FOUNDERS,
+  formFace,
+  founderFace,
+  idDocFace,
+  inboxFace,
+  mapFace,
+  networkPhoneFace,
+  noteSheetFace,
+  pdfFace,
+  profileFace,
+  quoteFace,
+  receiptFace,
+  securityShieldFace,
+  shieldFace,
+  sparkBadgeFace,
+  spoofFace,
+  standeeFace,
+  terminalFace,
+  xpBadgeFace,
 } from './workflow-faces';
 import { OWNER } from './screens';
 
-// The six workflows under the home page chapters. Each stands on a slim stage with a glowing line, about 3.1 wide and
+// The twelve workflows under the home page chapters. Each stands on a slim stage with a glowing line, about 3.1 wide and
 // 1.75 high, with the stage's top at y = 0, and plays from left to right.
 
 export type WorkflowScene = {
@@ -35,6 +71,7 @@ export type WorkflowScene = {
 type Play = WorkflowScene['play'];
 
 const EMERALD = '#34d399';
+const GOLD = '#fbbf24';
 const STAGE_WIDTH = 3.1;
 const ANISOTROPY = 4;
 
@@ -293,7 +330,247 @@ function search(root: Group): Play {
   };
 }
 
-const BUILD: Record<WorkflowId, (root: Group) => Play> = { contact, catalog, leads, pay, workspace, search };
+// ---------------------------------------------------------------- six new GPU-light 3D workflows
+
+function location(root: Group): Play {
+  const [liveMap, doneMap] = [mapFace(false), mapFace(true)];
+  const map = slab(1.26, 0.945, 0.04, liveMap, '#12211c');
+  map.position.set(-0.68, 0.62, -0.04);
+  map.rotation.set(-0.18, 0.26, 0);
+
+  const [enRoute, arrived] = [destinationFace(false), destinationFace(true)];
+  const dest = slab(0.86, 1.075, 0.05, enRoute);
+  dest.position.set(1.0, 0.62, 0);
+  dest.rotation.y = -0.28;
+
+  // Glossy low-poly GPS pin that travels across the map arc.
+  const pinMat = new MeshStandardMaterial({ color: EMERALD, emissive: '#059669', emissiveIntensity: 0.55, metalness: 0.3, roughness: 0.25 });
+  const pinHead = new Mesh(new SphereGeometry(0.115, 20, 14), pinMat);
+  pinHead.position.y = 0.14;
+  const pinTip = new Mesh(new ConeGeometry(0.088, 0.22, 16), pinMat);
+  pinTip.rotation.x = Math.PI;
+  pinTip.position.y = -0.01;
+  const pinRing = new Mesh(new TorusGeometry(0.14, 0.018, 12, 32), new MeshBasicMaterial({ color: GOLD, toneMapped: false }));
+  pinRing.rotation.x = Math.PI / 2;
+  pinRing.position.y = -0.1;
+  const pin = new Group().add(pinHead, pinTip, pinRing);
+
+  const waves = addWaves(root, 0.98, 0.85, 0.25);
+  const from = new Vector3(-1.02, 0.58, 0.24);
+  const to = new Vector3(0.85, 0.85, 0.26);
+  root.add(map, dest, pin);
+  return (t, clock) => {
+    const beats = locationBeats(t);
+    fly(pin, from, to, 0.55, beats.progress);
+    pin.position.y += Math.sin(clock * 3.2) * 0.03;
+    pin.rotation.y = clock * 1.4;
+    waves(beats.wave);
+    map.face.map = beats.arrived ? doneMap : liveMap;
+    dest.face.map = beats.arrived ? arrived : enRoute;
+    dest.scale.setScalar(hop(0.6, t));
+  };
+}
+
+function network(root: Group): Play {
+  const [leftPlain, leftLit] = [
+    networkPhoneFace(OWNER.initials, OWNER.name, 'SHOWCASE', false),
+    networkPhoneFace(OWNER.initials, OWNER.name, 'SHOWCASE', true),
+  ];
+  const [rightPlain, rightLit] = [
+    networkPhoneFace('PN', 'Priya Nair', 'HIRING', false),
+    networkPhoneFace('PN', 'Priya Nair', 'HIRING', true),
+  ];
+  const left = slab(0.74, 1.5, 0.08, leftPlain);
+  left.position.set(-1.0, 0.78, 0);
+  left.rotation.y = 0.28;
+  const right = slab(0.74, 1.5, 0.08, rightPlain);
+  right.position.set(1.0, 0.78, 0);
+  right.rotation.y = -0.28;
+
+  const post = slab(0.62, 0.23, 0.02, sparkBadgeFace('Post ♥', EMERALD, '#04231a'), '#059669');
+  const dm = slab(0.62, 0.23, 0.02, sparkBadgeFace('DM Reply', GOLD, '#1c1917'), '#b45309');
+  const from = new Vector3(-0.78, 1.0, 0.25);
+  const to = new Vector3(0.78, 1.0, 0.25);
+  const dmFrom = new Vector3(0.78, 0.62, 0.28);
+  const dmTo = new Vector3(-0.78, 0.62, 0.28);
+  root.add(left, right, post, dm);
+  return (t, clock) => {
+    const beats = networkBeats(t);
+    fly(post, from, to, 0.42, beats.post);
+    post.rotation.z = Math.sin(beats.post * Math.PI) * 0.08;
+    setSolid(post, travelling(beats.post));
+    fly(dm, dmFrom, dmTo, 0.34, beats.reply);
+    dm.rotation.z = -Math.sin(beats.reply * Math.PI) * 0.08;
+    setSolid(dm, travelling(beats.reply));
+    left.position.y = 0.78 + Math.sin(clock * 1.4) * 0.02;
+    right.position.y = 0.78 + Math.sin(clock * 1.4 + 1.2) * 0.02;
+    right.face.map = beats.liked ? rightLit : rightPlain;
+    left.face.map = beats.reply > 0.9 ? leftLit : leftPlain;
+    right.scale.setScalar(hop(0.42, t));
+  };
+}
+
+function notes(root: Group): Play {
+  const micMat = new MeshStandardMaterial({ color: EMERALD, emissive: '#059669', emissiveIntensity: 0.45, metalness: 0.4, roughness: 0.28 });
+  const micCapsule = new Mesh(new RoundedBoxGeometry(0.24, 0.42, 0.24, 4, 0.11), micMat);
+  micCapsule.position.y = 0.92;
+  const micStem = new Mesh(new CylinderGeometry(0.032, 0.032, 0.36, 14), new MeshStandardMaterial({ color: '#d4d4d8', metalness: 0.85, roughness: 0.2 }));
+  micStem.position.y = 0.56;
+  const micBase = new Mesh(new CylinderGeometry(0.18, 0.2, 0.045, 24), new MeshStandardMaterial({ color: '#27302d', metalness: 0.7, roughness: 0.35 }));
+  micBase.position.y = 0.38;
+  const mic = new Group().add(micCapsule, micStem, micBase);
+  mic.position.set(-1.02, 0, 0.05);
+
+  const barGeo = new BoxGeometry(0.055, 0.35, 0.04);
+  const barXs = [-1.42, -1.28, -0.76, -0.62];
+  const bars = barXs.map((bx, i) => {
+    const bar = new Mesh(barGeo, new MeshBasicMaterial({ color: i % 2 === 0 ? EMERALD : GOLD, toneMapped: false }));
+    bar.position.set(bx, 0.92, 0.22);
+    return bar;
+  });
+
+  const note = slab(0.56, 0.68, 0.02, noteSheetFace(), '#e4e4e7');
+  const [idleCloud, savedCloud] = [cloudSavedFace(false), cloudSavedFace(true)];
+  const cloud = slab(0.92, 1.1, 0.06, idleCloud);
+  cloud.position.set(0.98, 0.66, 0);
+  cloud.rotation.y = -0.26;
+  const from = new Vector3(-0.78, 0.84, 0.24);
+  const to = new Vector3(0.88, 0.74, 0.26);
+  root.add(mic, ...bars, note, cloud);
+  return (t, clock) => {
+    const beats = notesBeats(t);
+    bars.forEach((bar, i) => {
+      const wave = 0.25 + (0.75 + 0.55 * Math.abs(Math.sin(clock * 8 + i * 1.3))) * beats.speak;
+      bar.scale.y = wave;
+    });
+    micMat.emissiveIntensity = 0.35 + beats.speak * 0.9;
+    fly(note, from, to, 0.48, beats.fly);
+    note.rotation.z = (0.5 - beats.fly) * 0.22;
+    note.scale.setScalar(1 - 0.35 * beats.fly);
+    setSolid(note, travelling(beats.fly));
+    cloud.face.map = beats.saved ? savedCloud : idleCloud;
+    cloud.scale.setScalar(hop(0.66, t));
+  };
+}
+
+function vault(root: Group): Play {
+  const reqBadge = slab(0.62, 0.23, 0.02, sparkBadgeFace('Request ID', GOLD, '#1c1917'), '#b45309');
+  const docs = (['Aadhaar', 'PAN', 'GST'] as const).map((name) => ({
+    name,
+    locked: idDocFace(name, false),
+    open: idDocFace(name, true),
+  }));
+  const cards = docs.map((d, i) => {
+    const s = slab(0.88, 0.54, 0.025, d.locked, '#141a18');
+    s.position.set(0.75, 0.46 + i * 0.36, -0.05 + i * 0.04);
+    s.rotation.y = -0.22;
+    return { s, locked: d.locked, open: d.open };
+  });
+  const phone = slab(0.72, 1.44, 0.075, profileFace(false));
+  phone.position.set(-1.05, 0.74, 0);
+  phone.rotation.y = 0.28;
+  const ringMat = new MeshStandardMaterial({ color: GOLD, emissive: GOLD, emissiveIntensity: 0.4, metalness: 0.85, roughness: 0.25 });
+  const ring = new Mesh(new TorusGeometry(0.56, 0.026, 12, 40), ringMat);
+  ring.position.set(0.75, 0.82, -0.14);
+
+  const from = new Vector3(-0.78, 0.85, 0.25);
+  const to = new Vector3(0.55, 0.85, 0.25);
+  root.add(phone, ring, ...cards.map((c) => c.s), reqBadge);
+  return (t, clock) => {
+    const beats = vaultBeats(t);
+    fly(reqBadge, from, to, 0.36, beats.request);
+    setSolid(reqBadge, travelling(beats.request));
+    ring.rotation.z = clock * (beats.unlocked ? 0.9 : 0.2);
+    ringMat.color.set(beats.unlocked ? EMERALD : GOLD);
+    ringMat.emissive.set(beats.unlocked ? EMERALD : GOLD);
+    ringMat.emissiveIntensity = 0.35 + beats.glow * 1.1;
+    cards.forEach(({ s, locked, open }, i) => {
+      s.face.map = beats.unlocked ? open : locked;
+      const spread = beats.glow * 0.22;
+      s.position.y = 0.44 + i * (0.34 + spread * 0.65);
+      s.position.z = -0.05 + i * 0.05 + beats.glow * 0.08 * (i === 1 ? 1.5 : 0.6);
+      s.position.x = 0.75 + (i - 1) * spread * 0.45;
+    });
+  };
+}
+
+function security(root: Group): Play {
+  const card = slab(0.92, 0.58, 0.025, cardFaceTexture(ANISOTROPY), '#2f3a3a');
+  const [openShield, lockedShield] = [securityShieldFace(false), securityShieldFace(true)];
+  const shield = slab(0.92, 1.01, 0.06, openShield, '#182220');
+  shield.position.set(0.02, 0.68, 0);
+  const rogue = slab(0.62, 0.35, 0.06, spoofFace(), '#3b151a');
+  const waves = addWaves(root, -0.02, 0.74, 0.22);
+  root.add(card, shield, rogue);
+  return (t, clock) => {
+    const beats = securityBeats(t);
+    card.position.set(-1.08 + beats.tap * 0.56, 0.64 + Math.sin(clock * 1.5) * 0.02, 0.12 + beats.tap * 0.16);
+    card.rotation.set(0, 0.32 - beats.tap * 0.18, 0.06);
+    waves(beats.wave);
+    shield.face.map = beats.locked ? lockedShield : openShield;
+    shield.scale.setScalar(hop(0.3, t));
+
+    // Direct URL cube slides in from the right, hits the barrier, and bounces back off.
+    const bounce = Math.sin(Math.PI * beats.spoof);
+    rogue.position.set(1.24 - bounce * 0.42, 0.62 + bounce * 0.08, 0.14);
+    rogue.rotation.y = -0.25 + bounce * 0.25;
+    setSolid(rogue, beats.spoof > 0.02 && beats.spoof < 0.98 ? 1 : 0.0);
+  };
+}
+
+function standee(root: Group): Play {
+  // Low-poly rotating 3D business globe with emerald & gold orbital rings.
+  const globeCore = new Mesh(
+    new SphereGeometry(0.42, 20, 14),
+    new MeshStandardMaterial({ color: '#064e3b', emissive: '#047857', emissiveIntensity: 0.4, metalness: 0.55, roughness: 0.35, wireframe: true }),
+  );
+  const orbitA = new Mesh(new TorusGeometry(0.52, 0.016, 10, 40), new MeshBasicMaterial({ color: EMERALD, toneMapped: false }));
+  orbitA.rotation.x = Math.PI * 0.36;
+  const orbitB = new Mesh(new TorusGeometry(0.58, 0.013, 10, 40), new MeshBasicMaterial({ color: GOLD, toneMapped: false }));
+  orbitB.rotation.set(Math.PI * 0.58, 0.45, 0);
+  const globe = new Group().add(globeCore, orbitA, orbitB);
+  globe.position.set(-0.98, 0.72, -0.05);
+
+  // Upright gold-trimmed A5/A4 QR Standee in the center.
+  const cardStandee = slab(0.84, 1.22, 0.04, standeeFace(), '#1f1c14');
+  cardStandee.position.set(0.08, 0.66, 0.05);
+
+  // Floating XP Passport badge on the right.
+  const [xpDim, xpLit] = [xpBadgeFace(false), xpBadgeFace(true)];
+  const xp = slab(0.76, 0.49, 0.03, xpDim, '#2a2311');
+  xp.position.set(1.06, 0.72, 0);
+  xp.rotation.y = -0.28;
+
+  const waves = addWaves(root, 0.08, 0.68, 0.2);
+  root.add(globe, cardStandee, xp);
+  return (t, clock) => {
+    const beats = standeeBeats(t);
+    globeCore.rotation.y = clock * 0.55;
+    orbitA.rotation.z = clock * 0.7;
+    orbitB.rotation.z = -clock * 0.45;
+    cardStandee.rotation.y = Math.sin(clock * 0.9) * 0.14;
+    cardStandee.position.y = 0.66 + Math.sin(beats.gleam * Math.PI) * 0.06;
+    waves(beats.pulse);
+    xp.face.map = beats.badge ? xpLit : xpDim;
+    xp.position.y = 0.72 + Math.sin(clock * 1.8) * 0.04;
+    xp.scale.setScalar(hop(0.45, t));
+  };
+}
+
+const BUILD: Record<WorkflowId, (root: Group) => Play> = {
+  contact,
+  catalog,
+  leads,
+  pay,
+  workspace,
+  search,
+  location,
+  network,
+  notes,
+  vault,
+  security,
+  standee,
+};
 
 export function buildWorkflow(id: WorkflowId): WorkflowScene {
   const root = new Group();

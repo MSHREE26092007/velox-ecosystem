@@ -586,8 +586,16 @@ function drawPay(ctx: Ctx): void {
   circle(ctx, W / 2, 850, 48, C.green);
   iconCheck(ctx, W / 2, 850, 52, C.green95, 7);
   text(ctx, 'Paid', W / 2, 962, 36, 700, C.green4, 'center');
-  fillBox(ctx, 92, 1012, 416, 76, 38, C.panel);
-  text(ctx, 'Wallet balance ₹1,750.00', W / 2, 1060, 25, 600, C.soft, 'center', 380);
+  fillBox(ctx, 92, 1002, 416, 68, 34, C.panel);
+  text(ctx, 'Wallet balance ₹1,750.00', W / 2, 1045, 24, 600, C.soft, 'center', 380);
+  // One-tap UPI app launcher strip
+  const upiApps = ['GPay', 'PhonePe', 'Paytm', 'UPI'];
+  upiApps.forEach((label, i) => {
+    const x = 56 + i * 124;
+    fillBox(ctx, x, 1094, 114, 52, 26, i === 0 ? 'rgba(16,185,129,0.16)' : C.panel);
+    strokeBox(ctx, x, 1094, 114, 52, 26, i === 0 ? 'rgba(52,211,153,0.45)' : C.panel2, 2);
+    text(ctx, label, x + 57, 1128, 20, 700, i === 0 ? C.green3 : C.muted, 'center', 100);
+  });
 }
 
 function drawWorkspace(ctx: Ctx): void {
@@ -632,17 +640,341 @@ function resultRow(ctx: Ctx, y: number, initials: string, name: string, business
 
 function drawSearch(ctx: Ctx): void {
   background(ctx, 0.35);
-  text(ctx, 'Founder directory', 52, 150, 42, 800, C.text);
+  text(ctx, 'A–Z Connections', 52, 150, 42, 800, C.text);
   fillBox(ctx, 36, 196, 528, 96, 30, C.panel);
   strokeBox(ctx, 36, 196, 528, 96, 30, 'rgba(52,211,153,0.7)', 2.5);
   iconSearch(ctx, 92, 244, 44, C.green4, 4.5);
   const typed = text(ctx, OWNER.city, 132, 255, 31, 600, C.text, 'left', 360);
   fillBox(ctx, 136 + typed, 222, 3, 44, 1.5, C.green4);
-  text(ctx, '3 founders', 52, 352, 24, 600, C.muted);
-  resultRow(ctx, 380, OWNER.initials, OWNER.name, OWNER.business, true);
-  resultRow(ctx, 548, 'VR', 'Vikram Rao', 'Rao Constructions', false);
-  resultRow(ctx, 716, 'AI', 'Ananya Iyer', 'Iyer Textiles', false);
+  const groups = ['All', 'Friends', 'Clients', 'Founders'];
+  groups.forEach((label, i) => {
+    const x = 36 + i * 134;
+    fillBox(ctx, x, 314, 124, 48, 24, i === 2 ? 'rgba(16,185,129,0.2)' : C.panel);
+    strokeBox(ctx, x, 314, 124, 48, 24, i === 2 ? 'rgba(52,211,153,0.55)' : C.panel2, 2);
+    text(ctx, label, x + 62, 345, 20, 700, i === 2 ? C.green3 : C.muted, 'center', 110);
+  });
+  resultRow(ctx, 392, OWNER.initials, OWNER.name, OWNER.business, true);
+  resultRow(ctx, 560, 'VR', 'Vikram Rao', 'Rao Constructions', false);
+  resultRow(ctx, 728, 'AI', 'Ananya Iyer', 'Iyer Textiles', false);
   tabBar(ctx, 3);
+}
+
+// ---------------------------------------------------------------- additional icons for new feature screens
+
+function iconLock(ctx: Ctx, cx: number, cy: number, s: number, color: string, width: number): void {
+  pen(ctx, color, width);
+  ctx.beginPath();
+  ctx.arc(cx, cy - s * 0.14, s * 0.2, Math.PI, 0);
+  ctx.stroke();
+  roundRect(ctx, cx - s * 0.3, cy - s * 0.1, s * 0.6, s * 0.48, s * 0.1);
+  ctx.stroke();
+  circle(ctx, cx, cy + s * 0.14, s * 0.055, color);
+}
+
+function iconMic(ctx: Ctx, cx: number, cy: number, s: number, color: string, width: number): void {
+  pen(ctx, color, width);
+  roundRect(ctx, cx - s * 0.14, cy - s * 0.38, s * 0.28, s * 0.46, s * 0.14);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(cx, cy - s * 0.06, s * 0.28, 0.15, Math.PI - 0.15);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(cx, cy + s * 0.22);
+  ctx.lineTo(cx, cy + s * 0.38);
+  ctx.moveTo(cx - s * 0.16, cy + s * 0.38);
+  ctx.lineTo(cx + s * 0.16, cy + s * 0.38);
+  ctx.stroke();
+}
+
+function iconBell(ctx: Ctx, cx: number, cy: number, s: number, color: string, width: number): void {
+  pen(ctx, color, width);
+  ctx.beginPath();
+  ctx.arc(cx, cy - s * 0.08, s * 0.24, Math.PI, 0);
+  ctx.lineTo(cx + s * 0.32, cy + s * 0.22);
+  ctx.lineTo(cx - s * 0.32, cy + s * 0.22);
+  ctx.closePath();
+  ctx.stroke();
+  circle(ctx, cx, cy + s * 0.32, s * 0.06, color);
+}
+
+function drawQrGrid(ctx: Ctx, x: number, y: number, size: number, fg: string, bg: string): void {
+  fillBox(ctx, x, y, size, size, 18, bg);
+  const cells = 11;
+  const pad = size * 0.1;
+  const step = (size - pad * 2) / cells;
+  const dot = step * 0.82;
+  ctx.fillStyle = fg;
+  // Finder squares in three corners + crisp deterministic data pattern.
+  const isFinder = (r: number, c: number) => (r < 3 && c < 3) || (r < 3 && c >= cells - 3) || (r >= cells - 3 && c < 3);
+  for (let r = 0; r < cells; r += 1) {
+    for (let c = 0; c < cells; c += 1) {
+      const fill = isFinder(r, c)
+        ? r === 0 || r === 2 || r === cells - 1 || r === cells - 3 || c === 0 || c === 2 || c === cells - 1 || c === cells - 3 || (r === 1 && c === 1) || (r === 1 && c === cells - 2) || (r === cells - 2 && c === 1)
+        : (r * 7 + c * 13 + r * c) % 3 !== 0;
+      if (fill) {
+        roundRect(ctx, x + pad + c * step, y + pad + r * step, dot, dot, 2);
+        ctx.fill();
+      }
+    }
+  }
+}
+
+// ---------------------------------------------------------------- six new feature screens
+
+function drawLocation(ctx: Ctx): void {
+  background(ctx, 0.3);
+  // Subtle map grid panel
+  ctx.save();
+  roundRect(ctx, 36, 118, 528, 720, 38);
+  ctx.clip();
+  ctx.fillStyle = '#0d1916';
+  ctx.fillRect(36, 118, 528, 720);
+  ctx.strokeStyle = 'rgba(52,211,153,0.14)';
+  ctx.lineWidth = 2;
+  for (let gx = 36; gx <= 564; gx += 66) {
+    ctx.beginPath();
+    ctx.moveTo(gx, 118);
+    ctx.lineTo(gx, 838);
+    ctx.stroke();
+  }
+  for (let gy = 118; gy <= 838; gy += 66) {
+    ctx.beginPath();
+    ctx.moveTo(36, gy);
+    ctx.lineTo(564, gy);
+    ctx.stroke();
+  }
+  // Curved route path between start and destination
+  glow(ctx, 410, 340, 200, C.green, 0.25);
+  pen(ctx, C.green4, 9);
+  ctx.setLineDash([18, 14]);
+  ctx.beginPath();
+  ctx.moveTo(150, 680);
+  ctx.bezierCurveTo(180, 460, 310, 520, 412, 344);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  // Start pin
+  circle(ctx, 150, 680, 32, 'rgba(52,211,153,0.2)');
+  circle(ctx, 150, 680, 14, C.green3);
+  // Destination beacon
+  circle(ctx, 412, 344, 62, 'rgba(16,185,129,0.14)');
+  circle(ctx, 412, 344, 38, 'rgba(16,185,129,0.28)');
+  circle(ctx, 412, 344, 24, C.green);
+  iconPin(ctx, 412, 342, 28, C.green95, 3.5);
+  // Live badge top-left inside map
+  fillBox(ctx, 64, 150, 226, 52, 26, 'rgba(9,9,11,0.88)');
+  strokeBox(ctx, 64, 150, 226, 52, 26, 'rgba(52,211,153,0.55)', 2);
+  circle(ctx, 94, 176, 8, C.green4);
+  text(ctx, 'LIVE GPS ACTIVE', 114, 184, 20, 700, C.green3, 'left', 165);
+  ctx.restore();
+  strokeBox(ctx, 36, 118, 528, 720, 38, 'rgba(52,211,153,0.35)', 2.5);
+
+  // Bottom arrival card
+  fillBox(ctx, 36, 864, 528, 248, 36, C.panel);
+  strokeBox(ctx, 36, 864, 528, 248, 36, 'rgba(52,211,153,0.45)', 2.5);
+  text(ctx, 'Client Route · Multi-Stop', 68, 922, 26, 700, C.green4);
+  text(ctx, 'T. Nagar Studio', 68, 974, 38, 800, C.text);
+  text(ctx, '3.4 km · ETA 12 min · Live ping', 68, 1018, 24, 500, C.muted);
+  fillBox(ctx, 68, 1042, 220, 48, 24, C.green);
+  text(ctx, 'Open Maps', 178, 1074, 23, 700, C.green95, 'center');
+  fillBox(ctx, 304, 1042, 228, 48, 24, 'rgba(16,185,129,0.16)');
+  strokeBox(ctx, 304, 1042, 228, 48, 24, 'rgba(52,211,153,0.5)', 2);
+  iconCheck(ctx, 338, 1066, 24, C.green3, 4);
+  text(ctx, 'Arrived', 428, 1074, 23, 700, C.green3, 'center');
+  tabBar(ctx, 2);
+}
+
+function drawNetwork(ctx: Ctx): void {
+  background(ctx, 0.35);
+  text(ctx, 'Velox Network', 52, 148, 42, 800, C.text);
+  // Bell badge
+  fillBox(ctx, 480, 106, 72, 64, 20, C.panel);
+  strokeBox(ctx, 480, 106, 72, 64, 20, C.panel2, 2);
+  iconBell(ctx, 516, 138, 36, C.green4, 3.5);
+  circle(ctx, 534, 122, 11, '#f59e0b');
+  text(ctx, '3', 534, 128, 15, 800, '#09090b', 'center');
+
+  // Post 1
+  fillBox(ctx, 36, 196, 528, 360, 34, C.panel);
+  strokeBox(ctx, 36, 196, 528, 360, 34, 'rgba(52,211,153,0.45)', 2.5);
+  avatar(ctx, 104, 266, 38, OWNER.initials, C.green4, C.green7);
+  text(ctx, OWNER.name, 160, 260, 28, 700, C.text);
+  text(ctx, 'Velox Connect · 2m ago', 160, 292, 20, 500, C.muted);
+  fillBox(ctx, 408, 240, 130, 42, 21, 'rgba(245,158,11,0.16)');
+  text(ctx, 'SHOWCASE', 473, 268, 18, 800, '#fbbf24', 'center');
+  text(ctx, 'Launched NTAG 424 CMAC &', 64, 360, 26, 600, C.soft, 'left', 470);
+  text(ctx, 'Aadhaar encrypted vault today.', 64, 398, 26, 600, C.soft, 'left', 470);
+  fillBox(ctx, 64, 434, 472, 92, 22, '#0d1916');
+  strokeBox(ctx, 64, 434, 472, 92, 22, 'rgba(52,211,153,0.28)', 2);
+  text(ctx, '❤ 48   💬 12   ✉ Direct Message', 300, 488, 24, 600, C.green3, 'center', 430);
+
+  // Post 2
+  fillBox(ctx, 36, 580, 528, 250, 34, C.panel);
+  strokeBox(ctx, 36, 580, 528, 250, 34, C.panel2, 2);
+  avatar(ctx, 104, 648, 38, 'PN', '#f59e0b', '#b45309');
+  text(ctx, 'Priya Nair', 160, 642, 28, 700, C.text);
+  text(ctx, 'Nair Exports · Checked in @ Chennai', 160, 674, 20, 500, C.muted);
+  fillBox(ctx, 64, 718, 142, 42, 21, 'rgba(16,185,129,0.16)');
+  text(ctx, 'HIRING', 135, 746, 19, 800, C.green4, 'center');
+  text(ctx, 'Looking for B2B NFC distributors', 64, 802, 24, 500, C.soft);
+
+  // DM bar
+  fillBox(ctx, 36, 862, 528, 104, 30, '#0f2a22');
+  strokeBox(ctx, 36, 862, 528, 104, 30, 'rgba(52,211,153,0.55)', 2.5);
+  iconChat(ctx, 98, 914, 42, C.green3, 4);
+  text(ctx, 'New DM · Rahul Verma', 142, 906, 26, 700, C.text);
+  text(ctx, 'Tap to send catalog & live pin', 142, 940, 20, 500, C.green3);
+  tabBar(ctx, 1);
+}
+
+function drawNotes(ctx: Ctx): void {
+  background(ctx, 0.35);
+  text(ctx, 'Meeting Notes', 52, 148, 42, 800, C.text);
+  fillBox(ctx, 364, 108, 200, 48, 24, 'rgba(16,185,129,0.16)');
+  strokeBox(ctx, 364, 108, 200, 48, 24, 'rgba(52,211,153,0.5)', 2);
+  iconCheck(ctx, 396, 132, 22, C.green3, 4);
+  text(ctx, 'Supabase', 480, 140, 22, 700, C.green3, 'center');
+
+  // Linked contact card
+  fillBox(ctx, 36, 188, 528, 108, 28, C.panel);
+  strokeBox(ctx, 36, 188, 528, 108, 28, C.panel2, 2);
+  avatar(ctx, 98, 242, 34, 'RV', C.green4, C.green7);
+  text(ctx, 'Rahul Verma', 150, 236, 29, 700, C.text);
+  text(ctx, 'Verma Builders · Tapped today', 150, 268, 21, 500, C.muted);
+
+  // Voice mic centerpiece
+  glow(ctx, W / 2, 470, 190, C.green, 0.3);
+  circle(ctx, W / 2, 470, 88, 'rgba(16,185,129,0.18)');
+  circle(ctx, W / 2, 470, 66, C.green);
+  iconMic(ctx, W / 2, 470, 68, C.green95, 6);
+  // Waveform bars on both sides
+  const bars = [26, 48, 72, 42, 60, 28];
+  bars.forEach((h, i) => {
+    fillBox(ctx, 64 + i * 22, 470 - h / 2, 12, h, 6, i % 2 === 0 ? C.green4 : '#fbbf24');
+    fillBox(ctx, 412 + i * 22, 470 - h / 2, 12, h, 6, i % 2 === 0 ? '#fbbf24' : C.green4);
+  });
+
+  // Language chips
+  const langs = ['EN-IN', 'தமிழ்', 'हिन्दी', 'తెలుగు'];
+  langs.forEach((l, i) => {
+    const x = 44 + i * 130;
+    fillBox(ctx, x, 594, 118, 48, 24, i === 0 ? C.green : C.panel);
+    strokeBox(ctx, x, 594, 118, 48, 24, i === 0 ? C.green : C.panel2, 2);
+    text(ctx, l, x + 59, 626, 22, 700, i === 0 ? C.green95 : C.soft, 'center');
+  });
+
+  // Transcribed note panel
+  fillBox(ctx, 36, 678, 528, 290, 34, C.panel);
+  strokeBox(ctx, 36, 678, 528, 290, 34, 'rgba(52,211,153,0.45)', 2.5);
+  text(ctx, 'LIVE TRANSCRIPTION', 68, 730, 19, 800, C.green4);
+  text(ctx, '“Send 250 matte black NFC cards', 68, 788, 27, 600, C.text, 'left', 464);
+  text(ctx, 'quotation by Monday morning.', 68, 828, 27, 600, C.text, 'left', 464);
+  text(ctx, 'Follow up on GST invoice.”', 68, 868, 27, 600, C.text, 'left', 464);
+  text(ctx, 'Auto-saved privately · Encrypted', 68, 932, 21, 500, C.green3);
+  tabBar(ctx, 2);
+}
+
+function drawVault(ctx: Ctx): void {
+  background(ctx, 0.32);
+  text(ctx, 'ID Vault', 52, 148, 42, 800, C.text);
+  fillBox(ctx, 356, 108, 208, 48, 24, 'rgba(245,158,11,0.16)');
+  strokeBox(ctx, 356, 108, 208, 48, 24, 'rgba(251,191,36,0.5)', 2);
+  iconLock(ctx, 386, 132, 24, '#fbbf24', 3);
+  text(ctx, 'AES-256-GCM', 480, 140, 20, 800, '#fbbf24', 'center');
+
+  const docs: Array<[string, string]> = [
+    ['Aadhaar Card', '•••• •••• 4829'],
+    ['PAN Card', 'ABCDE••••F'],
+    ['GST Certificate', '33AAB••••1Z5'],
+  ];
+  docs.forEach(([title, masked], i) => {
+    const y = 196 + i * 144;
+    fillBox(ctx, 36, y, 528, 124, 30, C.panel);
+    strokeBox(ctx, 36, y, 528, 124, 30, 'rgba(52,211,153,0.35)', 2);
+    fillBox(ctx, 64, y + 28, 68, 68, 20, 'rgba(16,185,129,0.14)');
+    iconLock(ctx, 98, y + 62, 34, C.green4, 4);
+    text(ctx, title, 152, y + 58, 30, 700, C.text, 'left', 260);
+    text(ctx, masked, 152, y + 94, 22, 600, C.muted, 'left', 260);
+    fillBox(ctx, 412, y + 40, 126, 44, 22, 'rgba(245,158,11,0.15)');
+    text(ctx, 'LOCKED', 475, y + 69, 18, 800, '#fbbf24', 'center');
+  });
+
+  // Visitor access approval sheet
+  fillBox(ctx, 36, 654, 528, 318, 36, '#0d261e');
+  strokeBox(ctx, 36, 654, 528, 318, 36, 'rgba(52,211,153,0.65)', 3);
+  text(ctx, 'ACCESS REQUEST', 68, 708, 20, 800, C.green3);
+  text(ctx, 'Rahul Verma wants to view', 68, 760, 30, 700, C.text, 'left', 464);
+  text(ctx, 'your Aadhaar Card (10 min link)', 68, 800, 24, 500, C.muted, 'left', 464);
+  fillBox(ctx, 68, 846, 224, 84, 26, C.green);
+  iconCheck(ctx, 114, 888, 30, C.green95, 5);
+  text(ctx, 'Approve', 194, 897, 28, 800, C.green95, 'center');
+  fillBox(ctx, 308, 846, 224, 84, 26, C.panel2);
+  text(ctx, 'Deny', 420, 897, 28, 700, C.soft, 'center');
+  tabBar(ctx, 0);
+}
+
+function drawSecurity(ctx: Ctx): void {
+  background(ctx, 0.36);
+  glow(ctx, W / 2, 330, 260, C.green, 0.35);
+  shieldPath(ctx, W / 2, 330, 240);
+  ctx.fillStyle = 'rgba(16,185,129,0.16)';
+  ctx.fill();
+  pen(ctx, C.green4, 7);
+  ctx.stroke();
+  iconLock(ctx, W / 2, 330, 108, C.green3, 8);
+  text(ctx, 'NFC-Tap-Only Gate', W / 2, 534, 42, 800, C.text, 'center');
+  text(ctx, 'Direct Chrome browsing is locked', W / 2, 580, 24, 500, C.muted, 'center');
+
+  // Blocked URL bar preview
+  fillBox(ctx, 44, 622, 512, 74, 24, '#1f1215');
+  strokeBox(ctx, 44, 622, 512, 74, 24, 'rgba(248,113,113,0.55)', 2);
+  text(ctx, 'velox-connect.vercel.app/c/…', 72, 667, 23, 600, '#fca5a5', 'left', 340);
+  fillBox(ctx, 422, 639, 118, 40, 20, 'rgba(239,68,68,0.25)');
+  text(ctx, 'BLOCKED', 481, 665, 17, 800, '#fca5a5', 'center');
+
+  // Two security lock layers
+  const rows: Array<[string, string, string]> = [
+    ['NTAG 424 DNA CMAC', 'Rolling cryptographic tap token', 'VERIFIED'],
+    ['NTAG 216 Write Lock', 'Founder-only generated password', 'PROTECTED'],
+  ];
+  rows.forEach(([title, sub, pill], i) => {
+    const y = 728 + i * 144;
+    fillBox(ctx, 44, y, 512, 124, 30, C.panel);
+    strokeBox(ctx, 44, y, 512, 124, 30, 'rgba(52,211,153,0.45)', 2);
+    text(ctx, title, 74, y + 54, 28, 700, C.text, 'left', 310);
+    text(ctx, sub, 74, y + 92, 21, 500, C.muted, 'left', 330);
+    fillBox(ctx, 396, y + 40, 136, 44, 22, 'rgba(16,185,129,0.18)');
+    text(ctx, pill, 464, y + 69, 16, 800, C.green3, 'center');
+  });
+  tabBar(ctx, 0);
+}
+
+function drawStandee(ctx: Ctx): void {
+  background(ctx, 0.34);
+  glow(ctx, W / 2, 460, 280, '#f59e0b', 0.2);
+  text(ctx, 'Standee & Passport', W / 2, 134, 38, 800, C.text, 'center');
+  // Print-ready A5/A4 card standee mockup
+  fillBox(ctx, 88, 182, 424, 610, 36, '#0c1210');
+  strokeBox(ctx, 88, 182, 424, 610, 36, 'rgba(251,191,36,0.65)', 3);
+  text(ctx, 'VELOX CONNECT', W / 2, 236, 20, 800, '#fbbf24', 'center');
+  text(ctx, OWNER.name, W / 2, 284, 34, 800, C.text, 'center');
+  text(ctx, 'Scan for Card & Instant UPI', W / 2, 322, 20, 500, C.muted, 'center');
+  drawQrGrid(ctx, 160, 356, 280, '#09090b', '#fafafa');
+  fillBox(ctx, 148, 668, 304, 52, 26, 'rgba(16,185,129,0.18)');
+  strokeBox(ctx, 148, 668, 304, 52, 26, 'rgba(52,211,153,0.55)', 2);
+  text(ctx, 'Print-ready A5 · A4 PDF', W / 2, 702, 22, 700, C.green3, 'center');
+  text(ctx, 'GPay · PhonePe · Paytm', W / 2, 760, 20, 600, '#fbbf24', 'center');
+
+  // Bottom badges: 3D Globe & XP
+  fillBox(ctx, 44, 834, 248, 152, 30, C.panel);
+  strokeBox(ctx, 44, 834, 248, 152, 30, 'rgba(52,211,153,0.45)', 2);
+  iconGlobe(ctx, 168, 892, 56, C.green4, 4);
+  text(ctx, '3D Globe', 168, 956, 24, 700, C.text, 'center');
+
+  fillBox(ctx, 308, 834, 248, 152, 30, C.panel);
+  strokeBox(ctx, 308, 834, 248, 152, 30, 'rgba(251,191,36,0.45)', 2);
+  text(ctx, '1,250 XP', 432, 902, 36, 800, '#fbbf24', 'center');
+  text(ctx, 'Passport · Pioneer', 432, 956, 22, 600, C.muted, 'center');
+  tabBar(ctx, 0);
 }
 
 /** Paints the whole 600 × 1300 screen for `id`. */
@@ -673,6 +1005,24 @@ export function drawScreen(ctx: Ctx, id: ScreenId): void {
       break;
     case 'search':
       drawSearch(ctx);
+      break;
+    case 'location':
+      drawLocation(ctx);
+      break;
+    case 'network':
+      drawNetwork(ctx);
+      break;
+    case 'notes':
+      drawNotes(ctx);
+      break;
+    case 'vault':
+      drawVault(ctx);
+      break;
+    case 'security':
+      drawSecurity(ctx);
+      break;
+    case 'standee':
+      drawStandee(ctx);
       break;
   }
   statusBar(ctx, id === 'idle');
