@@ -6,8 +6,10 @@ import { after } from 'next/server';
 import { VeloxProfileHub } from '@/components/profile/VeloxProfileHub';
 import { cardViewSource, isCountableView, recordCardView } from '@/lib/platform/card-stats';
 import { loadPublicCard, toPublicProfile } from '@/lib/platform/cards';
+import { evaluateCardAccess } from '@/lib/platform/tap-gate';
 import { getSessionUser } from '@/lib/platform/session';
 import { BackButton } from '@/components/site/BackButton';
+import { Lock, Nfc } from 'lucide-react';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,6 +34,19 @@ export async function generateMetadata({ params }: ProfilePageProps): Promise<Me
   if (card.status === 'missing') return { title: 'Profile Not Found | Velox Connect' };
   if (card.status !== 'ok') return { title: 'Velox Connect' };
 
+  const access = await evaluateCardAccess({
+    tenantId: card.tenant.id,
+    slug: card.profile.slug,
+    ownerUserId: card.tenant.owner_user_id,
+  });
+  if (!access.allowed) {
+    return {
+      title: 'Protected NFC Card | Velox Connect',
+      description: 'Tap the physical Velox Connect NFC card to unlock this profile.',
+      robots: { index: false, follow: false },
+    };
+  }
+
   const { profile } = card;
   const title = profile.business_name
     ? `${profile.full_name} — ${profile.business_name} | Velox Connect`
@@ -51,6 +66,7 @@ export async function generateMetadata({ params }: ProfilePageProps): Promise<Me
   return {
     title,
     description,
+    robots: access.locked ? { index: false, follow: false } : undefined,
     openGraph: { type: 'profile', siteName: 'Velox Connect', url: `/c/${profile.slug}`, title, description, images: [image] },
     twitter: { card: photo ? 'summary' : 'summary_large_image', title, description, images: [image.url] },
   };
@@ -70,6 +86,41 @@ function CardNotice({ title, body }: { title: string; body: string }) {
         </Link>
       </div>
     </div>
+  );
+}
+
+function NfcTapRequiredScreen({ slug }: { slug: string }) {
+  return (
+    <main className="flex min-h-screen items-center justify-center bg-zinc-950 p-6 text-zinc-100">
+      <div className="w-full max-w-md space-y-5 rounded-[2rem] border border-amber-400/40 bg-zinc-900/90 p-7 text-center shadow-2xl">
+        <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl border border-amber-400/50 bg-amber-500/15 text-amber-300">
+          <Lock className="h-8 w-8" />
+        </div>
+        <div className="space-y-1.5">
+          <p className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-[0.18em] text-emerald-400">
+            <Nfc className="h-3.5 w-3.5" /> Velox Connect
+          </p>
+          <h1 className="text-2xl font-extrabold text-white">Tap the NFC Card to Unlock</h1>
+          <p className="text-sm leading-relaxed text-zinc-400">
+            This member&apos;s contact details are protected by cryptographic NFC-only access and cannot be opened by typing the link directly in a browser.
+          </p>
+        </div>
+        <div className="flex flex-wrap justify-center gap-2.5 pt-2 text-xs font-bold">
+          <Link href="/" className="rounded-xl bg-emerald-500 px-4 py-2.5 text-zinc-950 hover:bg-emerald-400">
+            Velox Home
+          </Link>
+          <Link href="/request" className="rounded-xl border border-amber-400/40 bg-amber-500/10 px-4 py-2.5 text-amber-200 hover:bg-amber-500/20">
+            Get Your Own Card
+          </Link>
+        </div>
+        <p className="border-t border-zinc-800 pt-3 text-[11px] text-zinc-500">
+          Own this card?{' '}
+          <Link href={`/login?next=${encodeURIComponent(`/c/${slug}`)}`} className="font-semibold text-zinc-300 underline">
+            Sign in to preview
+          </Link>
+        </p>
+      </div>
+    </main>
   );
 }
 
@@ -111,6 +162,15 @@ export default async function VendorCardPage({ params, searchParams }: ProfilePa
   }
   if (card.status === 'missing') {
     notFound();
+  }
+
+  const access = await evaluateCardAccess({
+    tenantId: card.tenant.id,
+    slug: card.profile.slug,
+    ownerUserId: card.tenant.owner_user_id,
+  });
+  if (!access.allowed) {
+    return <NfcTapRequiredScreen slug={card.profile.slug} />;
   }
 
   const { profile } = card;

@@ -1,8 +1,9 @@
 import Link from 'next/link';
-import { ArrowRight, MapPin, Nfc, Search, Users } from 'lucide-react';
+import { ArrowRight, Lock, MapPin, Nfc, Search, Users } from 'lucide-react';
 import { PlatformSetupNotice } from '@/components/ui/AuthShell';
 import { searchDirectory } from '@/lib/platform/control-plane';
 import { getControlPlaneEnv, missingPlatformSettings } from '@/lib/platform/env';
+import { loadNfcSecurityPolicy } from '@/lib/platform/tap-gate';
 import type { DirectoryListing } from '@/types/platform';
 import { BackButton } from '@/components/site/BackButton';
 
@@ -83,6 +84,37 @@ function FounderCard({ founder }: { founder: DirectoryListing }) {
 
 export default async function DirectoryPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
   if (!getControlPlaneEnv()) return <PlatformSetupNotice missing={missingPlatformSettings()} />;
+  const policy = await loadNfcSecurityPolicy();
+  if (policy.globalNfcTapOnly) {
+    return (
+      <div className="min-h-screen bg-zinc-950 text-zinc-100">
+        <div className="mx-auto max-w-3xl px-4 py-12 text-center">
+          <BackButton href="/" className="mb-8 inline-flex" />
+          <div className="mx-auto space-y-4 rounded-[2rem] border border-amber-400/40 bg-zinc-900/90 p-8 shadow-2xl">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-amber-400/50 bg-amber-500/15 text-amber-300">
+              <Lock className="h-7 w-7" />
+            </div>
+            <p className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-400">
+              <Nfc className="h-3.5 w-3.5" /> Velox Connect • Protected Network
+            </p>
+            <h1 className="text-2xl font-extrabold text-white">Profiles Are NFC-Tap-Only</h1>
+            <p className="mx-auto max-w-md text-sm text-zinc-400">
+              For member privacy, individual cards are hidden from direct browser browsing and unlock only when you tap a physical Velox NFC card.
+            </p>
+            <div className="flex flex-wrap justify-center gap-2.5 pt-2 text-xs font-bold">
+              <Link href="/" className="rounded-xl bg-emerald-500 px-4 py-2.5 text-zinc-950 hover:bg-emerald-400">
+                Velox Home
+              </Link>
+              <Link href="/request" className="rounded-xl border border-amber-400/40 bg-amber-500/10 px-4 py-2.5 text-amber-200 hover:bg-amber-500/20">
+                Order Your Card
+              </Link>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   const { q = '' } = await searchParams;
   const query = q.trim().slice(0, 120);
 

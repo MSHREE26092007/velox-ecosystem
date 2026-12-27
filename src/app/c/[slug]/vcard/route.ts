@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { loadPublicCard } from '@/lib/platform/cards';
+import { evaluateCardAccess } from '@/lib/platform/tap-gate';
 import { buildVCard } from '@/lib/vcard';
 
 export const dynamic = 'force-dynamic';
@@ -15,6 +16,18 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     const unavailable = card.status === 'unavailable' || card.status === 'unconfigured';
     return new NextResponse(unavailable ? 'This card could not be loaded. Please try again in a minute.' : 'This card is not available.', {
       status: unavailable ? 503 : 404,
+      headers: { ...noStore, 'Content-Type': 'text/plain; charset=utf-8' },
+    });
+  }
+
+  const access = await evaluateCardAccess({
+    tenantId: card.tenant.id,
+    slug: card.profile.slug,
+    ownerUserId: card.tenant.owner_user_id,
+  });
+  if (!access.allowed) {
+    return new NextResponse('Tap the physical Velox NFC card to download this contact.', {
+      status: 403,
       headers: { ...noStore, 'Content-Type': 'text/plain; charset=utf-8' },
     });
   }

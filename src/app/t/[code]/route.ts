@@ -1,11 +1,17 @@
-import { NextResponse, type NextRequest } from 'next/server';
+import { after, NextResponse, type NextRequest } from 'next/server';
 import { getCardCode } from '@/lib/platform/card-codes';
+import { recordCardView } from '@/lib/platform/card-stats';
+import { getControlPlaneAdmin } from '@/lib/platform/control-plane';
+import { decryptSecret } from '@/lib/platform/crypto';
 import { getControlPlaneEnv } from '@/lib/platform/env';
+import { attachTapPassCookie, loadNfcSecurityPolicy } from '@/lib/platform/tap-gate';
+import { constantTimeMatch } from '@/lib/security/tap-gate';
 import { normalizeCardCode } from '@/lib/validators/velox';
 
 export const dynamic = 'force-dynamic';
 
-// Tapping a card only reads its current assignment.
+// Tapping a pre-assigned /t/<code> card verifies its status (and optional rotating tap secret),
+// mints a short-lived HttpOnly HMAC tap-pass cookie, and opens the clean /c/<slug> page.
 export async function GET(request: NextRequest, { params }: { params: Promise<{ code: string }> }) {
   const { code: raw } = await params;
   const code = normalizeCardCode(raw);
@@ -25,7 +31,39 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     return go(`/activate?code=${code}`);
   }
 
-  if (card?.member_slug && !card.disabled_at) return go(`/c/${card.member_slug}?src=nfc`);
+  if (card?.member_slug && !card.disabled_at) {
+    // Check optional rotating secret key if configured on this card code
+    const { data: secRow } = await getControlPlaneAdmin()
+      .from('card_codes')
+      .select('tap_key_ciphertext')
+      .eq('code', code)
+      .maybeSingle();
+
+    if (secRow?.tap_key_ciphertext) {
+      const providedKey = request.nextUrl.searchParams.get('k') ?? '';
+      try {
+        const expectedKey = decryptSecret(String(secRow.tap_key_ciphertext), `card-tap:${code}`);
+        if (!providedKey || !constantTimeMatch(providedKey, expectedKey)) {
+          return go('/');
+        }
+      } catch {
+        return go('/');
+      }
+    }
+
+    const policy = await loadNfcSecurityPolicy();
+    if (card.tenant_id) {
+      after(() => recordCardView(card.tenant_id!, 'nfc').catch(() => undefined));
+    }
+
+    const response = go(`/c/${card.member_slug}`);
+    attachTapPassCookie(response, {
+      slug: card.member_slug,
+      method: 'card_code',
+      ttlMinutes: policy.tapSessionMinutes,
+    });
+    return response;
+  }
 
   return go(`/activate?code=${code}`);
 }
