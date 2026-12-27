@@ -1,8 +1,10 @@
 import Link from 'next/link';
-import { ArrowLeft, Nfc, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, MessageCircle, Nfc, ShieldCheck } from 'lucide-react';
 import { MiniLinkedInFeed } from '@/components/network/MiniLinkedInFeed';
+import { NotificationBell } from '@/components/site/NotificationBell';
 import { ThemeToggle } from '@/components/site/ThemeToggle';
 import { NETWORK_POST_TYPES } from '@/lib/location/geo';
+import { countUnreadDmMessages } from '@/lib/platform/messages';
 import {
   loadNetworkFeed,
   loadNetworkMemberProfiles,
@@ -33,7 +35,7 @@ export default async function NetworkPage({
   const tenant = user ? await getMyTenant().catch(() => null) : null;
   const activeTenant = tenant && tenant.provisioning_state === 'active' ? tenant : null;
 
-  const [posts, suggested, viewerProfiles, stats] = await Promise.all([
+  const [posts, suggested, viewerProfiles, stats, unreadDms] = await Promise.all([
     loadNetworkFeed({
       viewerTenantId: activeTenant?.id ?? null,
       filter: filter === 'following' && !activeTenant ? 'all' : filter,
@@ -43,6 +45,7 @@ export default async function NetworkPage({
     loadSuggestedMembers(activeTenant?.id ?? null, 8).catch(() => []),
     activeTenant ? loadNetworkMemberProfiles([activeTenant.id]).catch(() => new Map()) : Promise.resolve(new Map()),
     activeTenant ? loadNetworkStats(activeTenant.id).catch(() => null) : Promise.resolve(null),
+    activeTenant ? countUnreadDmMessages(activeTenant.id) : Promise.resolve(0),
   ]);
 
   const viewer = activeTenant
@@ -78,6 +81,21 @@ export default async function NetworkPage({
             <Link href="/directory" className="hidden rounded-xl px-3 py-2 text-zinc-300 hover:text-white sm:inline-flex">
               Directory
             </Link>
+            {activeTenant ? (
+              <Link
+                href="/network/messages"
+                className="relative inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-amber-200 hover:bg-amber-500/20"
+              >
+                <MessageCircle className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Messages</span>
+                {unreadDms > 0 ? (
+                  <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-emerald-500 px-1 text-[10px] font-extrabold text-zinc-950">
+                    {unreadDms}
+                  </span>
+                ) : null}
+              </Link>
+            ) : null}
+            {activeTenant ? <NotificationBell /> : null}
             <ThemeToggle />
             {activeTenant ? (
               <Link href="/dashboard" className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 font-bold text-zinc-950 hover:bg-emerald-400">

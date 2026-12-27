@@ -1,18 +1,21 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useEffect, useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
 import {
   Check,
+  CheckCircle2,
   Copy,
   ExternalLink,
   LocateFixed,
   MapPin,
   MessageCircle,
   Navigation,
+  Radio,
   Square,
 } from 'lucide-react';
 import { stopLocationShareAction } from '@/app/dashboard/network-actions';
+import { ClientPinMap } from '@/components/dashboard/ClientPinMap';
 import {
   buildAppleMapsUrl,
   buildGoogleMapsUrl,
@@ -37,6 +40,10 @@ interface LocationItem {
   is_public_on_card: boolean;
   is_active: boolean;
   expires_at: string | null;
+  is_live_stream?: boolean;
+  last_updated_at?: string;
+  updates_count?: number;
+  arrived?: boolean;
   created_at: string;
 }
 
@@ -59,14 +66,116 @@ export function LocationSharesPanel({
   const [note, setNote] = useState('');
   const [expiry, setExpiry] = useState<'15m' | '1h' | '4h' | '24h' | 'until_stopped'>('4h');
   const [publicOnCard, setPublicOnCard] = useState(true);
+  const [liveMode, setLiveMode] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ text: string; isError?: boolean } | null>(null);
   const [expandedMapId, setExpandedMapId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [myCoords, setMyCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [activeStream, setActiveStream] = useState<{
+    token: string;
+    editToken: string;
+    id: string;
+    pings: number;
+    lastLat: number;
+    lastLng: number;
+  } | null>(null);
+  const watchIdRef = useRef<number | null>(null);
+  const lastPingMsRef = useRef(0);
   const [pending, startTransition] = useTransition();
 
   const origin = siteOrigin.replace(/\/$/, '');
+
+  const cleanupWatch = () => {
+    if (watchIdRef.current !== null && typeof navigator !== 'undefined' && navigator.geolocation) {
+      navigator.geolocation.clearWatch(watchIdRef.current);
+      watchIdRef.current = null;
+    }
+  };
+
+  useEffect(() => cleanupWatch, []);
+
+  const beginLiveWatch = (stream: { token: string; editToken: string; id: string }) => {
+    cleanupWatch();
+    if (typeof navigator === 'undefined' || !navigator.geolocation) return;
+    watchIdRef.current = navigator.geolocation.watchPosition(
+      async (pos) => {
+        const now = Date.now();
+        if (now - lastPingMsRef.current < 15_000) return;
+        lastPingMsRef.current = now;
+        setMyCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+        const res = await fetch(`/api/location-shares/${encodeURIComponent(stream.token)}/ping`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            editToken: stream.editToken,
+            lat: pos.coords.latitude,
+            lng: pos.coords.longitude,
+            accuracyM: pos.coords.accuracy ?? null,
+            heading: pos.coords.heading ?? null,
+            speedMps: pos.coords.speed ?? null,
+          }),
+        }).catch(() => null);
+        if (res?.ok) {
+          const json = await res.json();
+          setActiveStream((prev) =>
+            prev && prev.token === stream.token
+              ? {
+                  ...prev,
+                  pings: Number(json.updates_count ?? prev.pings + 1),
+                  lastLat: pos.coords.latitude,
+                  lastLng: pos.coords.longitude,
+                }
+              : prev,
+          );
+          setSent((prev) =>
+            prev.map((r) =>
+              r.id === stream.id
+                ? {
+                    ...r,
+                    lat: pos.coords.latitude,
+                    lng: pos.coords.longitude,
+                    updates_count: Number(json.updates_count ?? (r.updates_count ?? 1) + 1),
+                    last_updated_at: new Date().toISOString(),
+                  }
+                : r,
+            ),
+          );
+        }
+      },
+      () => undefined,
+      { enableHighAccuracy: true, maximumAge: 5_000, timeout: 15_000 },
+    );
+  };
+
+  const finishStream = async (arrived: boolean) => {
+    if (!activeStream) return;
+    cleanupWatch();
+    await fetch(`/api/location-shares/${encodeURIComponent(activeStream.token)}/ping`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        editToken: activeStream.editToken,
+        lat: activeStream.lastLat,
+        lng: activeStream.lastLng,
+        arrived,
+        stop: !arrived,
+      }),
+    }).catch(() => undefined);
+
+    if (!arrived) {
+      setSent((prev) =>
+        prev.map((r) => (r.id === activeStream.id ? { ...r, is_active: false, is_live_stream: false } : r)),
+      );
+      setMessage({ text: 'Live tracking stopped.' });
+    } else {
+      setSent((prev) =>
+        prev.map((r) => (r.id === activeStream.id ? { ...r, arrived: true } : r)),
+      );
+      setMessage({ text: 'Marked as Arrived! Recipients see your arrival badge immediately.' });
+    }
+    setActiveStream(null);
+  };
 
   const shareMyLocation = (e: React.FormEvent) => {
     e.preventDefault();
@@ -92,6 +201,7 @@ export function LocationSharesPanel({
               accuracyM: pos.coords.accuracy ?? null,
               expiry,
               publicOnCard,
+              isLiveStream: liveMode,
             }),
           });
           const json = await res.json();
@@ -99,17 +209,33 @@ export function LocationSharesPanel({
             setMessage({ text: json.error || 'Could not share location.', isError: true });
             return;
           }
+          const created = json.share as LocationItem;
           setSent((prev) => {
             const updatedPrev = publicOnCard
               ? prev.map((r) => (r.is_public_on_card ? { ...r, is_active: false } : r))
               : prev;
-            return [json.share as LocationItem, ...updatedPrev];
+            return [created, ...updatedPrev];
           });
+          if (liveMode && json.editToken) {
+            const streamInfo = {
+              token: String(json.token),
+              editToken: String(json.editToken),
+              id: created.id,
+              pings: 1,
+              lastLat: pos.coords.latitude,
+              lastLng: pos.coords.longitude,
+            };
+            lastPingMsRef.current = Date.now();
+            setActiveStream(streamInfo);
+            beginLiveWatch(streamInfo);
+          }
           setNote('');
           setMessage({
-            text: publicOnCard
-              ? `Live pin published on /c/${slug} and share link ready!`
-              : 'Private live location link created!',
+            text: liveMode
+              ? 'Continuous live tracking started! Keep this tab open to stream GPS updates every 15s.'
+              : publicOnCard
+                ? `Live pin published on /c/${slug} and share link ready!`
+                : 'Private live location link created!',
           });
         } catch {
           setMessage({ text: 'Network error while saving location.', isError: true });
@@ -141,6 +267,10 @@ export function LocationSharesPanel({
   };
 
   const stopShare = (id: string, list: 'received' | 'sent') => {
+    if (activeStream?.id === id) {
+      cleanupWatch();
+      setActiveStream(null);
+    }
     startTransition(async () => {
       const res = await stopLocationShareAction(id);
       if (!res.ok) {
@@ -187,8 +317,13 @@ export function LocationSharesPanel({
                   active ? 'bg-emerald-500/20 text-emerald-300' : 'bg-zinc-800 text-zinc-400'
                 }`}
               >
-                {active ? 'Live' : item.is_active ? 'Expired' : 'Stopped'}
+                {active ? (item.is_live_stream ? 'Live Stream' : 'Live') : item.is_active ? 'Expired' : 'Stopped'}
               </span>
+              {item.arrived ? (
+                <span className="rounded-full bg-emerald-500 px-2 py-0.5 text-[10px] font-extrabold text-zinc-950">
+                  Arrived
+                </span>
+              ) : null}
               {item.is_public_on_card ? (
                 <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-300">
                   Public on Card
@@ -201,8 +336,9 @@ export function LocationSharesPanel({
               ) : null}
             </div>
             <p className="mt-0.5 text-xs text-zinc-300">
-              {list === 'received' ? `From: ${item.sender_name}` : `Shared by you`}
+              {list === 'received' ? `From: ${item.sender_name}` : 'Shared by you'}
               {item.sender_phone ? ` · ${item.sender_phone}` : ''}
+              {(item.updates_count ?? 1) > 1 ? ` · ${item.updates_count} updates` : ''}
             </p>
             {item.note ? <p className="mt-0.5 text-xs text-zinc-400">{item.note}</p> : null}
           </div>
@@ -267,13 +403,43 @@ export function LocationSharesPanel({
 
   return (
     <div className="space-y-6">
+      {activeStream ? (
+        <section className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-cyan-400/50 bg-cyan-500/10 p-4 text-xs">
+          <div className="flex items-center gap-2.5 text-cyan-100">
+            <Radio className="h-5 w-5 animate-pulse text-cyan-300" />
+            <div>
+              <p className="font-extrabold">Continuous Live Tracking Active ({activeStream.pings} updates sent)</p>
+              <p className="text-[11px] text-cyan-200/80">
+                Keep this tab open. Viewers see your position update automatically at{' '}
+                <Link href={`/loc/${activeStream.token}`} className="underline">/loc/{activeStream.token}</Link>.
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => finishStream(true)}
+              className="inline-flex items-center gap-1 rounded-xl bg-emerald-500 px-3 py-2 font-bold text-zinc-950 hover:bg-emerald-400"
+            >
+              <CheckCircle2 className="h-3.5 w-3.5" /> Mark Arrived
+            </button>
+            <button
+              type="button"
+              onClick={() => finishStream(false)}
+              className="inline-flex items-center gap-1 rounded-xl border border-rose-500/50 bg-rose-500/20 px-3 py-2 font-bold text-rose-100"
+            >
+              <Square className="h-3.5 w-3.5" /> Stop Tracking
+            </button>
+          </div>
+        </section>
+      ) : null}
+
       <section className="rounded-3xl border border-emerald-500/30 bg-zinc-900/80 p-5 shadow-xl sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-lg font-bold text-white">Share Your Live Location</h2>
             <p className="text-xs text-zinc-400">
-              Share your current GPS pin privately via link/WhatsApp or show it directly on your public card{' '}
-              <code className="text-emerald-300">/c/{slug}</code>.
+              Share a static pin or start continuous live tracking (updates every 15s like WhatsApp Live Location).
             </p>
           </div>
           <Link href="/network" className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-bold text-amber-200 hover:bg-amber-500/20">
@@ -285,7 +451,7 @@ export function LocationSharesPanel({
           <input
             value={label}
             onChange={(e) => setLabel(e.target.value)}
-            placeholder="Location label (e.g. Booth 14 / Office)"
+            placeholder="Location label (e.g. En route to Client)"
             className="rounded-xl border border-zinc-700 bg-zinc-950 px-3 py-2.5 text-xs text-white outline-none focus:border-emerald-400"
           />
           <select
@@ -303,25 +469,34 @@ export function LocationSharesPanel({
           <input
             value={note}
             onChange={(e) => setNote(e.target.value)}
-            placeholder="Optional landmark or directions"
+            placeholder="Optional landmark or ETA note"
             className="rounded-xl border border-zinc-700 bg-zinc-950 px-3 py-2.5 text-xs text-white outline-none focus:border-emerald-400 sm:col-span-2"
           />
-          <label className="flex items-center gap-2 text-xs text-zinc-300 sm:col-span-2">
+          <label className="flex items-center gap-2 text-xs text-zinc-300">
             <input
               type="checkbox"
               checked={publicOnCard}
               onChange={(e) => setPublicOnCard(e.target.checked)}
               className="h-4 w-4 rounded accent-emerald-500"
             />
-            Display this live pin publicly on my card (<code className="text-emerald-300">/c/{slug}</code>)
+            Display pin on my public card (<code className="text-emerald-300">/c/{slug}</code>)
+          </label>
+          <label className="flex items-center gap-2 text-xs text-cyan-200">
+            <input
+              type="checkbox"
+              checked={liveMode}
+              onChange={(e) => setLiveMode(e.target.checked)}
+              className="h-4 w-4 rounded accent-cyan-400"
+            />
+            Continuous live tracking (streams every 15s)
           </label>
           <button
             type="submit"
             disabled={busy}
             className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-extrabold text-zinc-950 hover:bg-emerald-400 disabled:opacity-60 sm:col-span-2"
           >
-            <LocateFixed className="h-4 w-4" />
-            {busy ? 'Capturing GPS…' : 'Capture GPS & Share Location'}
+            {liveMode ? <Radio className="h-4 w-4" /> : <LocateFixed className="h-4 w-4" />}
+            {busy ? 'Capturing GPS…' : liveMode ? 'Start Continuous Live Tracking' : 'Capture GPS & Share Location'}
           </button>
         </form>
 
@@ -337,6 +512,8 @@ export function LocationSharesPanel({
           </p>
         ) : null}
       </section>
+
+      <ClientPinMap pins={received} myCoords={myCoords} />
 
       <section className="space-y-3 rounded-3xl border border-zinc-800 bg-zinc-900/75 p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">

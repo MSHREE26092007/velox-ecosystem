@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
-import { CreditCard, DoorOpen, Download, ExternalLink, FileEdit, LogOut, ShieldCheck, ShoppingBag, Sparkles, Users } from 'lucide-react';
+import { CreditCard, DoorOpen, Download, ExternalLink, FileEdit, LogOut, Printer, ShieldCheck, ShoppingBag, Sparkles, Users } from 'lucide-react';
 import { signOutAction } from '@/app/auth/actions';
 import { ArcadeGrowthPanel } from '@/components/dashboard/ArcadeGrowthPanel';
 import { BookingManager } from '@/components/dashboard/BookingManager';
@@ -23,6 +23,7 @@ import { SavedContactsList } from '@/components/dashboard/SavedContactsList';
 import { SecurityTrustPanel } from '@/components/dashboard/SecurityTrustPanel';
 import { WalletManager } from '@/components/dashboard/WalletManager';
 import { WorkspaceSearch } from '@/components/dashboard/WorkspaceSearch';
+import { NotificationBell } from '@/components/site/NotificationBell';
 import { ThemeToggle } from '@/components/site/ThemeToggle';
 import { PlatformSetupNotice } from '@/components/ui/AuthShell';
 import { QrCodePanel } from '@/components/ui/QrCodePanel';
@@ -140,8 +141,14 @@ export default async function VendorDashboardPage({
             For people whose phone has no NFC: show this on your screen, or print it on flyers and stalls. Scans are counted
             in Card activity.
           </p>
-          <div className="mt-4 flex justify-center">
+          <div className="mt-4 flex flex-col items-center gap-3">
             <QrCodePanel value={qrUrl} filenamePrefix={`velox-qr-${tenant.slug}`} size={200} caption={qrUrl} />
+            <Link
+              href="/dashboard/standee"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-4 py-2 text-xs font-extrabold text-zinc-950 hover:bg-amber-300"
+            >
+              <Printer className="h-4 w-4" /> Print-Ready QR Standee (A5 / A4)
+            </Link>
           </div>
         </section>
         {listing === undefined ? (
@@ -378,6 +385,7 @@ export default async function VendorDashboardPage({
               <CreditCard className="h-4 w-4 shrink-0" />
               Velox Pay POS
             </Link>
+            <NotificationBell />
             <ThemeToggle />
             <form action={signOutAction}>
               <button

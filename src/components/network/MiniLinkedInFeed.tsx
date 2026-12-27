@@ -287,6 +287,9 @@ export function MiniLinkedInFeed({
                 <Link href="/dashboard?tab=contacts" className="rounded-xl border border-zinc-700 bg-zinc-950 px-3 py-2 text-zinc-200 hover:border-emerald-400">
                   My Connections (A–Z)
                 </Link>
+                <Link href="/network/messages" className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-amber-200 hover:bg-amber-500/20">
+                  Direct Messages (DMs)
+                </Link>
                 <Link href="/dashboard?tab=locations" className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-emerald-200 hover:bg-emerald-500/20">
                   Live Location Inbox
                 </Link>
@@ -566,12 +569,22 @@ export function MiniLinkedInFeed({
                       {post.commentsCount} {post.commentsCount === 1 ? 'Comment' : 'Comments'}
                     </button>
                     {post.author.slug ? (
-                      <Link
-                        href={`/c/${post.author.slug}`}
-                        className="ml-auto inline-flex items-center gap-1 rounded-xl border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-[11px] font-semibold text-amber-200 hover:border-amber-400"
-                      >
-                        <Briefcase className="h-3.5 w-3.5" /> Open Card
-                      </Link>
+                      <div className="ml-auto flex items-center gap-1.5">
+                        {viewer && !isOwn ? (
+                          <Link
+                            href={`/network/messages?to=${encodeURIComponent(post.author.slug)}`}
+                            className="inline-flex items-center gap-1 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/20"
+                          >
+                            Message
+                          </Link>
+                        ) : null}
+                        <Link
+                          href={`/c/${post.author.slug}`}
+                          className="inline-flex items-center gap-1 rounded-xl border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-[11px] font-semibold text-amber-200 hover:border-amber-400"
+                        >
+                          <Briefcase className="h-3.5 w-3.5" /> Open Card
+                        </Link>
+                      </div>
                     ) : null}
                   </div>
 

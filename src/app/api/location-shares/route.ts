@@ -31,6 +31,7 @@ const createSchema = z.object({
   accuracyM: z.number().finite().min(0).max(50000).optional().nullable(),
   expiry: z.enum(['15m', '1h', '4h', '24h', 'until_stopped']).default('1h'),
   publicOnCard: z.boolean().optional().default(false),
+  isLiveStream: z.boolean().optional().default(false),
 });
 
 const patchSchema = z.object({
@@ -106,12 +107,15 @@ export async function POST(req: Request) {
   const lat = roundCoord(parsed.data.lat);
   const lng = roundCoord(parsed.data.lng);
   const token = randomBytes(10).toString('base64url');
+  const editToken = randomBytes(14).toString('base64url');
   const expiresAt = computeExpiryIso(parsed.data.expiry);
+  const isLiveStream = Boolean(parsed.data.isLiveStream);
 
   const { data: inserted, error } = await admin
     .from('location_shares')
     .insert({
       token,
+      edit_token: editToken,
       target_tenant_id: targetTenantId,
       sender_tenant_id: activeSenderTenant?.id ?? null,
       sender_name: parsed.data.senderName,
@@ -124,10 +128,14 @@ export async function POST(req: Request) {
       accuracy_m: parsed.data.accuracyM ? Math.round(parsed.data.accuracyM) : null,
       is_public_on_card: publicOnCard,
       is_active: true,
+      is_live_stream: isLiveStream,
+      last_updated_at: new Date().toISOString(),
+      updates_count: 1,
+      arrived: false,
       expires_at: expiresAt,
     })
     .select(
-      'id, token, target_tenant_id, sender_tenant_id, sender_name, sender_phone, sender_email, label, note, lat, lng, accuracy_m, is_public_on_card, is_active, expires_at, created_at',
+      'id, token, target_tenant_id, sender_tenant_id, sender_name, sender_phone, sender_email, label, note, lat, lng, accuracy_m, is_public_on_card, is_active, expires_at, is_live_stream, last_updated_at, updates_count, arrived, heading, speed_mps, created_at',
     )
     .single();
 
@@ -152,7 +160,9 @@ export async function POST(req: Request) {
     await notifyTenant({
       tenantId: targetTenantId,
       kind: 'location',
-      title: `Location shared by ${parsed.data.senderName}`,
+      title: isLiveStream
+        ? `Live GPS tracking started by ${parsed.data.senderName}`
+        : `Location shared by ${parsed.data.senderName}`,
       body: parsed.data.note ? `${parsed.data.label}: ${parsed.data.note}` : parsed.data.label,
       href: '/dashboard?tab=locations',
     });
@@ -161,6 +171,7 @@ export async function POST(req: Request) {
   return NextResponse.json({
     ok: true,
     token,
+    editToken,
     shareUrl,
     mapsUrl,
     appleMapsUrl,

@@ -2,15 +2,19 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   buildAppleMapsUrl,
+  buildGoogleMapsMultiStopRouteUrl,
   buildGoogleMapsUrl,
   buildOsmEmbedUrl,
   buildWhatsAppLocationShareUrl,
+  canonicalConversationPair,
   computeExpiryIso,
   distanceKm,
   formatDistanceLabel,
+  formatSpeedKmh,
   isLocationActive,
   isValidCoords,
   NETWORK_POST_TYPES,
+  projectPinsToPercent,
 } from '../../src/lib/location/geo.ts';
 
 test('isValidCoords validates latitude/longitude bounds and rejects bad inputs', () => {
@@ -74,4 +78,34 @@ test('NETWORK_POST_TYPES contains Mini LinkedIn categories including location_ch
   assert.ok(NETWORK_POST_TYPES.includes('hiring'));
   assert.ok(NETWORK_POST_TYPES.includes('looking_for'));
   assert.ok(NETWORK_POST_TYPES.includes('location_checkin'));
+});
+
+test('multi-stop route builder, pin projection, speed format, and canonical DM pairs', () => {
+  assert.equal(buildGoogleMapsMultiStopRouteUrl([]), null);
+  const route = buildGoogleMapsMultiStopRouteUrl(
+    [
+      { lat: 13.08, lng: 80.27 },
+      { lat: 13.01, lng: 80.22 },
+      { lat: 12.97, lng: 80.24 },
+    ],
+    { lat: 13.1, lng: 80.28 },
+  );
+  assert.ok(route);
+  assert.match(route, /origin=13\.1%2C80\.28/);
+  assert.match(route, /destination=12\.97%2C80\.24/);
+  assert.match(route, /waypoints=13\.08%2C80\.27%7C13\.01%2C80\.22/);
+
+  const proj = projectPinsToPercent([
+    { id: 'north', lat: 13.2, lng: 80.2 },
+    { id: 'south', lat: 12.8, lng: 80.4 },
+  ]);
+  assert.ok(proj.get('north').y < proj.get('south').y);
+  assert.ok(proj.get('north').x < proj.get('south').x);
+
+  assert.equal(formatSpeedKmh(0.1), null);
+  assert.equal(formatSpeedKmh(10), '36 km/h');
+
+  assert.deepEqual(canonicalConversationPair('b', 'a'), ['a', 'b']);
+  assert.deepEqual(canonicalConversationPair('a', 'b'), ['a', 'b']);
+  assert.equal(canonicalConversationPair('same', 'same'), null);
 });

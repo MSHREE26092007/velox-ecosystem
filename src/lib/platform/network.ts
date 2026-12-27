@@ -21,6 +21,12 @@ export interface LocationShareRow {
   is_public_on_card: boolean;
   is_active: boolean;
   expires_at: string | null;
+  is_live_stream: boolean;
+  last_updated_at: string;
+  updates_count: number;
+  arrived: boolean;
+  heading: number | null;
+  speed_mps: number | null;
   created_at: string;
 }
 
@@ -66,7 +72,7 @@ export interface NetworkPostItem {
 export type NetworkFilter = 'all' | 'following' | NetworkPostType;
 
 const LOCATION_COLS =
-  'id, token, target_tenant_id, sender_tenant_id, sender_name, sender_phone, sender_email, label, note, lat, lng, accuracy_m, is_public_on_card, is_active, expires_at, created_at';
+  'id, token, target_tenant_id, sender_tenant_id, sender_name, sender_phone, sender_email, label, note, lat, lng, accuracy_m, is_public_on_card, is_active, expires_at, is_live_stream, last_updated_at, updates_count, arrived, heading, speed_mps, created_at';
 
 export async function loadLocationSharesForTenant(tenantId: string): Promise<{
   received: LocationShareRow[];
