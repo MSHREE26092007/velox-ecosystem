@@ -67,6 +67,9 @@ export default async function HomePage() {
             <Link href="/directory" className="hidden rounded-xl px-3 py-2 text-zinc-300 hover:text-white sm:inline-flex">
               Directory
             </Link>
+            <Link href="/network" className="rounded-xl px-2.5 py-2 text-amber-300 hover:text-amber-200 sm:px-3">
+              Network
+            </Link>
             <ThemeToggle />
             {user ? (
               <a href="/dashboard" className="rounded-xl bg-emerald-500 px-3.5 py-2 font-bold text-zinc-950 hover:bg-emerald-400">

@@ -129,7 +129,11 @@ export default async function VendorCardPage({ params, searchParams }: ProfilePa
   after(() => recordHeatmapHit(card.tenant.id).catch(() => undefined));
 
   const { loadPublicCardExperience } = await import('@/lib/platform/experience');
-  const experience = await loadPublicCardExperience(card.tenant.id);
+  const { loadPublicOwnerLocation } = await import('@/lib/platform/network');
+  const [experience, ownerLoc] = await Promise.all([
+    loadPublicCardExperience(card.tenant.id),
+    loadPublicOwnerLocation(card.tenant.id),
+  ]);
 
   const statuses = (await import('@/lib/integrations/status')).getIntegrationStatuses();
   const aiConfigured = Boolean(statuses.find((s) => s.id === 'ai')?.configured);
@@ -147,6 +151,19 @@ export default async function VendorCardPage({ params, searchParams }: ProfilePa
         lang={lang}
         visitorCity={visitorCity}
         experience={experience}
+        ownerLocation={
+          ownerLoc
+            ? {
+                token: ownerLoc.token,
+                label: ownerLoc.label,
+                note: ownerLoc.note,
+                lat: ownerLoc.lat,
+                lng: ownerLoc.lng,
+                expires_at: ownerLoc.expires_at,
+                created_at: ownerLoc.created_at,
+              }
+            : null
+        }
       />
     </>
   );

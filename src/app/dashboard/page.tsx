@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
-import { CreditCard, DoorOpen, Download, ExternalLink, FileEdit, LogOut, ShieldCheck, ShoppingBag, Users } from 'lucide-react';
+import { CreditCard, DoorOpen, Download, ExternalLink, FileEdit, LogOut, ShieldCheck, ShoppingBag, Sparkles, Users } from 'lucide-react';
 import { signOutAction } from '@/app/auth/actions';
 import { ArcadeGrowthPanel } from '@/components/dashboard/ArcadeGrowthPanel';
 import { BookingManager } from '@/components/dashboard/BookingManager';
@@ -11,6 +11,7 @@ import { DirectoryOptIn } from '@/components/dashboard/DirectoryOptIn';
 import { DocumentsManager } from '@/components/dashboard/DocumentsManager';
 import { GrowthAiPanel } from '@/components/dashboard/GrowthAiPanel';
 import { IdentityStudioPanel } from '@/components/dashboard/IdentityStudioPanel';
+import { LocationSharesPanel } from '@/components/dashboard/LocationSharesPanel';
 import { MyCardsPanel } from '@/components/dashboard/MyCardsPanel';
 import { NetworkingEventsPanel } from '@/components/dashboard/NetworkingEventsPanel';
 import { NetworkingHubPanel } from '@/components/dashboard/NetworkingHubPanel';
@@ -39,6 +40,7 @@ import {
 } from '@/lib/platform/experience';
 import { loadNetworkingHubData, loadRevenueAttribution } from '@/lib/platform/features50';
 import { listNetworkingEventsWithMatches, loadGrowthSummary } from '@/lib/platform/growth';
+import { loadLocationSharesForTenant } from '@/lib/platform/network';
 import {
   getBookingSettings,
   listAppointments,
@@ -70,6 +72,7 @@ const TABS = [
   { id: 'trust', label: 'Trust & Docs' },
   { id: 'privacy', label: 'Privacy & Links' },
   { id: 'contacts', label: 'Connections (A–Z)' },
+  { id: 'locations', label: 'Live Location' },
   { id: 'wallets', label: 'Wallets' },
   { id: 'search', label: 'Search' },
 ] as const;
@@ -295,6 +298,17 @@ export default async function VendorDashboardPage({
     );
   } else if (tab === 'contacts') {
     content = <SavedContactsList initialContacts={await loadUnifiedConnections(tenant)} />;
+  } else if (tab === 'locations') {
+    const locData = await loadLocationSharesForTenant(tenant.id).catch(() => ({ received: [], sent: [] }));
+    content = (
+      <LocationSharesPanel
+        ownerName={tenant.full_name}
+        slug={tenant.slug}
+        siteOrigin={VELOX_SITE_ORIGIN}
+        initialReceived={locData.received}
+        initialSent={locData.sent}
+      />
+    );
   } else if (tab === 'wallets') {
     const ledger = await loadWalletLedger(db);
     content = <WalletManager initialWallets={ledger.wallets} initialTransactions={ledger.transactions} />;
@@ -342,6 +356,13 @@ export default async function VendorDashboardPage({
             >
               <Users className="h-4 w-4 shrink-0 text-emerald-400" />
               Directory
+            </Link>
+            <Link
+              href="/network"
+              className="inline-flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-500/20"
+            >
+              <Sparkles className="h-4 w-4 shrink-0 text-amber-300" />
+              Velox Network
             </Link>
             <Link
               href="/checkin"
