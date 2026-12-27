@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import type { DmConversationSummary, DmMessageItem } from '@/lib/platform/messages';
 import type { NetworkMemberSummary } from '@/lib/platform/network';
+import { VoiceMicButton } from '@/components/ui/VoiceMicButton';
 
 function Avatar({ name, url }: { name: string; url: string | null }) {
   const initials = name
@@ -431,12 +432,16 @@ export function DirectMessagesClient({
                   {gpsBusy ? 'Locating…' : 'Send Live Pin'}
                 </button>
               </div>
-              <form onSubmit={handleSubmit} className="flex gap-2">
+              <form onSubmit={handleSubmit} className="flex items-center gap-2">
                 <input
                   value={draft}
                   onChange={(e) => setDraft(e.target.value)}
-                  placeholder="Write a message…"
+                  placeholder="Write or voice type a message…"
                   className="flex-1 rounded-xl border border-zinc-700 bg-zinc-900 px-3.5 py-2.5 text-xs text-white outline-none focus:border-emerald-400"
+                />
+                <VoiceMicButton
+                  compact
+                  onTranscript={(text) => setDraft((prev) => (prev ? `${prev.trimEnd()} ${text}` : text))}
                 />
                 <button
                   type="submit"

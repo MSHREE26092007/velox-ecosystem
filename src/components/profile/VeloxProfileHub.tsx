@@ -66,6 +66,8 @@ import { CinematicWelcome } from '@/components/experience/CinematicWelcome';
 import { CardExperienceSections, type PublicExperiencePayload } from '@/components/experience/CardExperienceSections';
 import { LocationShareCard, type PublicOwnerLocation } from '@/components/location/LocationShareCard';
 import { CardMeetingNotes } from '@/components/notes/CardMeetingNotes';
+import { ProtectedIdVaultCard } from '@/components/vault/ProtectedIdVaultCard';
+import type { PublicLockedIdBadge } from '@/lib/platform/id-vault';
 import { checkBusinessAnniversary } from '@/lib/experience/greetings';
 import type { SignatureSoundId } from '@/lib/experience/signature-sounds';
 import { isFolderUrl, isGoogleDriveUrl, isWebsiteLabel, readCardLinks } from '@/lib/card-links';
@@ -81,6 +83,7 @@ interface VeloxProfileHubProps {
   visitorCity?: string;
   experience?: PublicExperiencePayload | null;
   ownerLocation?: PublicOwnerLocation | null;
+  lockedIds?: PublicLockedIdBadge[];
 }
 
 export function VeloxProfileHub({
@@ -91,6 +94,7 @@ export function VeloxProfileHub({
   visitorCity,
   experience = null,
   ownerLocation = null,
+  lockedIds = [],
 }: VeloxProfileHubProps) {
   // Signed-in Velox members get a prefilled form and "Save to my contacts".
   const [viewer, setViewer] = useState<ViewerContext | null>(null);
@@ -926,6 +930,12 @@ export function VeloxProfileHub({
             ownerName={profile.full_name}
             businessName={profile.business_name}
             signedIn={Boolean(viewer?.hasWorkspace)}
+          />
+
+          <ProtectedIdVaultCard
+            slug={profile.slug}
+            ownerName={profile.full_name}
+            lockedIds={lockedIds}
           />
 
           <BookMeetingCard slug={profile.slug} ownerName={profile.full_name} />

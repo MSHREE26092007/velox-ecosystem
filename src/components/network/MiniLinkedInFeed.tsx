@@ -27,6 +27,7 @@ import {
 } from '@/app/dashboard/network-actions';
 import { buildGoogleMapsUrl, buildOsmEmbedUrl, type NetworkPostType } from '@/lib/location/geo';
 import type { NetworkFilter, NetworkMemberSummary, NetworkPostItem } from '@/lib/platform/network';
+import { VoiceMicButton } from '@/components/ui/VoiceMicButton';
 
 const POST_TYPE_META: Record<NetworkPostType, { label: string; cls: string }> = {
   update: { label: 'Update', cls: 'border-zinc-700 bg-zinc-800/80 text-zinc-200' },
@@ -389,15 +390,21 @@ export function MiniLinkedInFeed({
             ) : null}
 
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <button
-                type="button"
-                disabled={gpsBusy}
-                onClick={attachGps}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/20"
-              >
-                <LocateFixed className="h-3.5 w-3.5" />
-                {gpsBusy ? 'Locating…' : 'Attach Live Check-In'}
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={gpsBusy}
+                  onClick={attachGps}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/20"
+                >
+                  <LocateFixed className="h-3.5 w-3.5" />
+                  {gpsBusy ? 'Locating…' : 'Attach Live Check-In'}
+                </button>
+                <VoiceMicButton
+                  label="Voice Post"
+                  onTranscript={(text) => setBody((prev) => (prev ? `${prev.trimEnd()} ${text}` : text))}
+                />
+              </div>
               <button
                 type="submit"
                 disabled={pending || !body.trim()}

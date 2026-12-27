@@ -10,6 +10,7 @@ import {
   NotebookPen,
   RefreshCw,
 } from 'lucide-react';
+import { VoiceMicButton } from '@/components/ui/VoiceMicButton';
 
 type SaveStatus = 'idle' | 'dirty' | 'saving' | 'saved_cloud' | 'saved_local' | 'error';
 
@@ -399,6 +400,18 @@ export function CardMeetingNotes({
             </label>
           </div>
 
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[10px] font-semibold uppercase text-zinc-400">Notes</span>
+            <VoiceMicButton
+              label="Voice Note"
+              onTranscript={(text) => {
+                const updated = noteBody ? `${noteBody.trimEnd()} ${text}` : text;
+                setNoteBody(updated);
+                scheduleSave({ noteBody: updated });
+              }}
+            />
+          </div>
+
           <textarea
             rows={4}
             value={noteBody}
@@ -407,7 +420,7 @@ export function CardMeetingNotes({
               scheduleSave({ noteBody: e.target.value });
             }}
             onBlur={() => persistNow({ id: noteId, eventName, locationLabel, lat, lng, meetingDate, followUpDate, noteBody })}
-            placeholder={`Write key points from meeting ${ownerName} — pricing discussed, commitments, next steps… (auto-saves automatically)`}
+            placeholder={`Write or speak key points from meeting ${ownerName} — pricing discussed, commitments, next steps… (auto-saves automatically)`}
             className="w-full rounded-xl border border-zinc-700 bg-zinc-950 px-3 py-2.5 text-xs leading-relaxed text-white outline-none focus:border-amber-400"
           />
 

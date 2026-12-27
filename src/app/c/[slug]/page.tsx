@@ -190,9 +190,11 @@ export default async function VendorCardPage({ params, searchParams }: ProfilePa
 
   const { loadPublicCardExperience } = await import('@/lib/platform/experience');
   const { loadPublicOwnerLocation } = await import('@/lib/platform/network');
-  const [experience, ownerLoc] = await Promise.all([
+  const { listPublicLockedIdLabels } = await import('@/lib/platform/id-vault');
+  const [experience, ownerLoc, lockedIds] = await Promise.all([
     loadPublicCardExperience(card.tenant.id),
     loadPublicOwnerLocation(card.tenant.id),
+    listPublicLockedIdLabels(card.tenant.id),
   ]);
 
   const statuses = (await import('@/lib/integrations/status')).getIntegrationStatuses();
@@ -211,6 +213,7 @@ export default async function VendorCardPage({ params, searchParams }: ProfilePa
         lang={lang}
         visitorCity={visitorCity}
         experience={experience}
+        lockedIds={lockedIds}
         ownerLocation={
           ownerLoc
             ? {

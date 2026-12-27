@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { buildGoogleMapsUrl } from '@/lib/location/geo';
 import type { MeetingNoteRecord } from '@/lib/platform/meeting-notes';
+import { VoiceMicButton } from '@/components/ui/VoiceMicButton';
 
 type SaveState = 'idle' | 'saving' | 'saved' | 'error';
 
@@ -468,15 +469,24 @@ export function MeetingNotesPanel({
               </div>
 
               <div>
-                <label className="mb-1 block text-[10px] font-semibold uppercase text-zinc-400">
-                  Meeting / Event Notes (auto-saves automatically as you type)
-                </label>
+                <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                  <label className="block text-[10px] font-semibold uppercase text-zinc-400">
+                    Meeting / Event Notes (auto-saves automatically)
+                  </label>
+                  <VoiceMicButton
+                    label="Dictate Notes"
+                    onTranscript={(text) => {
+                      const updated = active.note_body ? `${active.note_body.trimEnd()} ${text}` : text;
+                      updateActive({ note_body: updated });
+                    }}
+                  />
+                </div>
                 <textarea
                   rows={10}
                   value={active.note_body}
                   onChange={(e) => updateActive({ note_body: e.target.value })}
                   onBlur={() => persistNote(active)}
-                  placeholder="Write takeaways, deal sizes, commitments, referrals, or next steps…"
+                  placeholder="Write or speak takeaways, deal sizes, commitments, referrals, or next steps…"
                   className="w-full rounded-2xl border border-zinc-700 bg-zinc-950 p-4 text-sm leading-relaxed text-white outline-none focus:border-amber-400"
                 />
               </div>

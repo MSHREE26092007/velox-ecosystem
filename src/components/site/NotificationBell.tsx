@@ -7,6 +7,7 @@ import {
   CheckCheck,
   Handshake,
   Heart,
+  Lock,
   MapPin,
   MessageCircle,
   MessageSquare,
@@ -33,6 +34,7 @@ function relativeTime(iso: string): string {
 }
 
 function KindIcon({ kind }: { kind: string }) {
+  if (kind === 'id_request') return <Lock className="h-4 w-4 text-amber-300" />;
   if (kind === 'location') return <MapPin className="h-4 w-4 text-emerald-400" />;
   if (kind === 'dm') return <MessageCircle className="h-4 w-4 text-cyan-300" />;
   if (kind === 'handshake') return <Handshake className="h-4 w-4 text-amber-300" />;

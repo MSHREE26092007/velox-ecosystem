@@ -11,6 +11,7 @@ import { DirectoryOptIn } from '@/components/dashboard/DirectoryOptIn';
 import { DocumentsManager } from '@/components/dashboard/DocumentsManager';
 import { GrowthAiPanel } from '@/components/dashboard/GrowthAiPanel';
 import { IdentityStudioPanel } from '@/components/dashboard/IdentityStudioPanel';
+import { IdVaultPanel } from '@/components/dashboard/IdVaultPanel';
 import { LocationSharesPanel } from '@/components/dashboard/LocationSharesPanel';
 import { MeetingNotesPanel } from '@/components/dashboard/MeetingNotesPanel';
 import { MyCardsPanel } from '@/components/dashboard/MyCardsPanel';
@@ -42,6 +43,7 @@ import {
 } from '@/lib/platform/experience';
 import { loadNetworkingHubData, loadRevenueAttribution } from '@/lib/platform/features50';
 import { listNetworkingEventsWithMatches, loadGrowthSummary } from '@/lib/platform/growth';
+import { listOwnerIdVaultData } from '@/lib/platform/id-vault';
 import { loadMeetingNotesForTenant } from '@/lib/platform/meeting-notes';
 import { loadLocationSharesForTenant } from '@/lib/platform/network';
 import {
@@ -73,6 +75,7 @@ const TABS = [
   { id: 'network', label: 'Network' },
   { id: 'events', label: 'Events' },
   { id: 'trust', label: 'Trust & Docs' },
+  { id: 'vault', label: 'ID Vault' },
   { id: 'privacy', label: 'Privacy & Links' },
   { id: 'contacts', label: 'Connections (A–Z)' },
   { id: 'notes', label: 'Meeting Notes' },
@@ -289,6 +292,15 @@ export default async function VendorDashboardPage({
         siteOrigin={VELOX_SITE_ORIGIN}
         credentials={(creds.data ?? []) as Array<{ id: string; title: string; issuer: string; credential_code: string | null; status: string; signer_key_id: string | null }>}
         documents={(docs.data ?? []) as Array<{ id: string; token: string; title: string; sha256_hex: string | null; download_count: number; max_downloads: number | null; expires_at: string | null }>}
+      />
+    );
+  } else if (tab === 'vault') {
+    const vault = await listOwnerIdVaultData(tenant.id).catch(() => ({ documents: [], requests: [] }));
+    content = (
+      <IdVaultPanel
+        ownerName={tenant.full_name}
+        initialDocuments={vault.documents}
+        initialRequests={vault.requests}
       />
     );
   } else if (tab === 'privacy') {
