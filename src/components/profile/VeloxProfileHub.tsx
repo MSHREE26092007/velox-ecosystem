@@ -65,6 +65,7 @@ import { CardAdvancedExtras } from '@/components/profile/CardAdvancedExtras';
 import { CinematicWelcome } from '@/components/experience/CinematicWelcome';
 import { CardExperienceSections, type PublicExperiencePayload } from '@/components/experience/CardExperienceSections';
 import { LocationShareCard, type PublicOwnerLocation } from '@/components/location/LocationShareCard';
+import { CardMeetingNotes } from '@/components/notes/CardMeetingNotes';
 import { checkBusinessAnniversary } from '@/lib/experience/greetings';
 import type { SignatureSoundId } from '@/lib/experience/signature-sounds';
 import { isFolderUrl, isGoogleDriveUrl, isWebsiteLabel, readCardLinks } from '@/lib/card-links';
@@ -918,6 +919,13 @@ export function VeloxProfileHub({
             businessName={profile.business_name}
             signedIn={Boolean(viewer?.hasWorkspace)}
             ownerLocation={ownerLocation}
+          />
+
+          <CardMeetingNotes
+            slug={profile.slug}
+            ownerName={profile.full_name}
+            businessName={profile.business_name}
+            signedIn={Boolean(viewer?.hasWorkspace)}
           />
 
           <BookMeetingCard slug={profile.slug} ownerName={profile.full_name} />

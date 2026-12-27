@@ -12,6 +12,7 @@ import { DocumentsManager } from '@/components/dashboard/DocumentsManager';
 import { GrowthAiPanel } from '@/components/dashboard/GrowthAiPanel';
 import { IdentityStudioPanel } from '@/components/dashboard/IdentityStudioPanel';
 import { LocationSharesPanel } from '@/components/dashboard/LocationSharesPanel';
+import { MeetingNotesPanel } from '@/components/dashboard/MeetingNotesPanel';
 import { MyCardsPanel } from '@/components/dashboard/MyCardsPanel';
 import { NetworkingEventsPanel } from '@/components/dashboard/NetworkingEventsPanel';
 import { NetworkingHubPanel } from '@/components/dashboard/NetworkingHubPanel';
@@ -41,6 +42,7 @@ import {
 } from '@/lib/platform/experience';
 import { loadNetworkingHubData, loadRevenueAttribution } from '@/lib/platform/features50';
 import { listNetworkingEventsWithMatches, loadGrowthSummary } from '@/lib/platform/growth';
+import { loadMeetingNotesForTenant } from '@/lib/platform/meeting-notes';
 import { loadLocationSharesForTenant } from '@/lib/platform/network';
 import {
   getBookingSettings,
@@ -73,6 +75,7 @@ const TABS = [
   { id: 'trust', label: 'Trust & Docs' },
   { id: 'privacy', label: 'Privacy & Links' },
   { id: 'contacts', label: 'Connections (A–Z)' },
+  { id: 'notes', label: 'Meeting Notes' },
   { id: 'locations', label: 'Live Location' },
   { id: 'wallets', label: 'Wallets' },
   { id: 'search', label: 'Search' },
@@ -305,6 +308,9 @@ export default async function VendorDashboardPage({
     );
   } else if (tab === 'contacts') {
     content = <SavedContactsList initialContacts={await loadUnifiedConnections(tenant)} />;
+  } else if (tab === 'notes') {
+    const notes = await loadMeetingNotesForTenant(tenant.id).catch(() => []);
+    content = <MeetingNotesPanel initialNotes={notes} />;
   } else if (tab === 'locations') {
     const locData = await loadLocationSharesForTenant(tenant.id).catch(() => ({ received: [], sent: [] }));
     content = (
