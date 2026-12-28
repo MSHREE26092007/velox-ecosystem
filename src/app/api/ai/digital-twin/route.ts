@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { buildCardContextPrompt, IntegrationNotConfiguredError, runAiCompletion } from '@/lib/integrations/ai';
 import { loadPublicCard } from '@/lib/platform/cards';
 import { getControlPlaneAdmin } from '@/lib/platform/control-plane';
-import { enforceRateLimit } from '@/lib/platform/rate-limit';
+import { enforceRateLimit, RateLimitError } from '@/lib/platform/rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,8 +21,7 @@ export async function POST(req: Request) {
     if (!parsed.success) {
       return NextResponse.json({ ok: false, error: 'Please send a valid card slug and message.' }, { status: 400 });
     }
-    const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'anon';
-    await enforceRateLimit(`ai-twin:${ip}`, 20, 60);
+    await enforceRateLimit('ai-twin', 20, 60_000);
 
     const card = await loadPublicCard(parsed.data.slug);
     if (card.status !== 'ok') {
@@ -73,6 +72,12 @@ export async function POST(req: Request) {
       sessionId,
     });
   } catch (err) {
+    if (err instanceof RateLimitError) {
+      return NextResponse.json(
+        { ok: false, error: err.message },
+        { status: 429, headers: { 'Retry-After': String(err.retryAfterSeconds) } }
+      );
+    }
     if (err instanceof IntegrationNotConfiguredError) {
       return NextResponse.json(
         { ok: false, notConfigured: true, error: err.message, missingEnv: err.missingEnv },

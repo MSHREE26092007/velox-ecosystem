@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { loadPublicCard } from '@/lib/platform/cards';
 import { getControlPlaneAdmin } from '@/lib/platform/control-plane';
 import { notifyTenant } from '@/lib/platform/experience';
-import { enforceRateLimit } from '@/lib/platform/rate-limit';
+import { enforceRateLimit, RateLimitError } from '@/lib/platform/rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,8 +18,14 @@ const schema = z.object({
 export async function POST(req: Request) {
   const parsed = schema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ ok: false, error: 'Please share your name and appreciation message.' }, { status: 400 });
-  const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'anon';
-  await enforceRateLimit(`apprec:${ip}`, 6, 60);
+  try {
+    await enforceRateLimit('apprec', 6, 60_000);
+  } catch (err) {
+    if (err instanceof RateLimitError) {
+      return NextResponse.json({ ok: false, error: err.message }, { status: 429, headers: { 'Retry-After': String(err.retryAfterSeconds) } });
+    }
+    throw err;
+  }
 
   const card = await loadPublicCard(parsed.data.slug);
   if (card.status !== 'ok') return NextResponse.json({ ok: false, error: 'Card not found.' }, { status: 404 });

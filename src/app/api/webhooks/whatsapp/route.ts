@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { buildCardContextPrompt, IntegrationNotConfiguredError, runAiCompletion } from '@/lib/integrations/ai';
 import { sendWhatsAppTextMessage } from '@/lib/integrations/messaging';
-import { verifyMetaSignature } from '@/lib/integrations/signatures';
+import { validateMetaWebhookRequest } from '@/lib/integrations/signatures';
 import { getControlPlaneAdmin } from '@/lib/platform/control-plane';
 
 export const dynamic = 'force-dynamic';
@@ -22,10 +22,14 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  const appSecret = process.env.META_APP_SECRET?.trim();
   const rawBody = await req.text();
-  if (appSecret && !verifyMetaSignature(rawBody, req.headers.get('x-hub-signature-256'), appSecret)) {
-    return NextResponse.json({ ok: false, error: 'Invalid Meta signature.' }, { status: 401 });
+  const check = validateMetaWebhookRequest({
+    rawBody,
+    signatureHeader: req.headers.get('x-hub-signature-256'),
+    appSecret: process.env.META_APP_SECRET,
+  });
+  if (!check.ok) {
+    return NextResponse.json({ ok: false, error: check.error }, { status: check.status });
   }
 
   const body = JSON.parse(rawBody || '{}') as {

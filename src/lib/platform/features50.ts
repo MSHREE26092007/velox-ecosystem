@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { computeCompatibilityScore } from '@/lib/networking/matching';
+import { fetchTenantConnectionsForHub, type ScopedConnectionsQueryClient } from '@/lib/networking/hub-queries';
 import { getControlPlaneAdmin } from '@/lib/platform/control-plane';
 import { decryptSecret, encryptSecret } from '@/lib/platform/crypto';
 import { hashPasscode, logAudit } from '@/lib/platform/saas';
@@ -81,7 +82,7 @@ export async function loadNetworkingHubData(tenantId: string) {
     admin.from('marketplace_intents').select('*, tenants(full_name, business_name, slug)').eq('is_active', true).order('created_at', { ascending: false }).limit(50),
     admin.from('business_introductions').select('*').eq('introducer_tenant_id', tenantId).order('created_at', { ascending: false }).limit(20),
     admin.from('directory_listings').select('tenant_id, industry, city, bio, looking_for, tenants(full_name, business_name, slug)').limit(80),
-    admin.from('connections').select('customer_phone, customer_email').limit(100),
+    fetchTenantConnectionsForHub(admin as unknown as ScopedConnectionsQueryClient, tenantId),
   ]);
 
   const myDir = (dirAll.data ?? []).find((d) => d.tenant_id === tenantId);

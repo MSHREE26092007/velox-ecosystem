@@ -81,6 +81,18 @@ export const getActiveTenantBySlug = cache(async (slug: string): Promise<TenantW
   return data as TenantWithSecret | null;
 });
 
+/** Lists all dedicated tenant projects configured with encrypted credentials for platform operations such as verified DPDP erasure. */
+export async function listDedicatedTenantsWithSecrets(): Promise<TenantWithSecret[]> {
+  const { data, error } = await getControlPlaneAdmin()
+    .from('tenants')
+    .select(TENANT_WITH_SECRET_COLUMNS)
+    .eq('database_mode', 'dedicated')
+    .not('project_ref', 'is', null)
+    .not('secret_key_ciphertext', 'is', null);
+  if (error) fail('Could not list dedicated tenant databases', error);
+  return (data ?? []) as TenantWithSecret[];
+}
+
 /** The setup state behind a card address, if any; lets the card page explain a paused or unfinished card. */
 export async function getTenantStateBySlug(slug: string): Promise<ProvisioningState | null> {
   const { data, error } = await getControlPlaneAdmin()

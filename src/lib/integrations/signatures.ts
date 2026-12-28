@@ -23,6 +23,21 @@ export function verifyMetaSignature(rawBody: string, header: string | null, appS
   return safeHexEqual(received, expected);
 }
 
+export function validateMetaWebhookRequest(params: {
+  rawBody: string;
+  signatureHeader: string | null;
+  appSecret: string | undefined;
+}): { ok: true } | { ok: false; status: 401 | 503; error: string } {
+  const secret = params.appSecret?.trim();
+  if (!secret) {
+    return { ok: false, status: 503, error: 'META_APP_SECRET not configured.' };
+  }
+  if (!verifyMetaSignature(params.rawBody, params.signatureHeader, secret)) {
+    return { ok: false, status: 401, error: 'Invalid Meta signature.' };
+  }
+  return { ok: true };
+}
+
 export function verifyStripeSignature(
   rawBody: string,
   header: string | null,

@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { IntegrationNotConfiguredError, runAiCompletion } from '@/lib/integrations/ai';
 import { loadPublicCard } from '@/lib/platform/cards';
 import { getControlPlaneAdmin } from '@/lib/platform/control-plane';
-import { enforceRateLimit } from '@/lib/platform/rate-limit';
+import { enforceRateLimit, RateLimitError } from '@/lib/platform/rate-limit';
 import { recordConsent } from '@/lib/platform/saas';
 import { getTenantDb } from '@/lib/platform/tenant-db';
 
@@ -27,8 +27,7 @@ export async function POST(req: Request) {
     if (!parsed.success) {
       return NextResponse.json({ ok: false, error: 'Please complete all required requirement fields.' }, { status: 400 });
     }
-    const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'anon';
-    await enforceRateLimit(`req-collect:${ip}`, 10, 60);
+    await enforceRateLimit('req-collect', 10, 60_000);
 
     const card = await loadPublicCard(parsed.data.slug);
     if (card.status !== 'ok') return NextResponse.json({ ok: false, error: 'Card not found.' }, { status: 404 });
@@ -92,6 +91,12 @@ export async function POST(req: Request) {
 
     return NextResponse.json({ ok: true, aiEnhanced: Boolean(aiSummary), summary: aiSummary });
   } catch (err) {
+    if (err instanceof RateLimitError) {
+      return NextResponse.json(
+        { ok: false, error: err.message },
+        { status: 429, headers: { 'Retry-After': String(err.retryAfterSeconds) } }
+      );
+    }
     return NextResponse.json({ ok: false, error: err instanceof Error ? err.message : 'Submission error.' }, { status: 500 });
   }
 }
