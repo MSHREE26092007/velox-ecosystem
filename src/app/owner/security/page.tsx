@@ -17,7 +17,7 @@ export default async function OwnerSecurityPage() {
   const admin = getControlPlaneAdmin();
   const [policy, tenantsRes, credsRes, alertsRes, keysRes] = await Promise.all([
     loadNfcSecurityPolicy(),
-    admin.from('tenants').select('id, full_name, slug, nfc_tap_only').order('created_at', { ascending: false }).limit(200),
+    admin.from('tenants').select('id, full_name, slug, card_uid, nfc_tap_only, dashboard_nfc_lock_enabled').order('created_at', { ascending: false }).limit(200),
     admin.from('professional_credentials').select('id, title, issuer, status, signer_key_id, tenants(full_name, slug)').order('created_at', { ascending: false }).limit(100),
     admin.from('impersonation_alerts').select('id, candidate_slug, candidate_name, matched_slug, risk_score, reasons, status').order('risk_score', { ascending: false }).limit(100),
     admin.from('nfc_hardware_keys').select('id, tag_uid_hex, key_label, last_counter, last_verified_at, is_active').order('created_at', { ascending: false }).limit(100),
@@ -27,7 +27,14 @@ export default async function OwnerSecurityPage() {
     ...c,
     tenants: (Array.isArray(c.tenants) ? c.tenants[0] : c.tenants) as { full_name?: string; slug?: string } | null,
   }));
-  const tenants = (tenantsRes.data ?? []) as Array<{ id: string; full_name: string; slug: string; nfc_tap_only: boolean }>;
+  const tenants = (tenantsRes.data ?? []).map((t) => ({
+    id: String(t.id),
+    full_name: String(t.full_name),
+    slug: String(t.slug),
+    card_uid: (t.card_uid as string | null) ?? null,
+    nfc_tap_only: Boolean(t.nfc_tap_only),
+    dashboard_nfc_lock_enabled: t.dashboard_nfc_lock_enabled !== false,
+  }));
   const keys = (keysRes.data ?? []) as Array<{ id: string; tag_uid_hex: string; key_label: string; last_counter: number; last_verified_at: string | null; is_active: boolean }>;
 
   return (
@@ -51,6 +58,8 @@ export default async function OwnerSecurityPage() {
         <NfcTapLockPanel
           initialGlobalEnabled={policy.globalNfcTapOnly}
           initialTtlMinutes={policy.tapSessionMinutes}
+          initialDashboardLockEnabled={policy.globalDashboardNfcLock}
+          initialDashboardUnlockMinutes={policy.dashboardUnlockMinutes}
           initialTenants={tenants}
           initialKeys={keys}
         />

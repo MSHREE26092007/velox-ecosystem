@@ -5,8 +5,10 @@ import { Check, Copy, KeyRound, Lock, ShieldAlert, ShieldCheck, Unlock } from 'l
 import {
   deriveChipWriteLockPasswordAction,
   provisionNtag424KeyAction,
+  toggleGlobalDashboardNfcLockAction,
   toggleGlobalNfcLockAction,
   toggleNtag424KeyActiveAction,
+  toggleTenantDashboardNfcLockAction,
   toggleTenantNfcLockAction,
 } from '@/app/owner/security/actions';
 
@@ -14,7 +16,9 @@ interface TenantLockRow {
   id: string;
   full_name: string;
   slug: string;
+  card_uid?: string | null;
   nfc_tap_only: boolean;
+  dashboard_nfc_lock_enabled?: boolean;
 }
 
 interface HardwareKeyRow {
@@ -29,16 +33,22 @@ interface HardwareKeyRow {
 export function NfcTapLockPanel({
   initialGlobalEnabled,
   initialTtlMinutes,
+  initialDashboardLockEnabled = true,
+  initialDashboardUnlockMinutes = 15,
   initialTenants,
   initialKeys,
 }: {
   initialGlobalEnabled: boolean;
   initialTtlMinutes: number;
+  initialDashboardLockEnabled?: boolean;
+  initialDashboardUnlockMinutes?: number;
   initialTenants: TenantLockRow[];
   initialKeys: HardwareKeyRow[];
 }) {
   const [globalEnabled, setGlobalEnabled] = useState(initialGlobalEnabled);
   const [ttlMinutes, setTtlMinutes] = useState(initialTtlMinutes);
+  const [dashLockEnabled, setDashLockEnabled] = useState(initialDashboardLockEnabled);
+  const [dashUnlockMinutes, setDashUnlockMinutes] = useState(initialDashboardUnlockMinutes);
   const [tenants, setTenants] = useState(initialTenants);
   const [keys, setKeys] = useState(initialKeys);
   const [notice, setNotice] = useState<{ text: string; isError?: boolean } | null>(null);
@@ -76,6 +86,36 @@ export function NfcTapLockPanel({
           ? 'GLOBAL NFC-ONLY LOCK ENABLED: Typing /c/<name> in Chrome now shows the locked screen unless unlocked by tapping the NFC card (or signed-in owner/founder).'
           : 'Global NFC-only lock turned off (individual locked cards remain protected).',
       });
+    });
+  };
+
+  const toggleDashboardGlobal = () => {
+    const next = !dashLockEnabled;
+    startTransition(async () => {
+      const res = await toggleGlobalDashboardNfcLockAction({ enabled: next, dashboardUnlockMinutes: dashUnlockMinutes });
+      if (!res.ok) {
+        setNotice({ text: res.error, isError: true });
+        return;
+      }
+      setDashLockEnabled(res.data.enabled);
+      setDashUnlockMinutes(res.data.dashboardUnlockMinutes);
+      setNotice({
+        text: res.data.enabled
+          ? `Dashboard Tap-to-Unlock ON (${res.data.dashboardUnlockMinutes} min session). Members with linked NFC cards must tap their own card to open /dashboard.`
+          : 'Dashboard Tap-to-Unlock turned OFF globally.',
+      });
+    });
+  };
+
+  const toggleDashboardTenant = (tenantId: string, current: boolean) => {
+    startTransition(async () => {
+      const res = await toggleTenantDashboardNfcLockAction({ tenantId, enabled: !current });
+      if (!res.ok) {
+        setNotice({ text: res.error, isError: true });
+        return;
+      }
+      setTenants((prev) => prev.map((t) => (t.id === tenantId ? { ...t, dashboard_nfc_lock_enabled: !current } : t)));
+      setNotice({ text: !current ? 'Member dashboard locked to NFC tap.' : 'Member dashboard lock bypassed (e.g. lost card replacement).' });
     });
   };
 
@@ -147,6 +187,80 @@ export function NfcTapLockPanel({
           {notice.text}
         </div>
       ) : null}
+
+      {/* Dashboard NFC Tap-to-Unlock Switch */}
+      <section className="rounded-3xl border border-emerald-500/40 bg-zinc-900/90 p-5 shadow-xl space-y-4 sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="max-w-2xl">
+            <p className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-300">
+              {dashLockEnabled ? <Lock className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}
+              Dashboard Physical NFC Security Lock
+            </p>
+            <h2 className="mt-1 text-xl font-extrabold text-white">
+              {dashLockEnabled
+                ? 'ON: Owners Must Tap Their Own NFC Card to Open /dashboard'
+                : 'Dashboard Tap-to-Unlock Is OFF'}
+            </h2>
+            <p className="mt-1 text-xs leading-relaxed text-zinc-400">
+              Even if someone unlocks the owner&apos;s phone, <code className="text-emerald-300">/dashboard</code>, <code className="text-emerald-300">/dashboard/standee</code>, and <code className="text-emerald-300">/dashboard/export</code> stay locked until the owner taps their bound physical NFC card (Web NFC UID on Android Chrome, or direct <code className="text-amber-200">/t/&lt;code&gt;</code> / <code className="text-amber-200">/t/tap</code> on iPhone &amp; Android). Members without any linked card stay accessible until assigned.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="text-[11px] text-zinc-400">
+              Session (min)
+              <input
+                type="number"
+                min={5}
+                max={240}
+                value={dashUnlockMinutes}
+                onChange={(e) => setDashUnlockMinutes(Number(e.target.value) || 15)}
+                className="ml-2 w-16 rounded-lg border border-zinc-700 bg-zinc-950 px-2 py-1 text-xs text-white"
+              />
+            </label>
+            <button
+              type="button"
+              disabled={pending}
+              onClick={toggleDashboardGlobal}
+              className={`inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-xs font-extrabold transition ${
+                dashLockEnabled
+                  ? 'bg-emerald-500 text-zinc-950 hover:bg-emerald-400'
+                  : 'bg-amber-400 text-zinc-950 hover:bg-amber-300'
+              }`}
+            >
+              {dashLockEnabled ? <ShieldCheck className="h-4 w-4" /> : <Lock className="h-4 w-4" />}
+              {dashLockEnabled ? 'Turn OFF Dashboard Lock' : 'Enable Dashboard NFC Lock'}
+            </button>
+          </div>
+        </div>
+
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          {tenants.map((t) => {
+            const lockedOn = t.dashboard_nfc_lock_enabled !== false;
+            return (
+              <div key={`dash-${t.id}`} className="flex items-center justify-between gap-2 rounded-2xl border border-zinc-800 bg-zinc-950/75 px-3.5 py-2.5 text-xs">
+                <div className="min-w-0">
+                  <p className="truncate font-bold text-white">{t.full_name}</p>
+                  <p className="truncate font-mono text-[10px] text-zinc-500">
+                    {t.card_uid ? `UID ${t.card_uid}` : 'No card UID bound yet'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() => toggleDashboardTenant(t.id, lockedOn)}
+                  className={`shrink-0 rounded-xl border px-2.5 py-1 text-[10px] font-bold ${
+                    lockedOn
+                      ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-200'
+                      : 'border-zinc-700 bg-zinc-900 text-zinc-400 hover:border-emerald-400'
+                  }`}
+                >
+                  {lockedOn ? 'Tap Lock ON' : 'Bypassed'}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </section>
 
       {/* Global NFC-Tap-Only Lock Switch */}
       <section className="rounded-3xl border border-amber-400/40 bg-zinc-900/90 p-5 shadow-xl space-y-4 sm:p-6">

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getMyTenant, getSessionUser } from '@/lib/platform/session';
+import { evaluateDashboardUnlock } from '@/lib/platform/tap-gate';
 import { loadEntryLogs, loadEntryPasses } from '@/lib/platform/entry';
 import { getTenantDb } from '@/lib/platform/tenant-db';
 import {
@@ -19,6 +20,10 @@ export async function GET() {
   const tenant = await getMyTenant();
   if (!tenant || tenant.provisioning_state !== 'active') {
     return NextResponse.json({ error: 'Your workspace is not ready yet.' }, { status: 409 });
+  }
+  const unlock = await evaluateDashboardUnlock({ tenantId: tenant.id, userId: user.id });
+  if (!unlock.unlocked) {
+    return NextResponse.json({ error: 'Tap your physical Velox NFC card to unlock your dashboard before exporting data.' }, { status: 403 });
   }
 
   const db = getTenantDb(tenant);

@@ -119,3 +119,46 @@ export async function deriveChipWriteLockPasswordAction(
     });
   });
 }
+
+export async function toggleGlobalDashboardNfcLockAction(input: {
+  enabled: boolean;
+  dashboardUnlockMinutes?: number;
+}): Promise<ActionResult<{ enabled: boolean; dashboardUnlockMinutes: number }>> {
+  return runAction('toggleGlobalDashboardNfcLock', async () => {
+    await actionCardOwner();
+    const mins = Math.max(5, Math.min(240, Math.round(input.dashboardUnlockMinutes ?? 15)));
+    const { error } = await getControlPlaneAdmin()
+      .from('nfc_security_policy')
+      .upsert(
+        {
+          id: 1,
+          global_dashboard_nfc_lock: Boolean(input.enabled),
+          dashboard_unlock_minutes: mins,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'id' },
+      );
+    if (error) throw new Error(error.message);
+    revalidatePath('/owner/security');
+    revalidatePath('/dashboard');
+    return { enabled: Boolean(input.enabled), dashboardUnlockMinutes: mins };
+  });
+}
+
+export async function toggleTenantDashboardNfcLockAction(input: {
+  tenantId: string;
+  enabled: boolean;
+}): Promise<ActionResult<true>> {
+  return runAction('toggleTenantDashboardNfcLock', async () => {
+    await actionCardOwner();
+    const id = uuidSchema.parse(input.tenantId);
+    const { error } = await getControlPlaneAdmin()
+      .from('tenants')
+      .update({ dashboard_nfc_lock_enabled: Boolean(input.enabled) })
+      .eq('id', id);
+    if (error) throw new Error(error.message);
+    revalidatePath('/owner/security');
+    revalidatePath('/dashboard');
+    return true as const;
+  });
+}

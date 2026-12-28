@@ -2,7 +2,8 @@ import { after, NextResponse, type NextRequest } from 'next/server';
 import { recordCardView } from '@/lib/platform/card-stats';
 import { getControlPlaneAdmin } from '@/lib/platform/control-plane';
 import { decryptSecret } from '@/lib/platform/crypto';
-import { attachTapPassCookie, loadNfcSecurityPolicy } from '@/lib/platform/tap-gate';
+import { getSessionUser } from '@/lib/platform/session';
+import { attachDashboardUnlockCookie, attachTapPassCookie, loadNfcSecurityPolicy } from '@/lib/platform/tap-gate';
 import { verifyNtag424SunTap } from '@/lib/security/ntag424';
 
 export const dynamic = 'force-dynamic';
@@ -67,9 +68,10 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const [{ data: tenant }, policy] = await Promise.all([
-    admin.from('tenants').select('id, slug, provisioning_state').eq('id', keyRow.tenant_id).maybeSingle(),
+  const [{ data: tenant }, policy, signedInUser] = await Promise.all([
+    admin.from('tenants').select('id, slug, owner_user_id, provisioning_state').eq('id', keyRow.tenant_id).maybeSingle(),
     loadNfcSecurityPolicy(),
+    getSessionUser().catch(() => null),
   ]);
 
   if (!tenant || tenant.provisioning_state !== 'active') {
@@ -86,12 +88,23 @@ export async function GET(request: NextRequest) {
 
   after(() => recordCardView(String(tenant.id), 'nfc').catch(() => undefined));
 
-  const response = NextResponse.redirect(new URL(`/c/${tenant.slug}`, request.url), 307);
+  const isCardOwnerSession = Boolean(signedInUser && tenant.owner_user_id && signedInUser.id === String(tenant.owner_user_id));
+  const wantDashboard = isCardOwnerSession && url.searchParams.get('dest') === 'dashboard';
+
+  const response = NextResponse.redirect(new URL(wantDashboard ? '/dashboard' : `/c/${tenant.slug}`, request.url), 307);
   response.headers.set('Cache-Control', 'no-store');
   attachTapPassCookie(response, {
     slug: String(tenant.slug),
     method: 'ntag424_cmac',
     ttlMinutes: policy.tapSessionMinutes,
   });
+  if (isCardOwnerSession && signedInUser) {
+    attachDashboardUnlockCookie(response, {
+      tenantId: String(tenant.id),
+      userId: signedInUser.id,
+      method: 'ntag424_cmac',
+      ttlMinutes: policy.dashboardUnlockMinutes,
+    });
+  }
   return response;
 }

@@ -1,7 +1,9 @@
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import { ArrowLeft } from 'lucide-react';
 import { StandeeGenerator } from '@/components/dashboard/StandeeGenerator';
 import { requireActiveTenant } from '@/lib/platform/session';
+import { evaluateDashboardUnlock } from '@/lib/platform/tap-gate';
 import { getTenantDb } from '@/lib/platform/tenant-db';
 import { loadProfile } from '@/lib/platform/workspace';
 import { buildQrCardUrl } from '@/lib/validators/velox';
@@ -10,7 +12,9 @@ export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Print QR Standee | Velox Connect' };
 
 export default async function StandeePage() {
-  const { tenant } = await requireActiveTenant('/dashboard/standee');
+  const { user, tenant } = await requireActiveTenant('/dashboard/standee');
+  const unlock = await evaluateDashboardUnlock({ tenantId: tenant.id, userId: user.id });
+  if (!unlock.unlocked) redirect('/dashboard');
   const db = getTenantDb(tenant);
   const profile = await loadProfile(db, tenant.owner_user_id).catch(() => null);
   const cardUrl = buildQrCardUrl(tenant.slug);

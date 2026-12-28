@@ -7,6 +7,8 @@ import { BookingManager } from '@/components/dashboard/BookingManager';
 import { CardStatsPanel } from '@/components/dashboard/CardStatsPanel';
 import { CrmPipelinePanel } from '@/components/dashboard/CrmPipelinePanel';
 import { CustomerCardSummary } from '@/components/dashboard/CustomerCardSummary';
+import { DashboardLockButton } from '@/components/dashboard/DashboardLockButton';
+import { DashboardNfcLockScreen } from '@/components/dashboard/DashboardNfcLockScreen';
 import { DirectoryOptIn } from '@/components/dashboard/DirectoryOptIn';
 import { DocumentsManager } from '@/components/dashboard/DocumentsManager';
 import { GrowthAiPanel } from '@/components/dashboard/GrowthAiPanel';
@@ -56,6 +58,7 @@ import {
   loadCrmMap,
 } from '@/lib/platform/saas';
 import { requireActiveTenant } from '@/lib/platform/session';
+import { evaluateDashboardUnlock } from '@/lib/platform/tap-gate';
 import { getTenantDb } from '@/lib/platform/tenant-db';
 import { loadLeads, loadProducts, loadProfile, loadWalletLedger } from '@/lib/platform/workspace';
 import { buildQrCardUrl, buildVeloxCardUrl, VELOX_SITE_ORIGIN } from '@/lib/validators/velox';
@@ -92,7 +95,18 @@ export default async function VendorDashboardPage({
   searchParams: Promise<{ tab?: string }>;
 }) {
   if (!getControlPlaneEnv()) return <PlatformSetupNotice missing={missingPlatformSettings()} />;
-  const { tenant } = await requireActiveTenant('/dashboard');
+  const { user, tenant } = await requireActiveTenant('/dashboard');
+  const dashLock = await evaluateDashboardUnlock({ tenantId: tenant.id, userId: user.id });
+  if (!dashLock.unlocked) {
+    return (
+      <DashboardNfcLockScreen
+        memberName={tenant.full_name}
+        slug={tenant.slug}
+        unlockMinutes={dashLock.ttlMinutes}
+        hasCardCode={dashLock.cardCodes.length > 0}
+      />
+    );
+  }
   const { tab: rawTab } = await searchParams;
   const tab: TabId = TABS.some((item) => item.id === rawTab) ? (rawTab as TabId) : 'card';
 
@@ -407,6 +421,7 @@ export default async function VendorDashboardPage({
               <CreditCard className="h-4 w-4 shrink-0" />
               Velox Pay POS
             </Link>
+            {dashLock.lockRequired ? <DashboardLockButton expiresAtUnix={dashLock.expiresAtUnix} /> : null}
             <NotificationBell />
             <ThemeToggle />
             <form action={signOutAction}>
@@ -420,6 +435,12 @@ export default async function VendorDashboardPage({
             </form>
           </div>
         </header>
+
+        {dashLock.reason === 'no_card_bound' ? (
+          <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
+            <strong>NFC Tap-to-Unlock ready:</strong> Once the Velox team links your physical NFC card UID to your account, opening your dashboard will require tapping your own card.
+          </div>
+        ) : null}
 
         <nav className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0" aria-label="Dashboard sections">
           <div className="flex w-max gap-1 rounded-2xl border border-zinc-800 bg-zinc-900/60 p-1">
