@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
-import { CreditCard, DoorOpen, Download, ExternalLink, FileEdit, LogOut, Mail, Printer, ShieldCheck, ShoppingBag, Sparkles, Users } from 'lucide-react';
+import { CreditCard, DoorOpen, Download, ExternalLink, FileEdit, LogOut, Mail, Monitor, Printer, ShieldCheck, ShoppingBag, Sparkles, Users } from 'lucide-react';
 import { signOutAction } from '@/app/auth/actions';
 import { ArcadeGrowthPanel } from '@/components/dashboard/ArcadeGrowthPanel';
 import { BookingManager } from '@/components/dashboard/BookingManager';
@@ -16,6 +16,7 @@ import { GrowthAiPanel } from '@/components/dashboard/GrowthAiPanel';
 import { IdentityStudioPanel } from '@/components/dashboard/IdentityStudioPanel';
 import { IdVaultPanel } from '@/components/dashboard/IdVaultPanel';
 import { LocationSharesPanel } from '@/components/dashboard/LocationSharesPanel';
+import { MeetingBackgroundPanel } from '@/components/dashboard/MeetingBackgroundPanel';
 import { MeetingNotesPanel } from '@/components/dashboard/MeetingNotesPanel';
 import { MyCardsPanel } from '@/components/dashboard/MyCardsPanel';
 import { NetworkingEventsPanel } from '@/components/dashboard/NetworkingEventsPanel';
@@ -70,6 +71,7 @@ export const metadata = { title: 'Customer Portal | Velox Connect' };
 const TABS = [
   { id: 'card', label: 'My Card' },
   { id: 'signature', label: 'Email Signature' },
+  { id: 'background', label: 'Meeting Background' },
   { id: 'catalog', label: 'Catalog' },
   { id: 'leads', label: 'Leads & CRM' },
   { id: 'bookings', label: 'Bookings' },
@@ -115,7 +117,7 @@ export default async function VendorDashboardPage({
   const db = getTenantDb(tenant);
   const ownerId = tenant.owner_user_id;
   const profile =
-    tab === 'card' || tab === 'signature'
+    tab === 'card' || tab === 'signature' || tab === 'background'
       ? await loadProfile(db, ownerId).catch((error) => {
           console.error('[velox] dashboard profile unavailable:', error);
           return undefined;
@@ -179,6 +181,12 @@ export default async function VendorDashboardPage({
               >
                 <Mail className="h-4 w-4" /> Email Signature
               </Link>
+              <Link
+                href="/dashboard?tab=background"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 px-4 py-2 text-xs font-bold text-zinc-200 hover:bg-zinc-800"
+              >
+                <Monitor className="h-4 w-4 text-emerald-400" /> Meeting Background
+              </Link>
             </div>
           </div>
         </section>
@@ -225,6 +233,19 @@ export default async function VendorDashboardPage({
           business: profile?.business_name || tenant.business_name || '',
           phone: profile?.phone || tenant.phone || '',
           email: profile?.email || tenant.owner_email || '',
+        }}
+      />
+    );
+  } else if (tab === 'background') {
+    content = (
+      <MeetingBackgroundPanel
+        slug={tenant.slug}
+        cardUrl={buildVeloxCardUrl(tenant.slug)}
+        qrUrl={buildQrCardUrl(tenant.slug)}
+        defaults={{
+          fullName: profile?.full_name || tenant.full_name || '',
+          role: profile?.job_title || tenant.job_title || '',
+          business: profile?.business_name || tenant.business_name || '',
         }}
       />
     );
