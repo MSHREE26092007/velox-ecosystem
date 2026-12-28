@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
-import { CreditCard, DoorOpen, Download, ExternalLink, FileEdit, LogOut, Printer, ShieldCheck, ShoppingBag, Sparkles, Users } from 'lucide-react';
+import { CreditCard, DoorOpen, Download, ExternalLink, FileEdit, LogOut, Mail, Printer, ShieldCheck, ShoppingBag, Sparkles, Users } from 'lucide-react';
 import { signOutAction } from '@/app/auth/actions';
 import { ArcadeGrowthPanel } from '@/components/dashboard/ArcadeGrowthPanel';
 import { BookingManager } from '@/components/dashboard/BookingManager';
@@ -11,6 +11,7 @@ import { DashboardLockButton } from '@/components/dashboard/DashboardLockButton'
 import { DashboardNfcLockScreen } from '@/components/dashboard/DashboardNfcLockScreen';
 import { DirectoryOptIn } from '@/components/dashboard/DirectoryOptIn';
 import { DocumentsManager } from '@/components/dashboard/DocumentsManager';
+import { EmailSignaturePanel } from '@/components/dashboard/EmailSignaturePanel';
 import { GrowthAiPanel } from '@/components/dashboard/GrowthAiPanel';
 import { IdentityStudioPanel } from '@/components/dashboard/IdentityStudioPanel';
 import { IdVaultPanel } from '@/components/dashboard/IdVaultPanel';
@@ -68,6 +69,7 @@ export const metadata = { title: 'Customer Portal | Velox Connect' };
 
 const TABS = [
   { id: 'card', label: 'My Card' },
+  { id: 'signature', label: 'Email Signature' },
   { id: 'catalog', label: 'Catalog' },
   { id: 'leads', label: 'Leads & CRM' },
   { id: 'bookings', label: 'Bookings' },
@@ -113,7 +115,7 @@ export default async function VendorDashboardPage({
   const db = getTenantDb(tenant);
   const ownerId = tenant.owner_user_id;
   const profile =
-    tab === 'card'
+    tab === 'card' || tab === 'signature'
       ? await loadProfile(db, ownerId).catch((error) => {
           console.error('[velox] dashboard profile unavailable:', error);
           return undefined;
@@ -164,12 +166,20 @@ export default async function VendorDashboardPage({
           </p>
           <div className="mt-4 flex flex-col items-center gap-3">
             <QrCodePanel value={qrUrl} filenamePrefix={`velox-qr-${tenant.slug}`} size={200} caption={qrUrl} />
-            <Link
-              href="/dashboard/standee"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-4 py-2 text-xs font-extrabold text-zinc-950 hover:bg-amber-300"
-            >
-              <Printer className="h-4 w-4" /> Print-Ready QR Standee (A5 / A4)
-            </Link>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <Link
+                href="/dashboard/standee"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-4 py-2 text-xs font-extrabold text-zinc-950 hover:bg-amber-300"
+              >
+                <Printer className="h-4 w-4" /> Print-Ready QR Standee (A5 / A4)
+              </Link>
+              <Link
+                href="/dashboard?tab=signature"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-2 text-xs font-bold text-emerald-300 hover:bg-emerald-500/20"
+              >
+                <Mail className="h-4 w-4" /> Email Signature
+              </Link>
+            </div>
           </div>
         </section>
         {listing === undefined ? (
@@ -202,6 +212,21 @@ export default async function VendorDashboardPage({
           </a>
         </section>
       </div>
+    );
+  } else if (tab === 'signature') {
+    content = (
+      <EmailSignaturePanel
+        slug={tenant.slug}
+        siteOrigin={VELOX_SITE_ORIGIN}
+        cardUrl={buildVeloxCardUrl(tenant.slug)}
+        defaults={{
+          fullName: profile?.full_name || tenant.full_name || '',
+          role: profile?.job_title || tenant.job_title || '',
+          business: profile?.business_name || tenant.business_name || '',
+          phone: profile?.phone || tenant.phone || '',
+          email: profile?.email || tenant.owner_email || '',
+        }}
+      />
     );
   } else if (tab === 'catalog') {
     content = <ProductManager initialProducts={await loadProducts(db, ownerId)} />;
