@@ -1,3 +1,4 @@
+import { summarizeCardActivity, VISITOR_MESSAGE_KINDS, type CardActivity, type CardActivityInput } from '@/lib/card-activity';
 import { getControlPlaneAdmin } from '@/lib/platform/control-plane';
 import { formatCardCode } from '@/lib/validators/velox';
 import type { ShopOrder } from '@/lib/platform/shop';
@@ -24,6 +25,22 @@ async function allRows<T>(load: (from: number, to: number) => PromiseLike<{ data
     if (data) result.push(...data);
     if (!data || data.length < size) return result;
   }
+}
+
+export const ACTIVITY_DAYS = 30;
+
+/** Views, taps and visitor messages on every card in the last 30 days, for the owner console. Loads no visitor details. */
+export async function loadCardActivity(now = new Date()): Promise<CardActivity> {
+  const admin = getControlPlaneAdmin();
+  const since = new Date(now.getTime() - ACTIVITY_DAYS * 24 * 60 * 60 * 1000).toISOString();
+  const [cards, views, messages] = await Promise.all([
+    allRows<CardActivityInput['cards'][number]>((from, to) => admin.from('tenants').select('id, full_name, slug').order('id').range(from, to)),
+    allRows<CardActivityInput['views'][number]>((from, to) => admin.from('card_view_stats')
+      .select('tenant_id, day, views, nfc_taps').gte('day', since.slice(0, 10)).order('day').order('tenant_id').range(from, to)),
+    allRows<CardActivityInput['messages'][number]>((from, to) => admin.from('user_notifications')
+      .select('tenant_id, kind, created_at').in('kind', VISITOR_MESSAGE_KINDS).gte('created_at', since).order('created_at').order('id').range(from, to)),
+  ]);
+  return summarizeCardActivity({ cards, views, messages });
 }
 
 // The shop accepts orders before onboarding. Never match by shipping name, phone or email.

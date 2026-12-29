@@ -38,7 +38,7 @@ import { getIntegrationStatuses } from '@/lib/integrations/status';
 import { listMemberCards } from '@/lib/platform/card-codes';
 import { loadCardStats } from '@/lib/platform/card-stats';
 import { loadUnifiedConnections } from '@/lib/platform/connections';
-import { getControlPlaneAdmin, getDirectoryListing } from '@/lib/platform/control-plane';
+import { getControlPlaneAdmin, getDirectoryListing, isPlatformAdmin } from '@/lib/platform/control-plane';
 import { getControlPlaneEnv, missingPlatformSettings } from '@/lib/platform/env';
 import {
   computeBadgeProgress,
@@ -60,6 +60,7 @@ import {
   loadCrmMap,
 } from '@/lib/platform/saas';
 import { requireActiveTenant } from '@/lib/platform/session';
+import { countOpenOrders } from '@/lib/platform/shop';
 import { evaluateDashboardUnlock } from '@/lib/platform/tap-gate';
 import { getTenantDb } from '@/lib/platform/tenant-db';
 import { loadLeads, loadProducts, loadProfile, loadWalletLedger } from '@/lib/platform/workspace';
@@ -100,7 +101,10 @@ export default async function VendorDashboardPage({
 }) {
   if (!getControlPlaneEnv()) return <PlatformSetupNotice missing={missingPlatformSettings()} />;
   const { user, tenant } = await requireActiveTenant('/dashboard');
-  const dashLock = await evaluateDashboardUnlock({ tenantId: tenant.id, userId: user.id });
+  const [dashLock, isAdmin] = await Promise.all([
+    evaluateDashboardUnlock({ tenantId: tenant.id, userId: user.id }),
+    isPlatformAdmin(user.id).catch(() => false),
+  ]);
   if (!dashLock.unlocked) {
     return (
       <DashboardNfcLockScreen
@@ -108,10 +112,12 @@ export default async function VendorDashboardPage({
         slug={tenant.slug}
         unlockMinutes={dashLock.ttlMinutes}
         hasCardCode={dashLock.cardCodes.length > 0}
+        isAdmin={isAdmin}
       />
     );
   }
   const { tab: rawTab } = await searchParams;
+  const openOrders = isAdmin ? await countOpenOrders().catch(() => 0) : 0;
   const tab: TabId = TABS.some((item) => item.id === rawTab) ? (rawTab as TabId) : 'card';
 
   const db = getTenantDb(tenant);
@@ -425,6 +431,16 @@ export default async function VendorDashboardPage({
           </div>
 
           <div className="flex flex-wrap gap-2">
+            {isAdmin ? (
+              <Link
+                href="/owner"
+                className="inline-flex items-center gap-2 rounded-xl border border-sky-500/40 bg-sky-500/10 px-3.5 py-2 text-xs font-semibold text-sky-200 hover:bg-sky-500/20"
+              >
+                <ShieldCheck className="h-4 w-4 shrink-0" />
+                Owner console
+                {openOrders ? <span className="rounded-full bg-amber-400 px-1.5 py-0.5 text-[10px] font-bold text-zinc-950">{openOrders} to do</span> : null}
+              </Link>
+            ) : null}
             <Link
               href="/request"
               className="inline-flex items-center gap-2 rounded-xl border border-cyan-500/40 bg-cyan-500/10 px-3.5 py-2 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/20"
