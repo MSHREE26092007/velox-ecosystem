@@ -75,6 +75,7 @@ export function CardExperienceSections({
   const [email, setEmail] = useState('');
   const [note, setNote] = useState('');
   const [feedback, setFeedback] = useState<{ text: string; thankYouUrl?: string; isError?: boolean } | null>(null);
+  const [sending, setSending] = useState(false);
   const [votes, setVotes] = useState(data.votes);
 
   // Live A->Z typeahead across the signed-in user's own connected list (never exposes owner's private list)
@@ -130,10 +131,13 @@ export function CardExperienceSections({
       url = '/api/waitlist';
       body = { slug, productName: note || 'Upcoming launch', visitorName: name, phone, email };
     }
-    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    const json = await res.json();
-    if (!res.ok || !json.ok) {
-      setFeedback({ text: json.error || 'Could not submit.', isError: true });
+    setSending(true);
+    const json = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then((res) => res.json())
+      .catch(() => null);
+    setSending(false);
+    if (!json?.ok) {
+      setFeedback({ text: json?.error || 'Not sent. Check your internet connection and try again.', isError: true });
       return;
     }
     setFeedback({
@@ -295,8 +299,8 @@ export function CardExperienceSections({
                 ) : null}
               </div>
             ) : null}
-            <button type="submit" className="w-full rounded-xl bg-amber-400 py-2.5 font-bold text-zinc-950 hover:bg-amber-300">
-              Send to {ownerName}
+            <button type="submit" disabled={sending} className="w-full rounded-xl bg-amber-400 py-2.5 font-bold text-zinc-950 hover:bg-amber-300 disabled:opacity-60">
+              {sending ? 'Sending…' : `Send to ${ownerName}`}
             </button>
           </form>
         ) : null}

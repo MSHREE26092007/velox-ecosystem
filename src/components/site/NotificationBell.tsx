@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   Bell,
+  CalendarDays,
   CheckCheck,
   Handshake,
   Heart,
@@ -38,6 +39,8 @@ function KindIcon({ kind }: { kind: string }) {
   if (kind === 'location') return <MapPin className="h-4 w-4 text-emerald-400" />;
   if (kind === 'dm') return <MessageCircle className="h-4 w-4 text-cyan-300" />;
   if (kind === 'handshake') return <Handshake className="h-4 w-4 text-amber-300" />;
+  if (kind === 'lead' || kind === 'requirement') return <UserPlus className="h-4 w-4 text-emerald-400" />;
+  if (kind === 'booking') return <CalendarDays className="h-4 w-4 text-cyan-300" />;
   if (kind === 'network_like') return <Heart className="h-4 w-4 text-rose-400" />;
   if (kind === 'network_comment') return <MessageSquare className="h-4 w-4 text-sky-300" />;
   if (kind === 'network_follow') return <UserPlus className="h-4 w-4 text-purple-300" />;

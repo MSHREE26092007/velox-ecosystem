@@ -1,6 +1,8 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
 import { getActiveTenantBySlug } from '@/lib/platform/control-plane';
+import { notifyVisitorContact } from '@/lib/platform/experience';
+import { enforceRateLimit, RateLimitError } from '@/lib/platform/rate-limit';
 import {
   createPublicAppointment,
   getBookingSettings,
@@ -59,6 +61,15 @@ export async function POST(
   }
 
   try {
+    await enforceRateLimit('booking', 10, 60_000);
+  } catch (err) {
+    if (err instanceof RateLimitError) {
+      return NextResponse.json({ ok: false, error: err.message }, { status: 429, headers: { 'Retry-After': String(err.retryAfterSeconds) } });
+    }
+    throw err;
+  }
+
+  try {
     const appt = await createPublicAppointment({
       tenantId: tenant.id,
       visitorName: parsed.data.visitorName,
@@ -66,6 +77,16 @@ export async function POST(
       visitorPhone: parsed.data.visitorPhone,
       topic: parsed.data.topic,
       scheduledStart: parsed.data.scheduledStart,
+    });
+    await notifyVisitorContact(tenant, {
+      kind: 'booking',
+      name: parsed.data.visitorName,
+      detail: [
+        new Date(parsed.data.scheduledStart).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }),
+        parsed.data.topic,
+      ]
+        .filter(Boolean)
+        .join(' · '),
     });
     await recordConsent({
       tenantId: tenant.id,

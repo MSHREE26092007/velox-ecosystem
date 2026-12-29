@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { dbError, runAction } from '@/lib/platform/action-result';
 import { loadPublicCard } from '@/lib/platform/cards';
+import { notifyVisitorContact } from '@/lib/platform/experience';
 import { enforceRateLimit } from '@/lib/platform/rate-limit';
 import { recordConsent } from '@/lib/platform/saas';
 import { ActionError, actionTenant, getMyTenant, getSessionUser } from '@/lib/platform/session';
@@ -101,6 +102,11 @@ export async function submitLeadAction(
       visitor_slug: visitorSlug,
     });
     if (error) dbError('Could not send your details', error);
+    await notifyVisitorContact(card.tenant, {
+      kind: 'lead',
+      name: values.customer_name,
+      detail: [values.company_name, values.customer_phone, storagePath ? 'sent a brochure' : ''].filter(Boolean).join(' · '),
+    });
     await recordConsent({
       tenantId: card.tenant.id,
       subjectEmail: values.customer_email || null,

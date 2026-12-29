@@ -30,7 +30,7 @@ export async function POST(req: Request) {
   const card = await loadPublicCard(parsed.data.slug);
   if (card.status !== 'ok') return NextResponse.json({ ok: false, error: 'Card not found.' }, { status: 404 });
 
-  await getControlPlaneAdmin().from('appreciation_notes').insert({
+  const { error } = await getControlPlaneAdmin().from('appreciation_notes').insert({
     tenant_id: card.tenant.id,
     author_name: parsed.data.authorName,
     author_company: parsed.data.authorCompany || null,
@@ -38,6 +38,8 @@ export async function POST(req: Request) {
     rating: parsed.data.rating,
     status: 'pending',
   });
+  if (error) return NextResponse.json({ ok: false, error: 'Could not send your note. Please try again.' }, { status: 500 });
+
   await notifyTenant({
     tenantId: card.tenant.id,
     kind: 'appreciation',
