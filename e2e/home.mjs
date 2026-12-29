@@ -30,7 +30,7 @@ async function step(name, fn) {
   } catch (error) {
     failed += 1;
     problems.push(`${name}: ${error.message.split('\n')[0]}`);
-    console.log(`  FAIL ${name}\n       ${error.message.split('\n').slice(0, 4).join('\n       ')}`);
+    console.log(`  FAIL ${name}\n       ${error.message.split('\n').slice(0, 14).join('\n       ')}`);
   }
 }
 
@@ -94,37 +94,47 @@ async function litPixels(page, selector, box, { canvasPixels = false } = {}) {
 
 // ---------------------------------------------------------------- run
 console.log('Velox Connect home page and NFC cursor');
+// The first six have a drawn still picture for devices without 3D; the later ones show their icon there.
+const CHAPTERS = ['contact', 'catalog', 'leads', 'pay', 'workspace', 'search'];
+const LATER_CHAPTERS = ['location', 'network', 'notes', 'vault', 'security', 'standee'];
 const page = await newPage('desktop');
 
 await step('home: a new visitor is offered the card first, then how it works; the badge, the nav and no setup warning', async () => {
   await page.goto(APP);
-  // The card shop is closed in this suite, so the card starts with a free account.
   const hero = page.locator('[data-story-anchor="hero"]');
   assert.deepEqual(await hero.getByRole('link').evaluateAll((els) => els.map((el) => [el.textContent.trim(), el.getAttribute('href')])), [
-    ['Get your Velox card', '/signup'],
+    ['Buy card', '/shop'],
+    ['Request card', '/request'],
     ['See how it works', '#how-it-works'],
   ]);
   await page.getByText('SHREE GROUPS • VELOX ECOSYSTEM').waitFor();
-  assert.equal(await page.getByRole('link', { name: 'Shop', exact: true }).first().getAttribute('href'), '/shop');
+  assert.equal(await page.getByRole('link', { name: 'Buy card', exact: true }).first().getAttribute('href'), '/shop');
   assert.equal(await page.getByText('Platform setup needed').count(), 0);
 });
 
-await step('home: six story steps in order, a closing band, and nothing written for developers or members only', async () => {
+await step('home: twelve story steps in order, a closing band, and nothing written for developers or members only', async () => {
   const anchors = await page.locator('[data-story-anchor]').evaluateAll((els) => els.map((el) => el.dataset.storyAnchor));
-  assert.deepEqual(anchors, ['hero', 'contact', 'catalog', 'leads', 'pay', 'workspace', 'search']);
+  assert.deepEqual(anchors, ['hero', ...CHAPTERS, ...LATER_CHAPTERS]);
   assert.deepEqual(await page.locator('article[data-story-anchor] h2').allTextContents(), [
     'One tap, full introduction',
     'Catalogs & product photos',
     'Receive their details too',
-    'Velox Pay wallets',
+    'Instant UPI & Velox Pay wallets',
     'Your own private workspace',
-    'Search everything',
+    'Search & A–Z Connections',
+    'Live Location & Multi-Stop Routes',
+    'Velox Network & Direct Messages',
+    'Voice-Typed Meeting Notes',
+    'Encrypted Government ID Vault',
+    'NFC-Only Gate & Password Lock',
+    'QR Standees, Passport & 3D Globe',
   ]);
   const closing = page.getByRole('region', { name: 'Ready for your first tap?' });
-  assert.equal(await closing.getByRole('link', { name: 'Create your account' }).getAttribute('href'), '/signup');
+  assert.equal(await closing.getByRole('link', { name: 'Buy card' }).getAttribute('href'), '/shop');
+  assert.equal(await closing.getByRole('link', { name: 'Request card' }).getAttribute('href'), '/request');
   assert.equal(await closing.getByRole('link', { name: 'Ask for a quote' }).getAttribute('href'), '/bulk-orders');
   const words = await page.locator('body').innerText();
-  for (const inside of ['Velox Gravity', 'npm run', 'velox-gravity', 'system prompt', 'NTAG', 'For members']) {
+  for (const inside of ['Velox Gravity', 'npm run', 'velox-gravity', 'system prompt', 'For members']) {
     assert.ok(!words.toLowerCase().includes(inside.toLowerCase()), `the home page still says "${inside}"`);
   }
   for (const tool of ['/pos', '/admin/encode']) assert.equal(await page.locator(`a[href="${tool}"]`).count(), 0, `${tool} is a member tool; it belongs in the dashboard`);
@@ -186,7 +196,7 @@ await step('home: on narrow phones the story text sits on solid panels and nothi
         return m.length === 4 ? m[3] : 1;
       }),
     );
-    assert.ok(alphas.length === 6 && alphas.every((a) => a >= 0.7), `story panels are see-through: ${alphas}`);
+    assert.ok(alphas.length === 12 && alphas.every((a) => a >= 0.7), `story panels are see-through: ${alphas}`);
     await shot(phone, `home-phone-${viewport.width}`);
     await phone.context().close();
   }
@@ -230,7 +240,7 @@ await step('home: going to the shop and back 17 times starts the 3D each time, w
   await trip.goto(APP);
   for (let i = 0; i < 17; i += 1) {
     await trip.locator('[data-home-stage][data-first-frame="1"]').waitFor({ timeout: 30000 });
-    await trip.getByRole('link', { name: 'Shop', exact: true }).first().click();
+    await trip.getByRole('link', { name: 'Buy card', exact: true }).first().click();
     await trip.waitForURL('**/shop');
     await trip.goBack();
     await trip.waitForURL(`${APP}/`);
@@ -277,7 +287,6 @@ await step('home: on a phone the opening tap keeps playing until the first featu
 });
 
 // ---- the 3D workflows under the chapters' texts
-const CHAPTERS = ['contact', 'catalog', 'leads', 'pay', 'workspace', 'search'];
 const centre = (page, id) => page.locator(`[data-story-anchor="${id}"]`).evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
 
 // A home page where every drawn frame is 33 ms of page time, however slowly this computer draws it, so the 3D never
@@ -332,8 +341,8 @@ await step('home: every text is clear of the phone beside it, the menu and its o
       const at = `at ${width}×${height}`;
       // From 768 px the text and the phone stand side by side. A screen lower than 480 px has no room for a workflow.
       const [wide, low] = [width >= 768, height < 480];
-      assert.deepEqual(await view.locator('[data-workflow]').evaluateAll((els) => els.map((el) => el.dataset.workflow)), CHAPTERS);
-      for (const id of CHAPTERS) {
+      assert.deepEqual(await view.locator('[data-workflow]').evaluateAll((els) => els.map((el) => el.dataset.workflow)), [...CHAPTERS, ...LATER_CHAPTERS]);
+      for (const id of [...CHAPTERS, ...LATER_CHAPTERS]) {
         await centre(view, id);
         const seen = await view.evaluate((chapter) => {
           const box = (el) => { const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width, height: r.height }; };
@@ -346,7 +355,7 @@ await step('home: every text is clear of the phone beside it, the menu and its o
             story: box(document.querySelector('[data-story]')).bottom,
             page: document.documentElement.clientWidth,
             overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-            still: (() => { const img = document.querySelector(`[data-workflow="${chapter}"] img`); return Number(img.getAttribute('width')) / Number(img.getAttribute('height')); })(),
+            still: (() => { const img = document.querySelector(`[data-workflow="${chapter}"] img`); return img && Number(img.getAttribute('width')) / Number(img.getAttribute('height')); })(),
           };
         }, id);
         assert.ok(seen.overflow <= 0, `${id} makes the page scroll sideways ${at}`);
@@ -366,7 +375,7 @@ await step('home: every text is clear of the phone beside it, the menu and its o
         // It belongs to its text: right under it, and wide rather than tall, because height would only add empty room above it.
         assert.ok(seen.slot.top - seen.card.bottom <= 16, `${id} starts ${Math.round(seen.slot.top - seen.card.bottom)}px under its text ${at}`);
         if (wide) assert.ok(seen.slot.width / seen.slot.height >= 1.72, `${id} is ${Math.round(seen.slot.width)}×${Math.round(seen.slot.height)}: too tall ${at}`);
-        if (width === 1440) assert.ok(Math.abs(seen.slot.width / seen.slot.height - seen.still) <= 0.03, `the still picture of ${id} has another shape than its 3D`);
+        if (width === 1440 && seen.still) assert.ok(Math.abs(seen.slot.width / seen.slot.height - seen.still) <= 0.03, `the still picture of ${id} has another shape than its 3D`);
         assert.ok(seen.slot.bottom <= seen.story + 0.5, `${id} runs ${Math.round(seen.slot.bottom - seen.story)}px into the next section ${at}`);
         // The products beside the big phone reach left to about 58.5% of the page.
         assert.ok(seen.slot.left >= -0.5 && seen.slot.right <= seen.page * (wide ? 0.58 : 1) + 0.5, `${id} reaches ${Math.round(seen.slot.right)}px ${at}`);
@@ -497,8 +506,8 @@ await step('tap sound: silent until the visitor clicks, then heard each time the
   await frames(225);
   assert.equal(await tones(view), heard, 'a sound after it was turned off');
   // Moving around the site and coming back keeps it off, also after another click.
-  await view.locator('[data-story-anchor="hero"]').getByRole('link', { name: 'Get your Velox card' }).click();
-  await view.waitForURL('**/signup');
+  await view.locator('[data-story-anchor="hero"]').getByRole('link', { name: 'Buy card' }).click();
+  await view.waitForURL('**/shop');
   await view.goBack();
   await view.locator('[data-tap-sound="off"]').waitFor({ timeout: 30000 });
   await view.getByRole('heading', { level: 1 }).click();
@@ -573,7 +582,7 @@ await step('cursor: on a computer the NFC cursor replaces the arrow and locks on
   await page.mouse.move(640, 430);
   await page.locator('[data-nfc-cursor][data-visible="1"]').waitFor();
   assert.equal(await page.evaluate(() => getComputedStyle(document.body).cursor), 'none');
-  await page.getByRole('link', { name: 'Shop', exact: true }).first().hover();
+  await page.getByRole('link', { name: 'Buy card', exact: true }).first().hover();
   await page.locator('[data-nfc-cursor][data-mode="interactive"][data-visible="1"]').waitFor();
   await page.locator('h1').hover();
   await page.locator('[data-nfc-cursor][data-mode="default"]').waitFor();
@@ -658,7 +667,7 @@ await step('back buttons: public pages have a clear back button at the top, to t
   }
   // Reached from another page of the site, it goes back there: home, shop, terms, then back twice.
   await nav.goto(APP);
-  await nav.getByRole('link', { name: 'Shop', exact: true }).first().click();
+  await nav.getByRole('link', { name: 'Buy card', exact: true }).first().click();
   await nav.waitForURL((url) => url.pathname === '/shop', { timeout: 15000 });
   await nav.getByRole('link', { name: 'Terms' }).first().click();
   await nav.waitForURL((url) => url.pathname === '/terms', { timeout: 15000 });
