@@ -327,3 +327,49 @@ html.velox-light .border-zinc-700\/80 {
 html.velox-light .bg-zinc-900\/70 {
   background-color: rgba(255, 255, 255, 0.94) !important;
 }
+
+/* The card page wears its owner's theme colour instead of plain black. The site's light mode keeps its own look. */
+html:not(.velox-light) .velox-card-page {
+  --card-top: #0f8268;
+  --card-mid: #0b4f50;
+  --card-end: #0b2c38;
+  --card-panel: rgba(4, 44, 45, 0.66);
+  background: linear-gradient(180deg, var(--card-top) 0, var(--card-mid) 44rem, var(--card-end) 120rem);
+}
+html:not(.velox-light) .velox-card-page[data-theme='gold'] {
+  --card-top: #a0681f;
+  --card-mid: #613a1c;
+  --card-end: #2e1e17;
+  --card-panel: rgba(56, 31, 14, 0.68);
+}
+html:not(.velox-light) .velox-card-page[data-theme='ocean'] {
+  --card-top: #2170b4;
+  --card-mid: #1f4587;
+  --card-end: #182449;
+  --card-panel: rgba(13, 30, 68, 0.66);
+}
+html:not(.velox-light) .velox-card-page[data-theme='obsidian'] {
+  --card-top: #56617a;
+  --card-mid: #343d4e;
+  --card-end: #1c212c;
+  --card-panel: rgba(24, 29, 40, 0.7);
+}
+html:not(.velox-light) .velox-card-page .velox-card-banner {
+  background: none;
+}
+html:not(.velox-light) .velox-card-page main > section,
+html:not(.velox-light) .velox-card-page main > div > section {
+  background: var(--card-panel);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+/* Tiles sit a step lighter than their panel. Boxes people type in stay dark. */
+html:not(.velox-light) .velox-card-page main > section :is(a, div, p, span, button):is(.bg-zinc-950\/70, .bg-zinc-950\/80, .bg-zinc-950\/85, .bg-zinc-950\/90) {
+  background-color: rgba(255, 255, 255, 0.07);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+html:not(.velox-light) .velox-card-page main .text-zinc-400 {
+  color: #c4d1d3;
+}
+html:not(.velox-light) .velox-card-page main .text-zinc-500 {
+  color: #adbec1;
+}
