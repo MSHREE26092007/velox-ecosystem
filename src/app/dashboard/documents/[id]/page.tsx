@@ -8,6 +8,7 @@ import { requireActiveTenant } from '@/lib/platform/session';
 import { getTenantDb } from '@/lib/platform/tenant-db';
 import { loadProfile } from '@/lib/platform/workspace';
 import { buildUpiUri } from '@/lib/validators/velox';
+import { formatDate } from '@/lib/format';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Document | Velox Connect', robots: { index: false } };
@@ -57,7 +58,7 @@ export default async function SalesDocumentPrintPage({
           <div className="text-right text-xs">
             <p className="font-mono text-base font-extrabold">{doc.doc_number}</p>
             <p className="mt-1 uppercase text-zinc-600">Status: {doc.status}</p>
-            <p className="mt-1 text-zinc-600">Date: {new Date(doc.created_at).toLocaleDateString('en-IN')}</p>
+            <p className="mt-1 text-zinc-600">Date: {formatDate(doc.created_at)}</p>
             {doc.due_date ? <p className="text-zinc-600">Due / Valid: {doc.due_date}</p> : null}
           </div>
         </header>

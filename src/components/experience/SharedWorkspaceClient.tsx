@@ -7,6 +7,7 @@ import {
   postWorkspaceMessageAction,
   toggleWorkspaceItemAction,
 } from '@/app/dashboard/experience-actions';
+import { formatDateTime } from '@/lib/format';
 
 interface Props {
   token: string;
@@ -57,7 +58,7 @@ export function SharedWorkspaceClient({ token, items, messages }: Props) {
         <div className="max-h-64 space-y-2 overflow-y-auto pr-1">
           {messages.map((m) => (
             <div key={m.id} className="rounded-2xl border border-zinc-800 bg-zinc-900/80 p-3">
-              <p className="font-bold text-amber-300">{m.author_name} <span className="ml-1 font-normal text-[10px] text-zinc-500">{new Date(m.created_at).toLocaleString('en-IN')}</span></p>
+              <p className="font-bold text-amber-300">{m.author_name} <span className="ml-1 font-normal text-[10px] text-zinc-500">{formatDateTime(m.created_at)}</span></p>
               <p className="mt-1 text-zinc-200">{m.body}</p>
             </div>
           ))}

@@ -11,6 +11,7 @@ import {
 import { Field, Notice, PrimaryButton, TextArea, TextInput } from '@/components/ui/form';
 import type { SmartLinkRow } from '@/lib/platform/saas';
 import { DEFAULT_PRIVACY_FLAGS, evaluateSmartLinkAccess } from '@/lib/security/smart-links';
+import { formatDate, formatDateTime } from '@/lib/format';
 
 export function PrivacyCenter({
   initialLinks,
@@ -161,7 +162,7 @@ export function PrivacyCenter({
                     <p className="mt-0.5 truncate font-mono text-[11px] text-cyan-300">{fullUrl}</p>
                     <p className="text-[11px] text-zinc-500">
                       Views: {link.view_count}{link.max_views ? ` / ${link.max_views}` : ''}
-                      {link.expires_at ? ` · Expires ${new Date(link.expires_at).toLocaleString('en-IN')}` : ''}
+                      {link.expires_at ? ` · Expires ${formatDateTime(link.expires_at)}` : ''}
                     </p>
                   </div>
                   <div className="flex gap-2">
@@ -258,7 +259,7 @@ export function PrivacyCenter({
           <ul className="mt-3 max-h-40 space-y-1.5 overflow-y-auto text-[11px] text-zinc-400">
             {consents.map((c) => (
               <li key={c.id} className="rounded-lg border border-zinc-800 bg-zinc-950/60 px-3 py-2">
-                {c.purpose} · {c.subject_email || c.subject_phone || 'visitor'} · v{c.policy_version} · {new Date(c.created_at).toLocaleDateString('en-IN')}
+                {c.purpose} · {c.subject_email || c.subject_phone || 'visitor'} · v{c.policy_version} · {formatDate(c.created_at)}
               </li>
             ))}
           </ul>
@@ -289,7 +290,7 @@ export function PrivacyCenter({
           {deletions.length > 0 ? (
             <ul className="mt-2 space-y-1 text-xs text-zinc-400">
               {deletions.map((d) => (
-                <li key={d.id}>Status: <strong className="uppercase text-amber-300">{d.status}</strong> ({new Date(d.created_at).toLocaleDateString('en-IN')})</li>
+                <li key={d.id}>Status: <strong className="uppercase text-amber-300">{d.status}</strong> ({formatDate(d.created_at)})</li>
               ))}
             </ul>
           ) : null}

@@ -443,6 +443,7 @@ export function NfcTapLockPanel({
               required
               value={ntagUid}
               onChange={(e) => setNtagUid(e.target.value)}
+              aria-label="Chip UID"
               placeholder="Paste chip UID (e.g. 04:AA:BB:CC:DD:11:22)"
               className="w-full rounded-xl border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-white"
             />

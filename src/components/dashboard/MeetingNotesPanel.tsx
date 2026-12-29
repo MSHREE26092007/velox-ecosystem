@@ -18,6 +18,7 @@ import {
 import { buildGoogleMapsUrl } from '@/lib/location/geo';
 import type { MeetingNoteRecord } from '@/lib/platform/meeting-notes';
 import { VoiceMicButton } from '@/components/ui/VoiceMicButton';
+import { formatDate } from '@/lib/format';
 
 type SaveState = 'idle' | 'saving' | 'saved' | 'error';
 
@@ -268,7 +269,7 @@ export function MeetingNotesPanel({
                       {n.contact_name}
                     </p>
                     <span className="shrink-0 text-[10px] text-zinc-500">
-                      {n.meeting_date || new Date(n.updated_at).toLocaleDateString()}
+                      {n.meeting_date || formatDate(n.updated_at)}
                     </span>
                   </div>
                   {n.event_name ? <p className="truncate text-[11px] font-semibold text-amber-300">{n.event_name}</p> : null}

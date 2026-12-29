@@ -9,6 +9,7 @@ import {
   createReferralOfferAction,
 } from '@/app/dashboard/features50-actions';
 import { Notice } from '@/components/ui/form';
+import { formatDateTime } from '@/lib/format';
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -131,7 +132,7 @@ export function NetworkingHubPanel({ siteOrigin, initial }: Props) {
               {initial.timeline.map((t) => (
                 <li key={t.id} className="rounded-xl border border-zinc-800 bg-zinc-950/75 p-2.5">
                   <span className="rounded bg-cyan-500/15 px-1.5 py-0.5 text-[10px] font-bold uppercase text-cyan-300">{t.kind}</span>
-                  <span className="ml-2 text-[10px] text-zinc-500">{new Date(t.created_at).toLocaleString('en-IN')}</span>
+                  <span className="ml-2 text-[10px] text-zinc-500">{formatDateTime(t.created_at)}</span>
                   <p className="mt-1 text-zinc-200">{t.body}</p>
                 </li>
               ))}
