@@ -134,7 +134,7 @@ await step('home: twelve story steps in order, a closing band, and nothing writt
   assert.equal(await closing.getByRole('link', { name: 'Request card' }).getAttribute('href'), '/request');
   assert.equal(await closing.getByRole('link', { name: 'Ask for a quote' }).getAttribute('href'), '/bulk-orders');
   const words = await page.locator('body').innerText();
-  for (const inside of ['Velox Gravity', 'npm run', 'velox-gravity', 'system prompt', 'For members']) {
+  for (const inside of ['Velox Gravity', 'npm run', 'velox-gravity', 'system prompt', 'NTAG', 'Supabase', 'For members']) {
     assert.ok(!words.toLowerCase().includes(inside.toLowerCase()), `the home page still says "${inside}"`);
   }
   for (const tool of ['/pos', '/admin/encode']) assert.equal(await page.locator(`a[href="${tool}"]`).count(), 0, `${tool} is a member tool; it belongs in the dashboard`);
@@ -152,7 +152,7 @@ await step('home: before the closing band a buyer sees the card, three steps and
     const [brand, owner] = [await card.getByText('CONNECT', { exact: true }).boundingBox(), await card.getByText('M. Shree', { exact: true }).boundingBox()];
     assert.ok(owner.y - (brand.y + brand.height) >= 16, `${who}: only ${Math.round(owner.y - (brand.y + brand.height))}px between the lines on the card`);
     const how = buyer.getByRole('region', { name: 'How it works' });
-    assert.deepEqual(await how.locator('ol > li h3').allTextContents(), ['Order', 'We set it up', 'Tap & share']);
+    assert.deepEqual(await how.locator('ol > li h3').allTextContents(), ['Submit your details', 'We approve & encode', 'Tap & share']);
     const answers = buyer.getByRole('region', { name: 'Quick answers' });
     assert.deepEqual(await answers.locator('dt').allTextContents(), [
       'Does it work with iPhone and Android?',
