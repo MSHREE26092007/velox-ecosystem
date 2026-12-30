@@ -358,6 +358,44 @@ await step('the owner’s admin console counts what happened on the card, withou
   await owner.waitForURL('**/owner');
 });
 
+await step('a customer’s sign-in and card show in the admin console: not linked, then linked by the owner and opened with a tap; an unfinished sign-up is listed too', async () => {
+  const today = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' });
+  const newcomer = await newPage('newcomer');
+  await signUp(newcomer, { name: 'Meera Nair', email: 'meera@velox.example', password: 'Meera-pass-2026' });
+  await newcomer.context().close();
+  const row = owner.getByRole('row').filter({ hasText: `/c/${A.slug}` });
+  await owner.goto(`${APP}/owner`);
+  await row.getByText('No card linked yet').waitFor();
+  assert.ok((await row.getByRole('cell').nth(4).innerText()).includes(today), 'the member’s last sign-in is shown');
+  const unfinished = owner.locator('div').filter({ has: owner.getByRole('heading', { name: 'Signed up, but no card details yet (1)' }) }).last();
+  assert.match(await unfinished.innerText(), /Meera Nair · meera@velox\.example/);
+
+  await owner.goto(`${APP}/owner/cards`);
+  await owner.getByLabel('Batch name').fill('First cards');
+  await owner.getByLabel('How many').fill('1');
+  await owner.getByRole('button', { name: 'Create card codes' }).click();
+  await owner.waitForURL('**/owner/cards?batch=*');
+  const [{ code }] = await mockSql(`select code from public.card_codes where batch = 'First cards'`);
+  await owner.goto(`${APP}/owner/clients/${tenant.id}`);
+  await owner.getByLabel('Pre-written card code').fill(code);
+  await owner.getByRole('button', { name: 'Assign code' }).click();
+  await owner.getByText(/assigned\./).waitFor();
+  await owner.goto(`${APP}/owner`);
+  await row.getByText('Card linked', { exact: true }).waitFor();
+  await shot(owner, 'admin-console', true);
+
+  // From now on the member’s dashboard opens after a tap on that card, on the phone they are signed in on.
+  await member.goto(`${APP}/dashboard`);
+  await member.getByRole('heading', { name: 'Tap Your Velox Card to Unlock' }).waitFor();
+  await shot(member, 'customer-dashboard-locked');
+  await member.goto(`${APP}/t/${code}?dest=dashboard`);
+  await member.waitForURL('**/dashboard*');
+  await member.getByRole('link', { name: 'My Card' }).or(member.getByRole('button', { name: 'My Card' })).or(member.getByRole('tab', { name: 'My Card' })).first().waitFor();
+  await shot(member, 'customer-dashboard');
+  // The later steps open every page without a tap.
+  await mockSql(`insert into public.nfc_security_policy (id, global_dashboard_nfc_lock) values (1, false) on conflict (id) do update set global_dashboard_nfc_lock = false`);
+});
+
 const TABS = ['card', 'signature', 'background', 'catalog', 'leads', 'bookings', 'quotes', 'ops', 'identity', 'arcade', 'growth', 'network', 'events', 'trust', 'vault', 'privacy', 'contacts', 'notes', 'locations', 'wallets', 'search'];
 await step(`all ${TABS.length} dashboard pages open without an error`, async () => {
   const broken = [];
