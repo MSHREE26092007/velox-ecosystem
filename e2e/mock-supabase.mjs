@@ -13,6 +13,7 @@
 // row level security are enforced by Postgres itself.
 
 import http from 'node:http';
+import net from 'node:net';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -1237,6 +1238,12 @@ async function handleMock(req, res, url) {
     return send(res, 200, faults);
   }
   if (req.method === 'GET' && p === '/__mock/outbox') return send(res, 200, outbox);
+  if (req.method === 'GET' && p === '/__mock/mail') return send(res, 200, mail);
+  // As if the app password was deleted in the Google account: every later sign-in is refused.
+  if (req.method === 'DELETE' && p === '/__mock/mail') {
+    mailPassword = null;
+    return send(res, 200, {});
+  }
   return send(res, 404, { message: 'unknown mock route' });
 }
 
@@ -1275,6 +1282,49 @@ async function dispatch(req, res) {
   }
   return send(res, 404, { message: 'Not found' });
 }
+
+// A stand-in for Gmail's mail server, for the owner's email alerts. It takes any sender whose app password is
+// `mailPassword`, and keeps what it gets in `mail` (GET /__mock/mail).
+let mailPassword = 'abcdefghijklmnop';
+const mail = [];
+net
+  .createServer((socket) => {
+    let [buffer, from, to, inData] = ['', '', [], false];
+    const say = (line) => socket.write(`${line}\r\n`);
+    socket.on('error', () => undefined);
+    socket.on('data', (chunk) => {
+      buffer += chunk.toString('utf8');
+      for (;;) {
+        const end = buffer.indexOf(inData ? '\r\n.\r\n' : '\r\n');
+        if (end < 0) return;
+        const line = buffer.slice(0, end);
+        buffer = buffer.slice(end + (inData ? 5 : 2));
+        if (inData) {
+          mail.push({ from, to, raw: line });
+          [from, to, inData] = ['', [], false];
+          say('250 OK');
+        } else if (/^EHLO/i.test(line)) socket.write('250-localhost\r\n250 AUTH PLAIN\r\n');
+        else if (/^AUTH PLAIN /i.test(line)) {
+          const [, , password] = Buffer.from(line.slice(11), 'base64').toString('utf8').split('\0');
+          say(password === mailPassword ? '235 Accepted' : '535 5.7.8 Username and Password not accepted');
+        } else if (/^MAIL FROM:/i.test(line)) {
+          from = line.match(/<([^>]*)>/)?.[1] ?? '';
+          say('250 OK');
+        } else if (/^RCPT TO:/i.test(line)) {
+          to.push(line.match(/<([^>]*)>/)?.[1] ?? '');
+          say('250 OK');
+        } else if (/^DATA/i.test(line)) {
+          inData = true;
+          say('354 Go ahead');
+        } else if (/^QUIT/i.test(line)) {
+          say('221 Bye');
+          socket.end();
+        } else say('250 OK');
+      }
+    });
+    say('220 localhost');
+  })
+  .listen(Number(process.env.MOCK_SMTP_PORT ?? 54325), 'localhost');
 
 const server = http.createServer(async (req, res) => {
   const started = Date.now();

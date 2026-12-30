@@ -396,6 +396,115 @@ await step('a customer’s sign-in and card show in the admin console: not linke
   await mockSql(`insert into public.nfc_security_policy (id, global_dashboard_nfc_lock) values (1, false) on conflict (id) do update set global_dashboard_nfc_lock = false`);
 });
 
+/** Every email the site has sent, newest last, with its subject and text readable. */
+async function sentMail() {
+  const decode = (raw) => raw
+    .replace(/=\?utf-8\?Q\?([^?]*)\?=/gi, (_, text) => text.replace(/_/g, ' ').replace(/=([0-9A-F]{2})/gi, (__, hex) => String.fromCharCode(parseInt(hex, 16))))
+    .replace(/=\r\n/g, '').replace(/\r\n[ \t]+/g, ' ');
+  return (await (await fetch(`${MOCK}/__mock/mail`)).json()).map((mail) => ({ ...mail, raw: decode(mail.raw), subject: decode(mail.raw).match(/^Subject: (.*)$/m)?.[1] ?? '' }));
+}
+async function mailArrives(subject) {
+  for (let tries = 0; tries < 40; tries += 1) {
+    const found = (await sentMail()).find((mail) => subject.test(mail.subject));
+    if (found) return found;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  throw new Error(`no email ${subject}; sent: ${(await sentMail()).map((mail) => mail.subject).join(' | ')}`);
+}
+
+await step('email alerts: a wrong password is explained and not kept; the right one sends a test email and is stored encrypted', async () => {
+  await owner.goto(`${APP}/owner`);
+  await owner.getByRole('link', { name: /Email alerts set up/ }).click();
+  await owner.waitForURL('**/owner/alerts');
+  assert.equal(await owner.getByLabel('Gmail address that sends the alerts').inputValue(), OWNER.email);
+  await owner.getByLabel('Send the alerts to').fill('alerts@velox.example');
+  const password = owner.getByLabel('Gmail app password');
+  const turnOn = owner.getByRole('button', { name: 'Turn on and send a test email' });
+  await password.fill('My-normal-password');
+  await turnOn.click();
+  await owner.getByText('That is not a Gmail app password').waitFor();
+  await password.fill('zzzz zzzz zzzz zzzz');
+  await turnOn.click();
+  await owner.getByText('Gmail did not accept this address and app password').waitFor();
+  assert.deepEqual(await mockSql('select id from public.platform_settings where alert_email_password_ciphertext is not null'), []);
+  assert.equal((await sentMail()).length, 0);
+  await shot(owner, 'email-alerts-setup', true);
+  await password.fill('abcd efgh ijkl mnop');
+  await turnOn.click();
+  await owner.getByRole('heading', { name: 'Alerts are on' }).waitFor();
+  const mail = await mailArrives(/^Velox: Email alerts are working$/);
+  assert.deepEqual([mail.from, mail.to], [OWNER.email, ['alerts@velox.example']]);
+  const [saved] = await mockSql('select alert_email_password_ciphertext as secret from public.platform_settings');
+  assert.match(saved.secret, /^v1:/);
+  assert.ok(!(await owner.content()).includes('abcdefghijklmnop'), 'the app password is never sent back to the browser');
+  await shot(owner, 'email-alerts-on', true);
+});
+
+await step('email alerts: a contact message, a card request, a new customer and a message on the owner’s own card each send one; a customer’s visitor does not', async () => {
+  const visitor = await newPage('mail-visitor', PHONE);
+  await visitor.goto(`${APP}/contact`);
+  await visitor.getByLabel('Your name').fill('Tara Bose');
+  await visitor.getByLabel('What is it about?').selectOption('other');
+  await visitor.getByLabel('Email').fill('tara@bose.example');
+  await visitor.getByLabel('Your message').fill('Do you deliver to Kolkata?');
+  await visitor.getByRole('button', { name: 'Send message' }).click();
+  assert.match((await mailArrives(/^Velox: New message from Tara Bose$/)).raw, /Do you deliver to Kolkata\?[\s\S]*\/owner\/support/);
+
+  const request = await visitor.request.post(`${APP}/api/public/card-request`, {
+    data: { full_name: 'Uma Rao', owner_email: 'uma@rao.example', phone: '+91 90000 77777', business_name: 'Rao Mills', requested_slug: 'uma-rao' },
+  });
+  assert.ok(request.ok(), await request.text());
+  await mailArrives(/^Velox: New card request from Uma Rao$/);
+
+  const customer = await newPage('mail-customer');
+  await signUp(customer, { name: 'Vikram Sen', email: 'vikram@sen.example', password: 'Vikram-pass-2026' });
+  const fullName = customer.getByLabel('Your full name');
+  if (!(await fullName.inputValue())) await fullName.fill('Vikram Sen');
+  await customer.getByLabel('Business name').fill('Sen Prints');
+  await customer.getByLabel('Role / title').fill('Owner');
+  await customer.getByLabel('Phone', { exact: true }).fill('+91 90000 88888');
+  await customer.getByLabel('Requested card address').fill('vikram');
+  await customer.waitForTimeout(900);
+  await customer.getByRole('button', { name: 'Submit details for approval' }).click();
+  await mailArrives(/^Velox: New customer waiting for approval: Vikram Sen$/);
+  await customer.context().close();
+
+  for (const [slug, visitorName] of [[A.slug, 'Wasim Ali'], ['farida', 'Yash Jain']]) {
+    const res = await visitor.request.post(`${APP}/api/callbacks`, { data: { slug, visitorName, phone: '+91 90000 99999' } });
+    assert.ok(res.ok(), await res.text());
+  }
+  assert.match((await mailArrives(/^Velox: Callback requested by Yash Jain$/)).raw, /90000 99999/);
+  assert.ok(!(await sentMail()).some((mail) => mail.raw.includes('Wasim')), 'a visitor of a customer’s card is that customer’s business');
+  await visitor.context().close();
+});
+
+await step('email alerts: they can be paused; when Gmail stops accepting the password the visitor notices nothing and the console says so', async () => {
+  const ask = async (visitorName) => {
+    const res = await owner.request.post(`${APP}/api/callbacks`, { data: { slug: 'farida', visitorName, phone: '+91 90000 99999' } });
+    assert.ok(res.ok(), await res.text());
+  };
+  await owner.goto(`${APP}/owner/alerts`);
+  await owner.getByRole('button', { name: 'Pause alerts' }).click();
+  await owner.getByRole('heading', { name: 'Alerts are paused' }).waitFor();
+  await ask('Zara Paused');
+  await owner.getByRole('button', { name: 'Turn alerts back on' }).click();
+  await owner.getByRole('heading', { name: 'Alerts are on' }).waitFor();
+  await ask('Zubin Back');
+  await mailArrives(/Zubin Back/);
+  assert.ok(!(await sentMail()).some((mail) => mail.subject.includes('Zara Paused')), 'nothing is sent while paused');
+
+  await fetch(`${MOCK}/__mock/mail`, { method: 'DELETE' });
+  await ask('Anil Lost');
+  await owner.waitForTimeout(1500);
+  await owner.goto(`${APP}/owner`);
+  await owner.getByRole('link', { name: /Email alerts check/ }).click();
+  await owner.getByText('The last alert was not sent.').waitFor();
+  await owner.getByText('Gmail did not accept this address and app password').waitFor();
+  await owner.getByRole('button', { name: 'Remove Gmail' }).click();
+  await owner.getByRole('heading', { name: 'Set it up once' }).waitFor();
+  assert.deepEqual(await mockSql('select id from public.platform_settings where alert_email_password_ciphertext is not null'), []);
+});
+
 const TABS = ['card', 'signature', 'background', 'catalog', 'leads', 'bookings', 'quotes', 'ops', 'identity', 'arcade', 'growth', 'network', 'events', 'trust', 'vault', 'privacy', 'contacts', 'notes', 'locations', 'wallets', 'search'];
 await step(`all ${TABS.length} dashboard pages open without an error`, async () => {
   const broken = [];
@@ -408,7 +517,7 @@ await step(`all ${TABS.length} dashboard pages open without an error`, async () 
   assert.equal(broken.join(', '), '');
 });
 
-const OWNER_PAGES = ['/owner', '/owner/requests', '/owner/clients', '/owner/cards', '/owner/saas', '/owner/security', '/owner/hardware', '/owner/integrations', '/owner/experience', '/owner/shop', '/owner/support', '/admin/encode'];
+const OWNER_PAGES = ['/owner', '/owner/requests', '/owner/clients', '/owner/cards', '/owner/saas', '/owner/security', '/owner/hardware', '/owner/integrations', '/owner/experience', '/owner/shop', '/owner/support', '/owner/alerts', '/admin/encode'];
 await step(`all ${OWNER_PAGES.length} owner pages open for the owner, and a member cannot open them`, async () => {
   const broken = [];
   for (const path of OWNER_PAGES) {

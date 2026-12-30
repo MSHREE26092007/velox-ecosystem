@@ -32,7 +32,7 @@ if ! (cd "$E2E" && node -e "require.resolve('playwright')") > /dev/null 2>&1; th
   echo "  npx --prefix e2e playwright install chromium"
   exit 1
 fi
-for port in 3000 54321; do
+for port in 3000 54321 54325; do
   if (echo > "/dev/tcp/localhost/$port") 2> /dev/null; then
     echo "Port $port is already in use. Stop whatever is running there and try again."
     exit 1
@@ -66,6 +66,8 @@ export SUPABASE_MANAGEMENT_API_URL=http://localhost:54321
 export SUPABASE_PROJECT_URL_TEMPLATE='http://localhost:54321/t/{ref}'
 export NEXT_PUBLIC_SITE_URL=http://localhost:3000
 export NEXT_TELEMETRY_DISABLED=1
+# Email alerts go to the stand-in's own mail server.
+export ALERT_SMTP_HOST=localhost ALERT_SMTP_PORT=54325
 # Next.js fills in any setting that isn't set from .env files such as .env.local, so every other
 # setting the app reads is set here too, empty meaning "not set". Real values never reach the test app.
 export NFC_OWNER_USER_ID= SUPABASE_ACCESS_TOKEN= TENANT_DEFAULT_REGION= NEXT_PUBLIC_CARD_BASE_URL= \
