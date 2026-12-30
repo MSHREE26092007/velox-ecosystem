@@ -808,6 +808,13 @@ async function handleAuth(project, rest, req, res, url) {
     throw authError(400, 'unsupported_grant_type', `unsupported grant type ${grant}`);
   }
 
+  if (req.method === 'GET' && rest === 'admin/users') {
+    if (gatewayAuth(project, req).role !== 'service_role') throw authError(403, 'not_admin', 'Admin access required');
+    const [page, perPage] = [Number(url.searchParams.get('page')) || 1, Number(url.searchParams.get('per_page')) || 50];
+    const { rows } = await project.db.query('select * from auth.users order by created_at desc limit $1 offset $2', [perPage, (page - 1) * perPage]);
+    return send(res, 200, { users: rows.map(userJson), aud: 'authenticated' });
+  }
+
   if (req.method === 'GET' && rest.startsWith('admin/users/')) {
     if (gatewayAuth(project, req).role !== 'service_role') throw authError(403, 'not_admin', 'Admin access required');
     const user = await findUser(project, { id: rest.slice('admin/users/'.length) });

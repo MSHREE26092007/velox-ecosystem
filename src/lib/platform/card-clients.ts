@@ -1,4 +1,5 @@
 import { summarizeCardActivity, VISITOR_MESSAGE_KINDS, type CardActivity, type CardActivityInput } from '@/lib/card-activity';
+import { summarizeAccounts, type AccountRow, type AccountSummary } from '@/lib/member-accounts';
 import { getControlPlaneAdmin } from '@/lib/platform/control-plane';
 import { formatCardCode } from '@/lib/validators/velox';
 import type { ShopOrder } from '@/lib/platform/shop';
@@ -41,6 +42,32 @@ export async function loadCardActivity(now = new Date()): Promise<CardActivity> 
       .select('tenant_id, kind, created_at').in('kind', VISITOR_MESSAGE_KINDS).gte('created_at', since).order('created_at').order('id').range(from, to)),
   ]);
   return summarizeCardActivity({ cards, views, messages });
+}
+
+/** Who has signed in and when, who signed up without sending card details, and which members have a card linked. */
+export async function loadMemberAccounts(): Promise<AccountSummary & { linkedCards: Set<string> }> {
+  const admin = getControlPlaneAdmin();
+  const users: AccountRow[] = [];
+  const loadUsers = async () => {
+    const perPage = 1000;
+    for (let page = 1; ; page += 1) {
+      const { data, error } = await admin.auth.admin.listUsers({ page, perPage });
+      if (error) throw new Error(`Could not load sign-ins: ${error.message}`);
+      users.push(...data.users);
+      if (data.users.length < perPage) return;
+    }
+  };
+  const [members, admins, codes] = await Promise.all([
+    allRows<{ id: string; owner_user_id: string; card_uid: string | null }>((from, to) => admin.from('tenants').select('id, owner_user_id, card_uid').order('id').range(from, to)),
+    allRows<{ user_id: string }>((from, to) => admin.from('platform_admins').select('user_id').order('user_id').range(from, to)),
+    allRows<{ tenant_id: string }>((from, to) => admin.from('card_codes')
+      .select('tenant_id').not('tenant_id', 'is', null).is('disabled_at', null).order('code').range(from, to)),
+    loadUsers(),
+  ]);
+  return {
+    ...summarizeAccounts({ users, memberIds: members.map((member) => member.owner_user_id), adminIds: admins.map((row) => row.user_id) }),
+    linkedCards: new Set([...members.filter((member) => member.card_uid).map((member) => member.id), ...codes.map((code) => code.tenant_id)]),
+  };
 }
 
 // The shop accepts orders before onboarding. Never match by shipping name, phone or email.

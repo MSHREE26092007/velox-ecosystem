@@ -7,7 +7,7 @@ import { SupportSearch } from '@/components/owner/SupportSearch';
 import { PlatformSetupNotice } from '@/components/ui/AuthShell';
 import { getCustomerPortalUrl } from '@/lib/ecosystem';
 import { formatBytes, formatDateTime, formatDay } from '@/lib/format';
-import { ACTIVITY_DAYS, loadCardActivity } from '@/lib/platform/card-clients';
+import { ACTIVITY_DAYS, loadCardActivity, loadMemberAccounts } from '@/lib/platform/card-clients';
 import { countPendingCardRequests } from '@/lib/platform/card-requests';
 import { countTenantsByState, searchTenants } from '@/lib/platform/control-plane';
 import { getControlPlaneEnv, getTenantDatabaseMode, missingPlatformSettings } from '@/lib/platform/env';
@@ -32,6 +32,12 @@ const SUMMARY: Array<{ label: string; states: ProvisioningState[] }> = [
 
 function formatDate(iso: string) {
   return `${formatDateTime(iso)} IST`;
+}
+
+/** `at` is undefined when the sign-ins could not be loaded, and null when nobody has signed in yet. */
+function LastSignIn({ at }: { at: string | null | undefined }) {
+  if (at === undefined) return <>—</>;
+  return at ? <>{formatDate(at)}</> : <span className="text-amber-200">Not signed in yet</span>;
 }
 
 function DatabaseCell({ tenant }: { tenant: TenantRecord }) {
@@ -64,7 +70,7 @@ export default async function OwnerConsolePage({ searchParams }: { searchParams:
   const { q = '' } = await searchParams;
   const query = q.trim().slice(0, 120);
 
-  const [tenants, counts, accessLog, newMessages, openOrders, cardOwner, pendingRequests, activity] = await Promise.all([
+  const [tenants, counts, accessLog, newMessages, openOrders, cardOwner, pendingRequests, activity, accounts] = await Promise.all([
     searchTenants(query, 100),
     countTenantsByState(),
     recentSupportAccess(10),
@@ -83,6 +89,10 @@ export default async function OwnerConsolePage({ searchParams }: { searchParams:
     }),
     loadCardActivity().catch((error) => {
       console.error('[velox] loading card activity failed:', error);
+      return null;
+    }),
+    loadMemberAccounts().catch((error) => {
+      console.error('[velox] loading sign-ins failed:', error);
       return null;
     }),
   ]);
@@ -276,13 +286,14 @@ export default async function OwnerConsolePage({ searchParams }: { searchParams:
           </form>
 
           <div className="mt-5 overflow-x-auto">
-            <table className="w-full min-w-[720px] text-left text-xs">
+            <table className="w-full min-w-[860px] text-left text-xs">
               <thead className="text-[11px] uppercase tracking-wider text-zinc-500">
                 <tr>
                   <th className="py-2 pr-3 font-semibold">Member</th>
                   <th className="py-2 pr-3 font-semibold">Card</th>
                   <th className="py-2 pr-3 font-semibold">Database</th>
                   <th className="py-2 pr-3 font-semibold">Status</th>
+                  <th className="py-2 pr-3 font-semibold">Last sign-in</th>
                   <th className="py-2 font-semibold">Joined</th>
                 </tr>
               </thead>
@@ -297,6 +308,13 @@ export default async function OwnerConsolePage({ searchParams }: { searchParams:
                     </td>
                     <td className="py-2.5 pr-3">
                       <p className="font-mono text-zinc-300">/c/{tenant.slug}</p>
+                      {accounts ? (
+                        accounts.linkedCards.has(tenant.id) ? (
+                          <p className="text-[11px] font-semibold text-emerald-300">Card linked</p>
+                        ) : (
+                          <p className="text-[11px] text-amber-200">No card linked yet</p>
+                        )
+                      ) : null}
                       {tenant.card_model || tenant.card_given_on ? (
                         <p className="text-[11px] text-zinc-500">
                           {[tenant.card_model, tenant.card_given_on ? `given ${formatDay(tenant.card_given_on)}` : null].filter(Boolean).join(' · ')}
@@ -312,6 +330,9 @@ export default async function OwnerConsolePage({ searchParams }: { searchParams:
                         <p className="mt-1 max-w-xs break-words text-[11px] text-red-300">{tenant.provisioning_error}</p>
                       ) : null}
                     </td>
+                    <td className="py-2.5 pr-3 text-zinc-400">
+                      <LastSignIn at={accounts?.lastSignIn.get(tenant.owner_user_id)} />
+                    </td>
                     <td className="py-2.5 text-zinc-400">{formatDate(tenant.created_at)}</td>
                   </tr>
                 ))}
@@ -319,6 +340,20 @@ export default async function OwnerConsolePage({ searchParams }: { searchParams:
             </table>
             {tenants.length === 0 ? <p className="py-6 text-center text-xs text-zinc-500">No members match.</p> : null}
           </div>
+          {accounts && !query && accounts.withoutCard.length > 0 ? (
+            <div className="mt-5 rounded-2xl border border-amber-500/30 bg-amber-500/5 p-4">
+              <h3 className="text-sm font-bold text-amber-200">Signed up, but no card details yet ({accounts.withoutCard.length})</h3>
+              <ul className="mt-2 space-y-1.5 text-xs text-zinc-300">
+                {accounts.withoutCard.slice(0, 20).map((account) => (
+                  <li key={account.id} className="flex flex-wrap justify-between gap-x-4">
+                    <span className="min-w-0 break-all">{[account.name, account.email].filter(Boolean).join(' · ') || 'No email'}</span>
+                    <span className="text-zinc-400">joined {formatDate(account.joined)}</span>
+                  </li>
+                ))}
+              </ul>
+              {accounts.withoutCard.length > 20 ? <p className="mt-2 text-xs text-zinc-400">Showing the 20 newest.</p> : null}
+            </div>
+          ) : null}
         </section>
 
         <section className="rounded-3xl border border-zinc-800/90 bg-zinc-900/70 p-5 sm:p-6">
