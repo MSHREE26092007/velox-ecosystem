@@ -1,5 +1,7 @@
 import { evaluateBadges, type AchievementBadge } from '@/lib/experience/gamification';
 import { getControlPlaneAdmin } from '@/lib/platform/control-plane';
+import { isSharedTenant } from '@/lib/platform/tenant-db';
+import type { TenantRecord } from '@/types/platform';
 
 if (typeof window !== 'undefined') {
   throw new Error('src/lib/platform/experience is server-only.');
@@ -21,16 +23,41 @@ export async function notifyTenant(params: {
   href?: string;
 }): Promise<void> {
   try {
-    await getControlPlaneAdmin().from('user_notifications').insert({
+    const { error } = await getControlPlaneAdmin().from('user_notifications').insert({
       tenant_id: params.tenantId,
       kind: params.kind.slice(0, 40),
       title: params.title.slice(0, 140),
       body: params.body?.slice(0, 400) || null,
       href: params.href?.slice(0, 200) || null,
     });
+    if (error) console.error('[velox] notification insert failed:', error.message);
   } catch (err) {
     console.error('[velox] notification insert failed:', err);
   }
+}
+
+/**
+ * Tells a card owner that a visitor left their details or booked a time.
+ * A customer with their own database keeps visitors' details there, so the notice names nobody.
+ */
+export async function notifyVisitorContact(
+  tenant: TenantRecord,
+  contact: { kind: 'lead' | 'requirement' | 'booking'; name: string; detail?: string | null }
+): Promise<void> {
+  const text = {
+    lead: { title: 'shared their details', href: '/dashboard?tab=leads' },
+    requirement: { title: 'sent a requirement', href: '/dashboard?tab=leads' },
+    booking: { title: 'asked for a meeting', href: '/dashboard?tab=bookings' },
+  }[contact.kind];
+  // Bookings are kept by Velox for every member; leads and requirements live in the member's database.
+  const named = isSharedTenant(tenant) || contact.kind === 'booking';
+  await notifyTenant({
+    tenantId: tenant.id,
+    kind: contact.kind,
+    title: `${named ? contact.name : 'A visitor'} ${text.title}`,
+    body: (named && contact.detail) || undefined,
+    href: text.href,
+  });
 }
 
 export async function awardXp(tenantId: string, delta: number, reason: string): Promise<number> {

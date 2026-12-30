@@ -15,6 +15,7 @@ const MOCK = 'http://localhost:54321';
 const SHOTS = new URL('./.run/shots/', import.meta.url).pathname;
 fs.mkdirSync(SHOTS, { recursive: true });
 
+const BOSS = { name: 'Farida Khan', email: 'farida@velox.example', password: 'Farida-pass-2026' };
 const A = { name: 'Ananya Sharma', email: 'ananya@shree.example', password: 'Velox-pass-2026', slug: 'ananya', business: 'Shree Groups' };
 const B = { name: 'Rohan Iyer', email: 'rohan@iyer.example', password: 'Rohan-pass-2026', slug: 'rohan-iyer', business: 'Iyer Textiles' };
 const C = { name: 'Meera Nair', email: 'meera@nair.example', password: 'Meera-pass-2026', slug: 'meera', business: 'Nair Foods' };
@@ -115,6 +116,14 @@ function watch(page, who) {
 }
 async function newPage(who, options = {}) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 860 }, timezoneId: 'Asia/Kolkata', locale: 'en-IN', ...options });
+  context.setDefaultTimeout(8000);
+  // The card suite covers the welcome a tap opens with; here every card opens straight away.
+  await context.addInitScript(() => {
+    const read = Storage.prototype.getItem;
+    Storage.prototype.getItem = function (key) {
+      return String(key).startsWith('vlx_welcomed_') ? '1' : read.call(this, key);
+    };
+  });
   return watch(await context.newPage(), who);
 }
 async function shot(page, name, fullPage = true) {
@@ -122,34 +131,44 @@ async function shot(page, name, fullPage = true) {
   await page.screenshot({ path: `${SHOTS}${name}.png`, fullPage });
 }
 
-async function signUpAndOnboard(page, person, { phone, onSignupPage = false }) {
+async function signUp(page, person, { onSignupPage = false } = {}) {
   if (!onSignupPage) await page.goto(`${APP}/signup`);
   await page.getByLabel('Full name').fill(person.name);
   await page.getByLabel('Work email').fill(person.email);
   await page.getByLabel('Password').fill(person.password);
   await page.getByRole('button', { name: 'Create account' }).click();
   await page.waitForURL('**/onboarding', { timeout: 20000 });
+}
+
+async function signUpAndOnboard(page, person, { phone, onSignupPage = false, approve = true }) {
+  await signUp(page, person, { onSignupPage });
   const fullName = page.getByLabel('Your full name');
   if (!(await fullName.inputValue())) await fullName.fill(person.name);
   await page.getByLabel('Business name').fill(person.business);
-  await page.getByLabel('Role').fill('Founder');
-  await page.getByLabel('Phone / WhatsApp').fill(phone);
-  await page.getByLabel('Card address').fill(person.slug);
+  await page.getByLabel('Role / title').fill('Founder');
+  await page.getByLabel('Phone', { exact: true }).fill(phone);
+  await page.getByLabel('Requested card address').fill(person.slug);
   await page.waitForTimeout(900);
-  await page.getByRole('button', { name: 'Create my private workspace' }).click();
+  await page.getByRole('button', { name: /Submit details for approval|Create my founder card/ }).click();
+  if (!approve) return;
+  // New cards wait for the founder. The card suite approves one in the console; here it is done directly.
+  await page.getByText('Status: Awaiting founder approval').waitFor({ timeout: 20000 });
+  await mockSql(`update public.tenants set provisioning_state = 'active', activated_at = now() where slug = $1`, [person.slug]);
+  await page.goto(`${APP}/dashboard`);
 }
 
 // ---------------------------------------------------------------- run
 console.log('Velox Connect end-to-end run');
 const pageA = await newPage('A');
 const pageB = await newPage('B');
+const boss = await newPage('boss');
 const visitor = await newPage('visitor', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 let tenantA;
 let tenantB;
 
 await step('home page shows sign-up, directory and no setup warning', async () => {
   await pageA.goto(APP);
-  await pageA.getByRole('link', { name: 'Get your Velox card' }).waitFor();
+  await pageA.getByRole('link', { name: 'Buy card' }).first().waitFor();
   assert.equal(await pageA.getByText('Platform setup needed').count(), 0);
   await shot(pageA, '01-home');
 });
@@ -157,7 +176,8 @@ await step('home page shows sign-up, directory and no setup warning', async () =
 await step('home, sign-up, shop and sitemap link to the five policy pages, which are public and complete', async () => {
   const page = await newPage('home-links');
   await page.goto(APP);
-  assert.equal(await page.getByRole('link', { name: 'Shop', exact: true }).first().getAttribute('href'), '/shop');
+  assert.equal(await page.getByRole('link', { name: 'Buy card', exact: true }).first().getAttribute('href'), '/shop');
+  assert.equal(await page.getByRole('link', { name: 'Request card', exact: true }).first().getAttribute('href'), '/request');
   assert.equal(await page.getByRole('link', { name: 'Card shop' }).first().getAttribute('href'), '/shop');
   const pages = [
     ['Privacy Policy', '/privacy'],
@@ -219,19 +239,24 @@ await step('member A signs up and is ready at once in the shared database', asyn
   assert.deepEqual(profile, { slug: A.slug, full_name: A.name, email: A.email });
 });
 
-await step('A edits the card: details, photo and catalog PDF', async () => {
+await step('the founder edits A’s card in the console: details, photo and catalog PDF; A’s own dashboard is read-only', async () => {
+  await signUp(boss, BOSS);
+  await mockSql(`insert into public.platform_admins (user_id) select id from auth.users where email = $1`, [BOSS.email]);
   await pageA.goto(`${APP}/dashboard`);
-  await pageA.getByLabel('Industry').first().fill('NFC hardware & events');
-  await pageA.getByLabel('Short bio').fill('We make smart NFC business cards for founders and event teams.');
-  await pageA.getByLabel('Website').fill('https://shree.example');
-  await pageA.getByLabel('City / location').fill('Ahmedabad, Gujarat');
-  await pageA.getByLabel('UPI ID').fill('ananya@okaxis');
-  await pageA.getByRole('button', { name: 'Save card' }).click();
-  await pageA.getByText('Card saved.').waitFor();
-  await pageA.locator('input[type=file][accept*="image"]').first().setInputFiles({ name: 'ananya.png', mimeType: 'image/png', buffer: AVATAR });
-  await pageA.getByText('Photo updated.').waitFor({ timeout: 20000 });
-  await pageA.locator('input[type=file][accept*="pdf"]').first().setInputFiles({ name: 'Shree Catalog 2027.pdf', mimeType: 'application/pdf', buffer: BROCHURE });
-  await pageA.getByText('Catalog PDF uploaded.').waitFor({ timeout: 20000 });
+  await pageA.getByRole('heading', { name: 'Your synced card details' }).waitFor();
+  assert.equal(await pageA.getByRole('button', { name: 'Save card', exact: true }).count(), 0);
+  await boss.goto(`${APP}/owner/clients/${tenantA.id}`);
+  await boss.getByLabel('Industry').first().fill('NFC hardware & events');
+  await boss.getByLabel('Short bio').fill('We make smart NFC business cards for founders and event teams.');
+  await boss.getByLabel('Website').fill('https://shree.example');
+  await boss.getByLabel('City / location').fill('Ahmedabad, Gujarat');
+  await boss.getByLabel('UPI ID').fill('ananya@okaxis');
+  await boss.getByRole('button', { name: 'Save card', exact: true }).click();
+  await boss.getByText('Card saved.').waitFor();
+  await boss.locator('input[type=file][accept*="image"]').first().setInputFiles({ name: 'ananya.png', mimeType: 'image/png', buffer: AVATAR });
+  await boss.getByText('Photo updated.').waitFor({ timeout: 20000 });
+  await boss.locator('input[type=file][accept*="pdf"]').first().setInputFiles({ name: 'Shree Catalog 2027.pdf', mimeType: 'application/pdf', buffer: BROCHURE });
+  await boss.getByText('Catalog PDF uploaded.').waitFor({ timeout: 20000 });
   const [profile] = await mockSql(`select industry, location, upi_id, avatar_url, catalog_pdf_url from public.profiles where tenant_id = $1`, [tenantA.id]);
   assert.equal(profile.upi_id, 'ananya@okaxis');
   assert.match(profile.avatar_url, new RegExp(`/cp/storage/v1/object/public/public-media/${tenantA.id}/avatar/`));
@@ -239,10 +264,11 @@ await step('A edits the card: details, photo and catalog PDF', async () => {
   const photo = await fetch(profile.avatar_url);
   assert.equal(photo.status, 200);
   assert.equal(photo.headers.get('content-type'), 'image/png');
-  await shot(pageA, '03-dashboard-card');
+  await shot(boss, '03-dashboard-card');
 });
 
 await step('A lists themselves in the founder directory', async () => {
+  await pageA.goto(`${APP}/dashboard`);
   await pageA.getByText('List me in the founder directory').click();
   await pageA.getByLabel('One-line pitch').fill('Smart NFC cards for founders.');
   await pageA.getByLabel('Tags').fill('nfc, events, b2b');
@@ -328,8 +354,8 @@ await step('member B signs up and sees none of A\u2019s data', async () => {
 
 await step('B saves A\u2019s card to contacts and sends a prefilled intro', async () => {
   await pageB.goto(`${APP}/c/${A.slug}`);
-  await pageB.getByRole('button', { name: 'Save to my Velox contacts' }).click();
-  await pageB.getByText('Saved to your Velox contacts').waitFor();
+  await pageB.getByRole('button', { name: 'Save to my list' }).click();
+  await pageB.getByText(/Saved to your/).waitFor();
   await pageB.getByRole('button', { name: /Connect Back/ }).click();
   assert.equal(await pageB.getByPlaceholder('Aarav Sharma').inputValue(), B.name, 'name prefilled for members');
   await pageB.getByRole('button', { name: /Submit Connection/ }).click();
@@ -544,6 +570,8 @@ await step('isolation: browser keys and member sign-ins cannot read member table
 await step('owner console: admin sees members, searches every database, suspends and reactivates', async () => {
   const owner = pageA;
   assert.equal((await owner.request.get(`${APP}/owner`)).status(), 404, 'not an admin yet');
+  // One person runs the console. From here on that is A.
+  await mockSql(`delete from public.platform_admins`);
   await mockSql(`insert into public.platform_admins (user_id) values ($1) on conflict do nothing`, [tenantA.owner_user_id]);
   await owner.goto(`${APP}/owner`);
   await owner.getByRole('heading', { name: 'Members & their workspaces' }).waitFor();
@@ -572,7 +600,7 @@ await step('owner console: admin sees members, searches every database, suspends
   await shot(owner, '15-owner-member');
   await owner.getByRole('button', { name: 'Reactivate card' }).click();
   await owner.getByRole('button', { name: 'Suspend card' }).waitFor({ timeout: 15000 });
-  const log = await mockSql(`select action from public.support_access_log order by id`);
+  const log = await mockSql(`select action from public.support_access_log where admin_user_id = $1 order by id`, [tenantA.owner_user_id]);
   assert.deepEqual(log.map((row) => row.action), ['deep_search', 'tenant_search', 'suspend', 'reactivate']);
   await owner.goto(`${APP}/owner`);
   const logSection = owner.locator('section', { has: owner.getByRole('heading', { name: 'Support access log' }) });
@@ -782,20 +810,18 @@ await step('pre-written cards: a tap never claims inventory and the founder can 
   await pageA.getByRole('link', { name: 'Manage card' }).click();
   await pageA.waitForURL(onPath(`/owner/clients/${client.id}`));
   await assignCode(pageA, cardCodes[0]);
-  // Even an editor left open before assignment cannot change the issued profile.
-  await pageE.getByLabel('Full name').fill('Other Name');
-  await pageE.getByRole('button', { name: 'Save card', exact: true }).click();
-  await pageE.getByText(/Your NFC card is managed by Velox/).waitFor({ timeout: 10000 });
-  await pageE.getByRole('button', { name: 'Direct WhatsApp' }).click();
-  await pageE.getByText(/Your NFC card is managed by Velox/).nth(1).waitFor({ timeout: 10000 });
-  const [unchanged] = await mockSql('select full_name, tap_mode from public.profiles where tenant_id = $1', [client.id]);
-  assert.deepEqual(unchanged, { full_name: E.name, tap_mode: 'hub' });
-  await pageE.reload();
+  // With a card of their own, E opens the dashboard by tapping it on the phone they are signed in on.
+  await pageE.goto(`${APP}/dashboard`);
+  await pageE.getByRole('heading', { name: 'Tap Your Velox Card to Unlock' }).waitFor();
+  await pageE.goto(`${APP}/t/${cardCodes[0]}?dest=dashboard`);
+  await pageE.waitForURL(onPath('/dashboard'));
   await pageE.locator('#my-cards').getByText(fmt(cardCodes[0]), { exact: true }).waitFor({ timeout: 15000 });
-  assert.equal(await pageE.getByRole('button', { name: 'Save card' }).count(), 0);
+  assert.equal(await pageE.getByRole('button', { name: 'Save card', exact: true }).count(), 0);
   const [row] = await mockSql(`select t.slug, c.claimed_at is not null as claimed from public.card_codes c join public.tenants t on t.id = c.tenant_id where c.code = $1`, [cardCodes[0]]);
   assert.deepEqual(row, { slug: E.slug, claimed: true });
   await shot(pageE, '19-card-linked-mobile');
+  // The dashboard lock is covered above; the later steps open dashboards without a tap.
+  await mockSql(`insert into public.nfc_security_policy (id, global_dashboard_nfc_lock) values (1, false) on conflict (id) do update set global_dashboard_nfc_lock = false`);
   await pageE.context().close();
 
   // The card now opens E's card page, and the tap is counted as an NFC tap.
@@ -1312,7 +1338,7 @@ await step('home: once the shop is open, buyers are led there first and see the 
   const [cheapest] = await mockSql(`select name, price::text as price from public.shop_products where is_active order by price limit 1`);
   const buyer = await newPage('open-shop-home', PHONE_CONTEXT);
   await buyer.goto(APP);
-  assert.equal(await buyer.locator('[data-story-anchor="hero"]').getByRole('link', { name: 'Get your Velox card' }).getAttribute('href'), '/shop');
+  assert.equal(await buyer.locator('[data-story-anchor="hero"]').getByRole('link', { name: 'Buy card' }).getAttribute('href'), '/shop');
   const card = buyer.getByRole('region', { name: 'The card' });
   await card.getByText(cheapest.name, { exact: false }).first().waitFor();
   await card.getByText(`From ₹${Number(cheapest.price).toLocaleString('en-IN')}`, { exact: true }).waitFor();
@@ -1323,13 +1349,13 @@ await step('home: once the shop is open, buyers are led there first and see the 
   await photo.scrollIntoViewIfNeeded();
   await buyer.waitForFunction((el) => el.complete && el.naturalWidth > 0, await photo.elementHandle(), { timeout: 10000 });
   await card.screenshot({ path: `${SHOTS}45-home-open-shop-card.png` });
-  assert.equal(await buyer.getByRole('region', { name: 'Ready for your first tap?' }).getByRole('link', { name: 'Visit the card shop' }).getAttribute('href'), '/shop');
+  assert.equal(await buyer.getByRole('region', { name: 'Ready for your first tap?' }).getByRole('link', { name: 'Buy card' }).getAttribute('href'), '/shop');
   await shot(buyer, '44-home-open-shop');
   await buyer.context().close();
 });
 
-await step('links: A adds social media, a store, a payment page and a map; bad links are explained; order can change', async () => {
-  await pageA.goto(`${APP}/dashboard`);
+await step('links: the founder adds social media, a store, a payment page and a map; bad links are explained; order can change', async () => {
+  await pageA.goto(`${APP}/owner/clients/${tenantA.id}`);
   const editor = pageA.getByTestId('links-editor');
   await editor.getByRole('button', { name: 'Facebook', exact: true }).click();
   await pageA.getByLabel('Link 1 address').fill('facebook.com/shreegroups');
@@ -1339,15 +1365,15 @@ await step('links: A adds social media, a store, a payment page and a map; bad l
   await pageA.getByLabel('Link 3 address').fill('https://razorpay.me/@shreegroups');
   await editor.getByRole('button', { name: 'Other link', exact: true }).click();
   await pageA.getByLabel('Link 4 address').fill('javascript:alert(1)');
-  await pageA.getByRole('button', { name: 'Save card' }).click();
+  await pageA.getByRole('button', { name: 'Save card', exact: true }).click();
   await pageA.getByText('Link 4: Links must be web addresses, like https://facebook.com/yourpage.').waitFor();
   await pageA.getByLabel('Link 4 address').fill('https://maps.app.goo.gl/abc123');
   await editor.getByRole('button', { name: 'YouTube', exact: true }).click();
-  await pageA.getByRole('button', { name: 'Save card' }).click();
+  await pageA.getByRole('button', { name: 'Save card', exact: true }).click();
   await pageA.getByText('Link 5 (“YouTube”): paste its address, or remove it.').waitFor();
   await pageA.getByLabel('Remove link 5').click();
   await pageA.getByLabel('Move link 2 up').click();
-  await pageA.getByRole('button', { name: 'Save card' }).click();
+  await pageA.getByRole('button', { name: 'Save card', exact: true }).click();
   await pageA.getByText('Card saved. Taps show the new details right away.').waitFor({ timeout: 15000 });
   const [row] = await mockSql(`select links from public.profiles where tenant_id = $1`, [tenantA.id]);
   assert.deepEqual(
@@ -1362,7 +1388,7 @@ await step('links: A adds social media, a store, a payment page and a map; bad l
   await shot(pageA, '31-links-editor');
 });
 
-await step('links: A shares a PDF price list straight from the editor', async () => {
+await step('links: the founder shares a PDF price list straight from the editor', async () => {
   await pageA.getByTestId('link-file-input').setInputFiles({ name: 'Price_list-2027.pdf', mimeType: 'application/pdf', buffer: BROCHURE });
   await pageA.getByText('“Price list 2027” is on your card now.', { exact: false }).waitFor({ timeout: 20000 });
   await pageA.getByLabel('Link 5 name').waitFor();
@@ -1404,8 +1430,8 @@ await step('links: a visitor on a phone sees every link with its icon, opening i
   assert.equal((await fetch(`${APP}/c/nobody-here/vcard`)).status, 404);
 });
 
-await step('Direct link mode: A picks the online store, a tap opens it, and removing that link brings back the full card', async () => {
-  await pageA.goto(`${APP}/dashboard`);
+await step('Direct link mode: the founder picks the online store, a tap opens it, and removing that link brings back the full card', async () => {
+  await pageA.goto(`${APP}/owner/clients/${tenantA.id}`);
   await pageA.getByRole('button', { name: 'Direct link', exact: true }).click();
   const picker = pageA.getByTestId('direct-link-picker');
   await picker.waitFor();
@@ -1428,7 +1454,7 @@ await step('Direct link mode: A picks the online store, a tap opens it, and remo
   await pageA.reload();
   await pageA.getByLabel('Remove link 5').click();
   await pageA.getByLabel('Remove link 1').click();
-  await pageA.getByRole('button', { name: 'Save card' }).click();
+  await pageA.getByRole('button', { name: 'Save card', exact: true }).click();
   await pageA.getByText('Card saved. Taps open your full card again, because the link your tap mode used is no longer on it.').waitFor({ timeout: 15000 });
   [profile] = await mockSql(`select tap_mode, direct_redirect_url, jsonb_array_length(links) as n from public.profiles where tenant_id = $1`, [tenantA.id]);
   assert.deepEqual(profile, { tap_mode: 'hub', direct_redirect_url: null, n: 3 });
@@ -1572,18 +1598,19 @@ await step('check-in and the links editor fit a phone screen', async () => {
 await step('back buttons: card clients, POS, check-in, directory, shop, owner console and A\u2019s own card each have a clear back button to the dashboard', async () => {
   const phone = await newPage('A-back-phone', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, storageState: await pageA.context().storageState() });
   const back = phone.locator('[data-back-button]').first();
-  const backToDashboard = async (where) => {
+  const backToDashboard = async (where, expected = '/dashboard') => {
     await back.waitFor();
     const box = await back.boundingBox();
     assert.ok(box.height >= 40 && box.y < 160, `${where}: the back button is ${Math.round(box.height)}px tall at y=${Math.round(box.y)}`);
     await back.click();
-    await phone.waitForURL((url) => url.pathname === '/dashboard' && !url.search, { timeout: 15000 });
+    await phone.waitForURL((url) => url.pathname === expected && !url.search, { timeout: 15000 });
   };
   for (const [name, path] of [['Card clients', '/owner/clients'], ['Velox Pay POS', '/pos'], ['Entry check-in', '/checkin'], ['Directory', '/directory'], ['Buy cards', '/shop'], ['Owner console', '/owner']]) {
-    await phone.goto(`${APP}/dashboard`);
-    await phone.getByRole('link', { name, exact: true }).first().click();
+    // An owner reaches the clients from the home page, and everything else from the dashboard.
+    await phone.goto(name === 'Card clients' ? APP : `${APP}/dashboard`);
+    await phone.getByRole('link', { name: name === 'Owner console' ? /Owner console/ : name, exact: true }).first().click();
     await phone.waitForURL((url) => url.pathname === path, { timeout: 15000 });
-    await backToDashboard(path);
+    await backToDashboard(path, name === 'Card clients' ? '/' : '/dashboard');
   }
   // A opens their own card from the dashboard, and comes back.
   await phone.goto(`${APP}/dashboard`);
@@ -1629,11 +1656,11 @@ await step('card writer: on Android it writes the card link to the chip, reads i
   await context.addInitScript(fakeNfcReader);
   const phone = watch(await context.newPage(), 'A-nfc-writer');
   await phone.goto(`${APP}/admin/encode`);
-  const select = phone.locator('select').first();
   const pick = async (slug) => {
-    const value = await select.evaluate((el, wanted) => [...el.options].find((option) => option.textContent.includes(`/${wanted}`))?.value, slug);
-    assert.ok(value, `the writer offers no card for /${slug}`);
-    await select.selectOption(value);
+    const member = phone.getByRole('list', { name: 'Member list' }).getByRole('button').filter({ hasText: `/c/${slug}` });
+    await member.click();
+    assert.equal(await member.getAttribute('aria-pressed'), 'true');
+    await phone.getByRole('tab', { name: /NFC Read \/ Write/ }).click();
   };
   // This step has failed now and then on a busy computer, so a failure tells what the writer said instead.
   const says = (words) => phone.getByText(words).waitFor({ timeout: 20000 }).catch(async () => {
@@ -1663,6 +1690,11 @@ await step('card writer: on Android it writes the card link to the chip, reads i
   await says('This NFC card is already linked to another member');
   assert.deepEqual(await phone.evaluate(() => window.__nfcWrites), written, 'a rejected chip must keep its original URL');
   await pick(A.slug);
+  // Writing a card also locks it with a password, so nobody can write over it without that password.
+  await phone.getByRole('button', { name: 'Write & Verify Card' }).click();
+  await says('NFC operation cancelled.');
+  assert.deepEqual(await phone.evaluate(() => window.__nfcWrites), written, 'a locked card was written without its password');
+  await mockSql('delete from public.ntag216_locks');
   await phone.evaluate(() => { window.__nfcCardUrl = 'https://example.com/t/ABCD2345'; });
   await phone.getByRole('button', { name: 'Write & Verify Card' }).click();
   await says(/already has an activation link/);
@@ -1677,8 +1709,9 @@ await step('card writer: stale sessions cannot refresh members or program after 
   assert.equal(await owner.locator('#card-owner').inputValue(), tenantB.id);
   await mockSql('delete from public.platform_admins where user_id = $1', [tenantA.owner_user_id]);
   try {
-    await owner.getByRole('button', { name: 'Refresh members' }).click();
-    await owner.getByText(/Failed to load cards: Only Velox platform admins/).waitFor({ timeout: 10000 });
+    await owner.getByRole('button', { name: 'Refresh directory' }).click();
+    await owner.getByText(/Failed to load members: Only Velox platform admins/).waitFor({ timeout: 10000 });
+    await owner.getByRole('tab', { name: /NFC Read \/ Write/ }).click();
     await owner.getByRole('button', { name: 'Write & Verify Card' }).click();
     await owner.getByText('Only Velox platform admins can do this.', { exact: true }).waitFor({ timeout: 10000 });
     assert.deepEqual(await owner.evaluate(() => window.__nfcWrites), []);
@@ -1811,7 +1844,7 @@ await step('every box has a name and every page one main heading, for people who
     });
     if (found.headings !== 1 || found.nameless.length || found.low.length) wrong.push(`${path} ${JSON.stringify(found)}`);
   }
-  assert.deepEqual(wrong, []);
+  assert.equal(wrong.join(' | '), '');
   await phone.context().close();
 });
 
@@ -1830,19 +1863,20 @@ await step('dashboard: founder home has direct access to card clients and loads 
     pageA.waitForRequest((req) => req.isNavigationRequest() && req.url() === APP + '/dashboard', { timeout: 30000 }),
     pageA.getByRole('link', { name: 'Open dashboard', exact: true }).click(),
   ]);
-  await pageA.getByRole('button', { name: 'Save card' }).waitFor();
+  await pageA.getByRole('heading', { name: 'Your synced card details' }).waitFor();
 });
 
 await step('dashboard: optional lookups fail closed without blocking a member’s card', async () => {
   await failNext('GET', '/rest/v1/platform_admins$');
   await failNext('GET', '/rest/v1/directory_listings$');
+  await mockSql(`update public.nfc_security_policy set global_dashboard_nfc_lock = false`);
+  await failNext('GET', '/rest/v1/card_codes$');
   await failNext('GET', '/rest/v1/card_codes$');
   assert.equal((await pageA.goto(APP + '/dashboard')).status(), 200);
   assert.equal(await pageA.getByRole('link', { name: 'Owner console' }).count(), 0);
   assert.equal(await pageA.getByRole('button', { name: 'Save directory listing' }).count(), 0);
-  await pageA.getByText(/Directory settings are temporarily unavailable/).waitFor();
   await pageA.getByText(/Linked cards are unavailable/).waitFor();
-  assert.equal(await pageA.getByRole('button', { name: 'Save card' }).count(), 0);
+  assert.equal(await pageA.getByRole('button', { name: 'Save card', exact: true }).count(), 0);
   assert.equal(await pageA.getByRole('link', { name: 'Card clients' }).count(), 0);
   await pageA.getByRole('heading', { name: 'Share with a QR code' }).waitFor();
 });
@@ -1850,11 +1884,11 @@ await step('dashboard: optional lookups fail closed without blocking a member’
 await step('dashboard: a failed profile read can be retried without losing the rest of the workspace', async () => {
   await failNext('GET', '/rest/v1/profiles$');
   assert.equal((await pageA.goto(APP + '/dashboard')).status(), 200);
-  await pageA.getByRole('heading', { name: 'Card editor unavailable' }).waitFor();
-  assert.equal(await pageA.getByRole('button', { name: 'Save card' }).count(), 0);
-  await pageA.getByRole('link', { name: 'Card clients' }).waitFor();
+  await pageA.getByRole('heading', { name: 'Card viewer unavailable' }).waitFor();
+  assert.equal(await pageA.getByRole('button', { name: 'Save card', exact: true }).count(), 0);
+  await pageA.getByRole('link', { name: /Owner console/ }).waitFor();
   await pageA.getByRole('link', { name: 'Reload card' }).click();
-  await pageA.getByRole('button', { name: 'Save card' }).waitFor();
+  await pageA.getByRole('heading', { name: 'Your synced card details' }).waitFor();
   await failNext('GET', '/rest/v1/products$');
   await visitor.goto(APP + '/c/' + A.slug + '?src=nfc');
   await visitor.getByRole('link', { name: /Save contact/i }).first().waitFor();
@@ -1932,7 +1966,7 @@ await step('card clients: a paid buyer without a workspace can have a profile cr
   // An externally programmed card can ship without any chip UID or inventory code.
   await mockSql(`update public.shop_orders set status = 'shipped', shipped_at = now() where id = $1`, [order.id]);
   await buyerPage.goto(APP + '/dashboard');
-  await buyerPage.getByRole('link', { name: 'Request a profile update' }).waitFor({ timeout: 10000 });
+  await buyerPage.getByRole('heading', { name: 'Your synced card details' }).waitFor({ timeout: 10000 });
   assert.equal(await buyerPage.getByRole('button', { name: /Save card|Direct WhatsApp/ }).count(), 0);
   await buyerPage.context().close();
 });

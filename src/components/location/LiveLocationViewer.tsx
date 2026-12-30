@@ -19,6 +19,7 @@ import {
   buildWhatsAppLocationShareUrl,
   formatSpeedKmh,
 } from '@/lib/location/geo';
+import { formatDateTime } from '@/lib/format';
 
 interface LiveShareState {
   token: string;
@@ -175,7 +176,7 @@ export function LiveLocationViewer({
           {state.expires_at ? (
             <p className="inline-flex items-center gap-1 text-amber-300">
               <Clock className="h-3 w-3" />
-              Until {new Date(state.expires_at).toLocaleString()}
+              Until {formatDateTime(state.expires_at)}
             </p>
           ) : (
             <p className="text-emerald-300">Active until stopped</p>

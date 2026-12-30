@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { loadPublicCard } from '@/lib/platform/cards';
 import { getControlPlaneAdmin } from '@/lib/platform/control-plane';
 import { notifyTenant } from '@/lib/platform/experience';
+import { enforceRateLimit, RateLimitError } from '@/lib/platform/rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,6 +33,15 @@ const postSchema = z.object({
 export async function POST(req: Request) {
   const parsed = postSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ ok: false, error: 'Complete all service ticket fields.' }, { status: 400 });
+  try {
+    await enforceRateLimit('ticket', 10, 60_000);
+  } catch (err) {
+    if (err instanceof RateLimitError) {
+      return NextResponse.json({ ok: false, error: err.message }, { status: 429, headers: { 'Retry-After': String(err.retryAfterSeconds) } });
+    }
+    throw err;
+  }
+
   const card = await loadPublicCard(parsed.data.slug);
   if (card.status !== 'ok') return NextResponse.json({ ok: false, error: 'Card not found.' }, { status: 404 });
 

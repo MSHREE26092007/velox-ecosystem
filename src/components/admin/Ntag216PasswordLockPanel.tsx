@@ -20,6 +20,7 @@ import {
   verifyNtag216WritePasswordAction,
   type Ntag216LockRecord,
 } from '@/app/admin/encode/lock-actions';
+import { formatDate } from '@/lib/format';
 
 export function Ntag216PasswordLockPanel({
   tenantId,
@@ -189,6 +190,7 @@ export function Ntag216PasswordLockPanel({
         <input
           value={uidInput}
           onChange={(e) => setUidInput(e.target.value)}
+          aria-label="Chip UID"
           placeholder="NTAG 216 Chip UID (e.g. 04:AA:BB:CC:DD:11:22)"
           className="min-w-[200px] flex-1 rounded-xl border border-zinc-700 bg-zinc-950 px-3 py-2.5 font-mono text-white outline-none focus:border-amber-400"
         />
@@ -227,7 +229,7 @@ export function Ntag216PasswordLockPanel({
               <p className="text-[11px] text-zinc-400">
                 Chip: {currentLock.chip_model}
                 {currentLock.hardware_applied_at
-                  ? ` · Physical lock applied ${new Date(currentLock.hardware_applied_at).toLocaleDateString()}`
+                  ? ` · Physical lock applied ${formatDate(currentLock.hardware_applied_at)}`
                   : ' · Apply PWD/PACK below in NFC Tools / TagWriter to lock physical chip'}
               </p>
             </div>

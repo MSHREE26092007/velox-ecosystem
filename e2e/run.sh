@@ -3,14 +3,14 @@
 # It builds the app with test settings, starts the stand-in on :54321 and the app on :3000,
 # runs the suite in headless Chromium, then stops both. Logs and screenshots go in e2e/.run.
 #
-# Usage: bash e2e/run.sh [shared|customer|dedicated|home]
+# Usage: bash e2e/run.sh [shared|customer|dedicated|home|card]
 #   SKIP_BUILD=1 bash e2e/run.sh customer   reuses the last test build when only the tests changed
 set -u
 MODE=${1:-shared}
-case "$MODE" in shared | customer | dedicated | home) ;; *) echo "usage: bash e2e/run.sh [shared|customer|dedicated|home]"; exit 2 ;; esac
-# The home suite (home page and NFC cursor) runs on the shared database.
+case "$MODE" in shared | customer | dedicated | home | card) ;; *) echo "usage: bash e2e/run.sh [shared|customer|dedicated|home|card]"; exit 2 ;; esac
+# The home suite (home page and NFC cursor) and the card suite (a tap, every button, the dashboard) run on the shared database.
 DB_MODE=$MODE
-[ "$MODE" = home ] && DB_MODE=shared
+case "$MODE" in home | card) DB_MODE=shared ;; esac
 
 E2E=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(dirname "$E2E")

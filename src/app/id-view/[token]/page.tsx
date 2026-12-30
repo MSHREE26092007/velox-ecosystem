@@ -3,6 +3,7 @@ import { Clock, ExternalLink, Lock, RefreshCw, ShieldAlert, ShieldCheck } from '
 import { getControlPlaneAdmin } from '@/lib/platform/control-plane';
 import { decryptSecret } from '@/lib/platform/crypto';
 import { isAccessRequestViewable } from '@/lib/security/id-vault';
+import { formatDateTime } from '@/lib/format';
 
 export const dynamic = 'force-dynamic';
 export const metadata = {
@@ -195,7 +196,7 @@ export default async function ProtectedIdViewPage({
             <p>Reason: {String(reqRow.purpose)}</p>
             {reqRow.expires_at ? (
               <p className="text-amber-300">
-                Link expires: {new Date(String(reqRow.expires_at)).toLocaleString()}
+                Link expires: {formatDateTime(String(reqRow.expires_at))}
               </p>
             ) : null}
             <p className="text-[10px] text-zinc-500">

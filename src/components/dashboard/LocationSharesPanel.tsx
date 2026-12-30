@@ -25,6 +25,7 @@ import {
   formatDistanceLabel,
   isLocationActive,
 } from '@/lib/location/geo';
+import { formatDateTime } from '@/lib/format';
 
 interface LocationItem {
   id: string;
@@ -344,7 +345,7 @@ export function LocationSharesPanel({
           </div>
           <div className="text-right text-[11px] text-zinc-500">
             <p className="font-mono">{item.lat.toFixed(4)}, {item.lng.toFixed(4)}</p>
-            <p>{new Date(item.created_at).toLocaleString()}</p>
+            <p>{formatDateTime(item.created_at)}</p>
           </div>
         </div>
 

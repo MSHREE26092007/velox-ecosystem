@@ -15,6 +15,7 @@ import {
 } from '@/app/owner/saas/actions';
 import { Notice } from '@/components/ui/form';
 import { CARD_THEMES, type CardTheme } from '@/lib/security/smart-links';
+import { formatDate, formatDateTime } from '@/lib/format';
 
 interface SaasData {
   plans: Array<{ id: string; name: string; price_inr_monthly: number; max_cards: number; max_smart_links: number }>;
@@ -278,7 +279,7 @@ export function SaasAdminConsole({ initial }: { initial: SaasData }) {
               <li key={k.id} className="flex items-center justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-950/75 px-3 py-2">
                 <div>
                   <p className="font-semibold text-white">{k.name} <code className="ml-1 font-mono text-[11px] text-zinc-400">{k.key_prefix}…</code></p>
-                  <p className="text-[11px] text-zinc-500">{k.revoked_at ? 'Revoked' : k.last_used_at ? `Used ${new Date(k.last_used_at).toLocaleDateString('en-IN')}` : 'Active · unused'}</p>
+                  <p className="text-[11px] text-zinc-500">{k.revoked_at ? 'Revoked' : k.last_used_at ? `Used ${formatDate(k.last_used_at)}` : 'Active · unused'}</p>
                 </div>
                 {!k.revoked_at ? (
                   <button
@@ -380,7 +381,7 @@ export function SaasAdminConsole({ initial }: { initial: SaasData }) {
         <ul className="mt-3 max-h-60 space-y-1.5 overflow-y-auto text-xs text-zinc-300">
           {initial.audit.map((row) => (
             <li key={row.id} className="rounded-xl border border-zinc-800 bg-zinc-950/60 px-3 py-2">
-              <span className="font-mono font-bold text-emerald-300">{row.action}</span> · {row.actor_label || 'founder'} · {row.target_type ?? ''} {row.target_id ? `(${row.target_id.slice(0, 8)}…)` : ''} · {new Date(row.created_at).toLocaleString('en-IN')}
+              <span className="font-mono font-bold text-emerald-300">{row.action}</span> · {row.actor_label || 'founder'} · {row.target_type ?? ''} {row.target_id ? `(${row.target_id.slice(0, 8)}…)` : ''} · {formatDateTime(row.created_at)}
             </li>
           ))}
         </ul>

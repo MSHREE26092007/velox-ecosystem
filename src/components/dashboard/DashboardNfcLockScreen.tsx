@@ -12,11 +12,14 @@ export function DashboardNfcLockScreen({
   slug,
   unlockMinutes,
   hasCardCode,
+  isAdmin = false,
 }: {
   memberName: string;
   slug: string;
   unlockMinutes: number;
   hasCardCode: boolean;
+  /** The site owner can always reach the console, which has its own sign-in check. */
+  isAdmin?: boolean;
 }) {
   const router = useRouter();
   const [webNfcReady, setWebNfcReady] = useState(false);
@@ -173,6 +176,14 @@ export function DashboardNfcLockScreen({
           <Link href={`/c/${slug}`} className="font-semibold text-emerald-300 hover:text-emerald-200">
             View public card
           </Link>
+          {isAdmin ? (
+            <>
+              <span className="text-zinc-700">·</span>
+              <Link href="/owner" className="font-semibold text-sky-300 hover:text-sky-200">
+                Owner console
+              </Link>
+            </>
+          ) : null}
           <span className="text-zinc-700">·</span>
           <Link href="/contact" className="text-zinc-400 hover:text-white">
             Lost card?

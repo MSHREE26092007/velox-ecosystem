@@ -21,6 +21,7 @@ import {
 } from '@/app/dashboard/id-vault-actions';
 import type { OwnerIdAccessRequestRow, OwnerIdDocumentRow } from '@/lib/platform/id-vault';
 import { ID_DOC_META, ID_DOC_TYPES, type IdDocType } from '@/lib/security/id-vault';
+import { formatDateTime } from '@/lib/format';
 
 export function IdVaultPanel({
   initialDocuments,
@@ -206,12 +207,12 @@ export function IdVaultPanel({
                     <p className="text-zinc-300">Reason: &ldquo;{r.purpose}&rdquo;</p>
                     <p className="text-[11px] text-zinc-500">
                       {[r.requester_phone, r.requester_email].filter(Boolean).join(' · ') || 'No contact provided'} ·{' '}
-                      {new Date(r.created_at).toLocaleString()}
+                      {formatDateTime(r.created_at)}
                     </p>
                     {r.status === 'approved' ? (
                       <p className="mt-0.5 text-[11px] text-emerald-300">
                         Views used: {r.view_count}/{r.max_views}
-                        {r.expires_at ? ` · Expires ${new Date(r.expires_at).toLocaleString()}` : ''}
+                        {r.expires_at ? ` · Expires ${formatDateTime(r.expires_at)}` : ''}
                       </p>
                     ) : null}
                   </div>

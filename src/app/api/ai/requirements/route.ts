@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { IntegrationNotConfiguredError, runAiCompletion } from '@/lib/integrations/ai';
 import { loadPublicCard } from '@/lib/platform/cards';
 import { getControlPlaneAdmin } from '@/lib/platform/control-plane';
+import { notifyVisitorContact } from '@/lib/platform/experience';
 import { enforceRateLimit, RateLimitError } from '@/lib/platform/rate-limit';
 import { recordConsent } from '@/lib/platform/saas';
 import { getTenantDb } from '@/lib/platform/tenant-db';
@@ -81,6 +82,11 @@ export async function POST(req: Request) {
         source: aiSummary ? 'ai' : 'manual',
       });
     }
+    await notifyVisitorContact(card.tenant, {
+      kind: 'requirement',
+      name: parsed.data.name,
+      detail: [parsed.data.goal, parsed.data.budget].filter(Boolean).join(' · '),
+    });
     await recordConsent({
       tenantId: card.tenant.id,
       subjectEmail: parsed.data.email || null,

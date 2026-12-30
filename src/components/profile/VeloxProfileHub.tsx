@@ -344,13 +344,20 @@ export function VeloxProfileHub({
             : 'from-emerald-600/40 via-zinc-900/95 to-cyan-600/30';
 
   return (
-    <div className={`relative min-h-screen overflow-x-clip pb-32 ${theme === 'light' ? 'velox-light bg-zinc-100 text-zinc-900' : 'bg-zinc-950 text-zinc-100'}`}>
+    <div className={`relative min-h-screen overflow-x-clip pb-32 ${theme === 'light' ? 'velox-light bg-zinc-100 text-zinc-900' : 'velox-card-page bg-zinc-950 text-zinc-100'}`} data-theme={theme}>
       <FloatingNfcCards variant="profile" />
       {experience?.meta?.welcome_enabled !== false ? (
         <CinematicWelcome
           slug={profile.slug}
           ownerName={profile.full_name}
+          jobTitle={profile.job_title}
           businessName={profile.business_name}
+          avatarUrl={profile.avatar_url}
+          theme={theme}
+          phone={profile.phone}
+          whatsappDigits={whatsappDigits}
+          hasUpi={Boolean(upiPayUri)}
+          hasCatalog={products.length > 0 || Boolean(profile.catalog_pdf_url)}
           welcomeMessage={experience?.meta?.welcome_message as string | null}
           soundId={((experience?.meta?.signature_sound as SignatureSoundId) || 'velvet_chime')}
           anniversary={checkBusinessAnniversary(
@@ -364,7 +371,7 @@ export function VeloxProfileHub({
 
       <div className="relative z-10">
         {/* Top Ambient Hero Banner — reserves room so the brand badge and photo never overlap */}
-        <div className={`relative flex flex-col items-center overflow-hidden bg-gradient-to-br px-4 pb-28 pt-6 sm:pb-32 sm:pt-7 ${bannerClass}`}>
+        <div className={`velox-card-banner relative flex flex-col items-center overflow-hidden bg-gradient-to-br px-4 pb-28 pt-6 sm:pb-32 sm:pt-7 ${bannerClass}`}>
           <div className="pointer-events-none absolute -top-12 left-1/2 h-48 w-96 -translate-x-1/2 rounded-full bg-emerald-400/20 blur-3xl" />
           <span className="relative z-10 inline-flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-zinc-950/65 px-4 py-1.5 text-[11px] font-bold uppercase tracking-[0.2em] text-emerald-300 backdrop-blur-md">
             <Nfc className="h-3.5 w-3.5" />
@@ -767,7 +774,7 @@ export function VeloxProfileHub({
           <section className="rounded-[2rem] border border-zinc-800/90 bg-zinc-900/80 p-5 shadow-2xl backdrop-blur-md sm:p-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="flex items-center gap-2 text-lg font-extrabold text-white">
+                <h2 id="catalog-heading" className="flex items-center gap-2 text-lg font-extrabold text-white">
                   <Package className="h-5 w-5 text-emerald-400" />
                   Active Product Catalog
                 </h2>
@@ -1143,10 +1150,11 @@ export function VeloxProfileHub({
                   </div>
                   <div className="grid gap-3 sm:grid-cols-2">
                     <div>
-                      <label className="block text-xs font-semibold text-zinc-300">Your Name *</label>
+                      <label htmlFor="connect-customerName" className="block text-xs font-semibold text-zinc-300">Your Name *</label>
                       <input
                         type="text"
                         required
+                        id="connect-customerName"
                         value={customerName}
                         onChange={(e) => setCustomerName(e.target.value)}
                         placeholder="Aarav Sharma"
@@ -1154,12 +1162,13 @@ export function VeloxProfileHub({
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-zinc-300">
+                      <label htmlFor="connect-customerPhone" className="block text-xs font-semibold text-zinc-300">
                         WhatsApp Number *
                       </label>
                       <input
                         type="tel"
                         required
+                        id="connect-customerPhone"
                         value={customerPhone}
                         onChange={(e) => setCustomerPhone(e.target.value)}
                         placeholder="+91 98765 43210"
@@ -1170,14 +1179,15 @@ export function VeloxProfileHub({
 
                   <div className="grid gap-3 sm:grid-cols-2">
                     <div>
-                      <label className="block text-xs font-semibold text-zinc-300">
+                      <label htmlFor="connect-companyName" className="block text-xs font-semibold text-zinc-300">
                         Company / Brand
                       </label>
                       <div className="relative mt-1">
                         <Building2 className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-zinc-500" />
                         <input
                           type="text"
-                          value={companyName}
+                          id="connect-companyName"
+                        value={companyName}
                           onChange={(e) => setCompanyName(e.target.value)}
                           placeholder="Acme Packaging Pvt Ltd"
                           className="w-full rounded-xl border border-zinc-700 bg-zinc-950 py-2.5 pl-9 pr-3 text-sm text-white outline-none focus:border-emerald-500"
@@ -1185,9 +1195,10 @@ export function VeloxProfileHub({
                       </div>
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-zinc-300">Email</label>
+                      <label htmlFor="connect-customerEmail" className="block text-xs font-semibold text-zinc-300">Email</label>
                       <input
                         type="email"
+                        id="connect-customerEmail"
                         value={customerEmail}
                         onChange={(e) => setCustomerEmail(e.target.value)}
                         placeholder="you@company.com"
@@ -1197,12 +1208,13 @@ export function VeloxProfileHub({
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-zinc-300">
+                    <label htmlFor="connect-catalogUrl" className="block text-xs font-semibold text-zinc-300">
                       External Catalog / Website URL (Optional)
                     </label>
                     <input
                       type="url"
-                      value={catalogUrl}
+                      id="connect-catalogUrl"
+                        value={catalogUrl}
                       onChange={(e) => setCatalogUrl(e.target.value)}
                       placeholder="https://yourcompany.com/catalog.pdf"
                       className="mt-1 w-full rounded-xl border border-zinc-700 bg-zinc-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
@@ -1233,10 +1245,11 @@ export function VeloxProfileHub({
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-zinc-300">Notes</label>
+                    <label htmlFor="connect-notes" className="block text-xs font-semibold text-zinc-300">Notes</label>
                     <textarea
                       rows={2}
-                      value={notes}
+                      id="connect-notes"
+                        value={notes}
                       onChange={(e) => setNotes(e.target.value)}
                       placeholder="Met at booth B-14, interested in bulk pricing..."
                       className="mt-1 w-full rounded-xl border border-zinc-700 bg-zinc-950 px-3.5 py-2 text-sm text-white outline-none focus:border-emerald-500"

@@ -1,0 +1,407 @@
+// What a visitor can do after tapping a card, and whether each thing reaches the owner's dashboard.
+// Usage: bash e2e/run.sh card   (builds and starts the app on :3000 and the Supabase stand-in on :54321)
+import { createRequire } from 'node:module';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright');
+
+const APP = 'http://localhost:3000';
+const MOCK = 'http://localhost:54321';
+const SHOTS = new URL('./.run/shots/', import.meta.url).pathname;
+fs.mkdirSync(SHOTS, { recursive: true });
+const PHONE = {
+  viewport: { width: 390, height: 844 },
+  isMobile: true,
+  hasTouch: true,
+  userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
+};
+const OWNER = { name: 'Farida Khan', email: 'farida@velox.example', password: 'Farida-pass-2026' };
+const A = { name: 'Ananya Sharma', email: 'ananya@shree.example', password: 'Velox-pass-2026', slug: 'ananya', business: 'Shree Silks' };
+
+let passed = 0;
+let failed = 0;
+const problems = [];
+async function step(name, fn) {
+  const started = Date.now();
+  try {
+    await fn();
+    passed += 1;
+    console.log(`  ok   ${name} (${Date.now() - started}ms)`);
+  } catch (error) {
+    failed += 1;
+    problems.push(`${name}: ${error.message.split('\n')[0]}`);
+    console.log(`  FAIL ${name}\n       ${error.message.split('\n').slice(0, 4).join('\n       ')}`);
+  }
+}
+async function mockSql(query, params = []) {
+  const res = await fetch(`${MOCK}/__mock/sql`, { method: 'POST', body: JSON.stringify({ query, params, project: 'cp' }) });
+  const body = await res.json();
+  if (!res.ok) throw new Error(`mock sql failed: ${body.message}`);
+  return body;
+}
+async function failNext(method, pattern, status = 400) {
+  const res = await fetch(`${MOCK}/__mock/delays`, { method: 'POST', body: JSON.stringify({ method, pattern, ms: 5, status }) });
+  assert.ok(res.ok);
+}
+
+const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
+const pageErrors = [];
+async function newPage(who, options = {}) {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 860 }, timezoneId: 'Asia/Kolkata', locale: 'en-IN', ...options });
+  context.setDefaultTimeout(12000);
+  const page = await context.newPage();
+  page.on('pageerror', (error) => pageErrors.push(`${who} ${new URL(page.url()).pathname}: ${error.message}`));
+  page.on('dialog', (dialog) => dialog.accept());
+  page.on('response', (res) => {
+    if (res.status() >= 500 && !page.expectErrors) pageErrors.push(`${who} HTTP ${res.status()} ${new URL(res.url()).pathname}`);
+  });
+  return page;
+}
+const shot = async (page, name, fullPage = false) => {
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: `${SHOTS}${name}.png`, fullPage });
+};
+async function signUp(page, person) {
+  await page.goto(`${APP}/signup`);
+  await page.getByLabel('Full name').fill(person.name);
+  await page.getByLabel('Work email').fill(person.email);
+  await page.getByLabel('Password').fill(person.password);
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await page.waitForURL('**/onboarding', { timeout: 20000 });
+}
+/** The newest bell notification on A's dashboard, read the way the bell itself reads it. */
+async function bell() {
+  const json = await (await member.request.get(`${APP}/api/notifications`)).json();
+  assert.ok(json.ok, 'the bell loads');
+  return json.notifications;
+}
+/** The visitor's action rang the bell, the bell leads to the right page, and that page shows it. */
+async function reachesDashboard({ rings, tab, shows }) {
+  const note = (await bell()).find((item) => rings.test(item.title));
+  assert.ok(note, `the bell rings: ${rings}`);
+  assert.equal(note.is_read, false);
+  assert.equal(note.href, `/dashboard?tab=${tab}`);
+  await member.goto(`${APP}${note.href}`);
+  await member.getByText(shows).first().waitFor();
+}
+/** A visitor who has already passed the welcome. */
+async function visitCard(name = 'visitor') {
+  const page = await newPage(name, PHONE);
+  await page.goto(`${APP}/c/${A.slug}`);
+  await page.getByRole('button', { name: `View ${A.name}’s card` }).click();
+  await page.locator('[data-card-welcome]').waitFor({ state: 'detached' });
+  return page;
+}
+
+/** The site owner makes a card of their own. */
+async function signedInOwnerCard() {
+  await owner.goto(`${APP}/onboarding`);
+  const fullName = owner.getByLabel('Your full name');
+  if (!(await fullName.inputValue())) await fullName.fill(OWNER.name);
+  await owner.getByLabel('Business name').fill('Khan Cards');
+  await owner.getByLabel('Role / title').fill('Founder');
+  await owner.getByLabel('Phone', { exact: true }).fill('+91 98765 00000');
+  await owner.getByLabel(/card address/i).fill('farida');
+  await owner.waitForTimeout(900);
+  await owner.getByRole('button', { name: /Create my founder card|Submit details for approval/ }).click();
+  await owner.waitForURL('**/dashboard', { timeout: 20000 });
+}
+
+console.log('Velox Connect: a card tap, every button, and the dashboard');
+const owner = await newPage('owner');
+const member = await newPage('member');
+let tenant;
+
+await step('a new member sends their details, and the owner approves them in the console', async () => {
+  await signUp(owner, OWNER);
+  await mockSql(`insert into public.platform_admins (user_id, note) select id, 'Site owner' from auth.users where email = $1`, [OWNER.email]);
+  await signUp(member, A);
+  const fullName = member.getByLabel('Your full name');
+  if (!(await fullName.inputValue())) await fullName.fill(A.name);
+  await member.getByLabel('Business name').fill(A.business);
+  await member.getByLabel('Role / title').fill('Founder');
+  await member.getByLabel('Phone', { exact: true }).fill('+91 98765 43210');
+  await member.getByLabel('Requested card address').fill(A.slug);
+  await member.waitForTimeout(900);
+  await member.getByRole('button', { name: 'Submit details for approval' }).click();
+  await member.getByText('Status: Awaiting founder approval').waitFor({ timeout: 20000 });
+
+  await owner.goto(`${APP}/owner/clients?view=pending`);
+  await owner.getByText(A.name).first().waitFor();
+  await owner.getByRole('button', { name: /Approve/ }).first().click();
+  await owner.getByText(/Approved and live/).waitFor().catch(() => undefined);
+  [tenant] = await mockSql(`select * from public.tenants where slug = $1`, [A.slug]);
+  assert.equal(tenant.provisioning_state, 'active');
+  await mockSql(
+    `update public.profiles set avatar_url = $2, upi_id = 'ananya@okaxis', whatsapp_number = '+91 98765 43210', bio = 'Handwoven silk from Kanchipuram.' where tenant_id = $1`,
+    [tenant.id, `${APP}/og.png`]
+  );
+});
+
+await step('a tap opens the welcome: photo on top, a View button, no visit number, and only what the card can do', async () => {
+  const page = await newPage('first tap', PHONE);
+  await page.goto(`${APP}/c/${A.slug}`);
+  const welcome = page.locator('[data-card-welcome]');
+  await welcome.waitFor();
+  const photo = welcome.getByRole('img', { name: A.name });
+  const view = welcome.getByRole('button', { name: `View ${A.name}’s card` });
+  assert.equal((await view.innerText()).trim(), 'View');
+  await page.waitForTimeout(900);
+  const [photoBox, titleBox, viewBox] = [await photo.boundingBox(), await welcome.getByRole('heading').boundingBox(), await view.boundingBox()];
+  assert.ok(photoBox.y + photoBox.height <= titleBox.y + 1 && titleBox.y < viewBox.y, 'photo, then name, then View');
+  assert.ok(photoBox.width >= 120, 'the photo is large');
+  assert.ok(viewBox.y + viewBox.height <= 844, 'View shows without scrolling');
+  const text = await welcome.innerText();
+  assert.match(text, /Hi, I’m Ananya Sharma/);
+  assert.doesNotMatch(text, /visit|Enter|experience/i);
+  assert.deepEqual(await welcome.getByRole('listitem').allInnerTexts(), ['Save', 'WhatsApp', 'Call', 'Pay']);
+  await shot(page, 'card-welcome');
+
+  await view.click();
+  await welcome.waitFor({ state: 'detached' });
+  await page.getByRole('heading', { name: A.name, level: 1 }).waitFor();
+  await shot(page, 'card-opened', true);
+  await page.reload();
+  await page.getByRole('heading', { name: A.name, level: 1 }).waitFor();
+  await page.waitForTimeout(700);
+  assert.equal(await welcome.count(), 0, 'the welcome does not come back on every reload');
+  assert.doesNotMatch(await page.locator('body').innerText(), /visit #/i);
+
+  const again = await page.context().newPage();
+  await again.goto(`${APP}/c/${A.slug}`);
+  await again.locator('[data-card-welcome]').getByText('Good to see you again').waitFor();
+  await again.keyboard.press('Escape');
+  await again.locator('[data-card-welcome]').waitFor({ state: 'detached' });
+  await page.context().close();
+});
+
+await step('the welcome’s Pay shortcut opens the card at the UPI code; small phones can reach everything', async () => {
+  const page = await newPage('small phone', { ...PHONE, viewport: { width: 320, height: 568 } });
+  await page.goto(`${APP}/c/${A.slug}?to=Rohan`);
+  const welcome = page.locator('[data-card-welcome]');
+  await welcome.getByText('Hi Rohan, I’m Ananya Sharma').waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'no sideways scrolling');
+  await shot(page, 'card-welcome-small');
+  await welcome.getByRole('link', { name: 'Pay' }).click();
+  await welcome.waitFor({ state: 'detached' });
+  await page.waitForTimeout(1200);
+  const box = await page.locator('#upi-pay-heading').boundingBox();
+  assert.ok(box.y > 0 && box.y < 568, 'the payment part is on screen');
+  await page.context().close();
+});
+
+await step('Connect Back: the visitor’s details ring the bell and show under Leads', async () => {
+  const page = await visitCard();
+  await page.getByRole('button', { name: /Connect Back/ }).first().click();
+  const drawer = page.locator('form').filter({ hasText: 'WhatsApp Number' });
+  await drawer.getByLabel('Your Name').fill('Rohan Iyer');
+  await drawer.getByLabel('WhatsApp Number').fill('+91 91234 56789');
+  await drawer.getByRole('button', { name: /Submit Connection/ }).click();
+  await page.getByText(/received your details/).waitFor();
+  await page.context().close();
+  await reachesDashboard({ rings: /Rohan Iyer/, tab: 'leads', shows: 'Rohan Iyer' });
+});
+
+await step('Share Requirements: rings the bell and shows under Leads', async () => {
+  const page = await visitCard();
+  await page.getByRole('button', { name: 'Share Requirements' }).click();
+  await page.getByPlaceholder('Your name', { exact: true }).fill('Divya Menon');
+  await page.getByPlaceholder('Phone / WhatsApp', { exact: true }).fill('+91 90000 11111');
+  await page.getByPlaceholder('What do you need?').fill('Wedding saris');
+  await page.getByPlaceholder(/Project scope/).fill('Twelve saris by March');
+  await page.getByRole('button', { name: 'Submit requirement brief' }).click();
+  await page.getByText(/received your structured requirement/).waitFor();
+  await page.context().close();
+  await reachesDashboard({ rings: /Divya Menon/, tab: 'leads', shows: 'Divya Menon' });
+});
+
+await step('Book a meeting: off until the member turns it on; then it rings the bell and shows under Bookings', async () => {
+  const before = await visitCard();
+  assert.equal(await before.locator('#book-meeting-heading').count(), 0);
+  await before.context().close();
+  await member.goto(`${APP}/dashboard?tab=bookings`);
+  await member.getByRole('checkbox', { name: 'Booking paused' }).check();
+  await member.getByRole('button', { name: /Save/ }).first().click();
+  await member.waitForTimeout(1200);
+
+  const page = await visitCard();
+  const form = page.locator('section').filter({ has: page.locator('#book-meeting-heading') });
+  await form.scrollIntoViewIfNeeded();
+  await form.locator('button').filter({ hasText: /\d{1,2}:\d{2}/ }).first().click();
+  await form.getByPlaceholder('Your name *').fill('Karthik Rao');
+  await form.getByPlaceholder('Phone / WhatsApp *').fill('+91 90000 22222');
+  await form.getByRole('checkbox').check();
+  await form.getByRole('button', { name: 'Confirm Meeting Request' }).click();
+  await form.getByPlaceholder('Your name *').waitFor({ state: 'detached' });
+  await page.context().close();
+  await reachesDashboard({ rings: /Karthik Rao/, tab: 'bookings', shows: 'Karthik Rao' });
+});
+
+const quick = [
+  { button: 'Handshake', name: 'Leela Das', note: null, tab: 'arcade', rings: /Digital handshake from Leela Das/ },
+  { button: 'Callback', name: 'Mohan Lal', note: 'Price list', tab: 'ops', rings: /Callback requested by Mohan Lal/ },
+  { button: 'Appreciate', name: 'Nisha Paul', note: 'Beautiful work, thank you!', tab: 'identity', rings: /appreciation note from Nisha Paul/ },
+  { button: 'Waitlist', name: 'Omar Sheikh', note: 'Banarasi range', tab: 'ops', rings: /Waitlist signup: Banarasi range/ },
+];
+for (const item of quick) {
+  await step(`${item.button}: rings the bell and shows on the dashboard`, async () => {
+    const page = await visitCard();
+    await page.getByRole('button', { name: item.button, exact: true }).click();
+    const form = page.locator('form').filter({ has: page.getByRole('button', { name: `Send to ${A.name}` }) });
+    await form.getByPlaceholder('Your name', { exact: true }).fill(item.name);
+    await form.getByPlaceholder('Phone / WhatsApp').fill('+91 90000 33333');
+    if (item.note) await form.locator('textarea').fill(item.note);
+    await form.getByRole('button', { name: `Send to ${A.name}` }).click();
+    await form.locator('.bg-emerald-500\\/15').waitFor();
+    await page.context().close();
+    await reachesDashboard({ rings: item.rings, tab: item.tab, shows: item.name });
+  });
+}
+
+await step('a message that could not be saved is never reported as sent', async () => {
+  const page = await visitCard();
+  page.expectErrors = true;
+  for (const [button, table, note] of [['Appreciate', 'appreciation_notes', 'Lovely silk'], ['Waitlist', 'product_waitlist', 'Bridal range'], ['Callback', 'callback_requests', 'Call me']]) {
+    const before = (await bell()).length;
+    await failNext('POST', `/rest/v1/${table}$`);
+    await page.getByRole('button', { name: button, exact: true }).click();
+    const form = page.locator('form').filter({ has: page.getByRole('button', { name: `Send to ${A.name}` }) });
+    await form.getByPlaceholder('Your name', { exact: true }).fill('Lost Visitor');
+    await form.getByPlaceholder('Phone / WhatsApp').fill('+91 90000 44444');
+    await form.locator('textarea').fill(note);
+    await form.getByRole('button', { name: `Send to ${A.name}` }).click();
+    await form.locator('.bg-red-500\\/15').waitFor({ timeout: 6000 }).catch(() => assert.fail(`${button} said it was sent`));
+    assert.equal((await bell()).length, before, `${button} does not ring the bell for something that was lost`);
+    await page.getByRole('button', { name: button, exact: true }).click();
+  }
+  await page.context().close();
+});
+
+await step('an approved appreciation appears on the card', async () => {
+  await member.goto(`${APP}/dashboard?tab=identity`);
+  await member.getByRole('button', { name: /Approve/ }).first().click();
+  await member.waitForTimeout(800);
+  const page = await visitCard();
+  await page.getByText('Beautiful work, thank you!').waitFor();
+  await page.context().close();
+});
+
+await step('waiting room and support pages: a token and a ticket reach the dashboard', async () => {
+  const page = await newPage('guest', PHONE);
+  await page.goto(`${APP}/room/${A.slug}`);
+  await page.getByPlaceholder('Your name').fill('Priya Nair');
+  await page.getByRole('button', { name: 'Get Queue Token' }).click();
+  await page.waitForTimeout(700);
+  await reachesDashboard({ rings: /Queue #01: Priya Nair/, tab: 'ops', shows: 'Priya Nair' });
+
+  await page.goto(`${APP}/support/${A.slug}`);
+  await page.getByPlaceholder('Your name').fill('Qadir Ali');
+  await page.getByPlaceholder('Phone or email').fill('+91 90000 55555');
+  await page.getByPlaceholder('Subject').fill('Border thread came loose');
+  await page.getByPlaceholder(/Describe your service/).fill('One sari needs a small repair.');
+  await page.getByRole('button', { name: 'Submit Service Request' }).click();
+  await page.getByText(/SRV-[0-9A-F]{6}/).first().waitFor();
+  await page.context().close();
+  await reachesDashboard({ rings: /Border thread came loose/, tab: 'ops', shows: 'Border thread came loose' });
+});
+
+await step('sharing a live location reaches the dashboard', async () => {
+  const context = await browser.newContext({ ...PHONE, geolocation: { latitude: 13.0827, longitude: 80.2707 }, permissions: ['geolocation'] });
+  const page = await context.newPage();
+  await page.goto(`${APP}/c/${A.slug}`);
+  await page.getByRole('button', { name: `View ${A.name}’s card` }).click();
+  await page.locator('[data-card-welcome]').waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: 'Share My Location' }).click();
+  await page.locator('section').filter({ hasText: 'Live Location Sharing' }).getByPlaceholder('Your name').fill('Ravi Kumar');
+  await page.getByRole('button', { name: 'Allow GPS & Share My Location' }).click();
+  await page.waitForTimeout(1500);
+  await context.close();
+  await reachesDashboard({ rings: /Ravi Kumar/, tab: 'locations', shows: 'Ravi Kumar' });
+});
+
+await step('Save Contact gives a contact file, and card taps are counted for the owner', async () => {
+  const res = await member.request.get(`${APP}/c/${A.slug}/vcard`);
+  assert.equal(res.status(), 200);
+  assert.match(await res.text(), /BEGIN:VCARD[\s\S]*Ananya Sharma/);
+  const [{ views }] = await mockSql(`select coalesce(sum(views), 0)::int as views from public.card_view_stats where tenant_id = $1`, [tenant.id]);
+  assert.ok(views > 5, `taps are counted (${views})`);
+});
+
+await step('a request for a new card from the website reaches the owner’s admin console', async () => {
+  const res = await owner.request.post(`${APP}/api/public/card-request`, {
+    data: { full_name: 'Sana Mirza', owner_email: 'sana@mirza.example', phone: '+91 90000 66666', business_name: 'Mirza Foods', requested_slug: 'sana' },
+  });
+  assert.ok(res.ok(), await res.text());
+  await owner.goto(`${APP}/owner`);
+  await owner.getByRole('link', { name: /request/i }).first().waitFor();
+  await owner.goto(`${APP}/owner/requests`);
+  await owner.getByText('Sana Mirza').first().waitFor();
+});
+
+await step('the owner’s admin console counts what happened on the card, without naming visitors; an owner reaches it from their dashboard', async () => {
+  await owner.goto(`${APP}/owner`);
+  const activity = owner.getByRole('region', { name: 'Activity on every card' });
+  const row = activity.getByRole('listitem').filter({ hasText: A.name });
+  const text = await row.innerText();
+  for (const kind of ['1 shared details', '1 requirement', '1 meeting request', '1 handshake', '1 callback', '1 appreciation', '1 waitlist sign-up', '1 queue token', '1 support ticket', '1 location shared']) {
+    assert.ok(text.includes(kind), `${kind} is counted: ${text}`);
+  }
+  assert.match(text, /\d+ views/);
+  assert.doesNotMatch(await activity.innerText(), /Rohan|Divya|Karthik|Leela|Mohan|Nisha|Omar|Priya|Qadir|Ravi/);
+  await shot(owner, 'owner-activity');
+  assert.equal(await member.request.get(`${APP}/dashboard`).then(async (r) => (await r.text()).includes('href="/owner"')), false, 'a member sees no link to the console');
+  await signedInOwnerCard();
+  await owner.goto(`${APP}/dashboard`);
+  await owner.getByRole('link', { name: /Owner console/ }).click();
+  await owner.waitForURL('**/owner');
+});
+
+const TABS = ['card', 'signature', 'background', 'catalog', 'leads', 'bookings', 'quotes', 'ops', 'identity', 'arcade', 'growth', 'network', 'events', 'trust', 'vault', 'privacy', 'contacts', 'notes', 'locations', 'wallets', 'search'];
+await step(`all ${TABS.length} dashboard pages open without an error`, async () => {
+  const broken = [];
+  for (const tab of TABS) {
+    const before = pageErrors.length;
+    const res = await member.goto(`${APP}/dashboard?tab=${tab}`);
+    const text = await member.locator('body').innerText();
+    if (res.status() !== 200 || pageErrors.length > before || /Application error|(settings|cards|viewer) (is |are )?(temporarily )?unavailable|Something went wrong/i.test(text)) broken.push(`${tab} (${res.status()} ${pageErrors.slice(before).join('; ')})`);
+  }
+  assert.equal(broken.join(', '), '');
+});
+
+const OWNER_PAGES = ['/owner', '/owner/requests', '/owner/clients', '/owner/cards', '/owner/saas', '/owner/security', '/owner/hardware', '/owner/integrations', '/owner/experience', '/owner/shop', '/owner/support', '/admin/encode'];
+await step(`all ${OWNER_PAGES.length} owner pages open for the owner, and a member cannot open them`, async () => {
+  const broken = [];
+  for (const path of OWNER_PAGES) {
+    const before = pageErrors.length;
+    const res = await owner.goto(`${APP}${path}`);
+    const text = await owner.locator('body').innerText();
+    if (res.status() !== 200 || pageErrors.length > before || new URL(owner.url()).pathname !== path || /Application error|Something went wrong/i.test(text)) broken.push(`${path} (${res.status()} at ${owner.url()} ${pageErrors.slice(before).join('; ')})`);
+    const denied = await member.request.get(`${APP}${path}`, { maxRedirects: 0 });
+    if (denied.status() === 200 && !/not found|only|404/i.test(await denied.text())) broken.push(`${path} may be open to members`);
+  }
+  assert.equal(broken.join(', '), '');
+});
+
+const PUBLIC_PAGES = [`/passport/${A.slug}`, `/recap/${A.slug}`, `/room/${A.slug}`, `/support/${A.slug}`, `/thanks/${A.slug}?name=Rohan&action=callback`, '/opportunities', '/network', '/privacy/my-data', '/request', '/shop', '/directory', '/bulk-orders', '/contact', '/activate'];
+await step('the public pages linked from a card open on a phone without an error or sideways scrolling', async () => {
+  const page = await newPage('public', PHONE);
+  const broken = [];
+  for (const path of PUBLIC_PAGES) {
+    const before = pageErrors.length;
+    const res = await page.goto(`${APP}${path}`);
+    const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    if (res.status() !== 200 || pageErrors.length > before) broken.push(`${path} ${res.status()}`);
+    if (wide > 1) broken.push(`${path} is ${wide}px too wide`);
+  }
+  await page.context().close();
+  assert.equal(broken.join(', '), '');
+});
+
+await step('no page threw an error along the way', async () => assert.equal([...new Set(pageErrors)].join(' | '), ''));
+
+await browser.close();
+console.log(`\n${passed} passed, ${failed} failed`);
+if (problems.length) console.log(problems.map((p) => `  - ${p}`).join('\n'));
+process.exit(failed ? 1 : 0);

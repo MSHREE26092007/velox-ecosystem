@@ -1,8 +1,8 @@
-import { after, NextResponse, type NextRequest } from 'next/server';
-import { recordCardView } from '@/lib/platform/card-stats';
+import { NextResponse, type NextRequest } from 'next/server';
 import { getControlPlaneAdmin } from '@/lib/platform/control-plane';
 import { decryptSecret } from '@/lib/platform/crypto';
 import { getSessionUser } from '@/lib/platform/session';
+import { NFC_SOURCE_SUFFIX } from '@/lib/validators/velox';
 import { attachDashboardUnlockCookie, attachTapPassCookie, loadNfcSecurityPolicy } from '@/lib/platform/tap-gate';
 import { verifyNtag424SunTap } from '@/lib/security/ntag424';
 
@@ -86,12 +86,10 @@ export async function GET(request: NextRequest) {
     .update({ last_counter: counter, last_verified_at: new Date().toISOString() })
     .eq('id', keyRow.id);
 
-  after(() => recordCardView(String(tenant.id), 'nfc').catch(() => undefined));
-
   const isCardOwnerSession = Boolean(signedInUser && tenant.owner_user_id && signedInUser.id === String(tenant.owner_user_id));
   const wantDashboard = isCardOwnerSession && url.searchParams.get('dest') === 'dashboard';
 
-  const response = NextResponse.redirect(new URL(wantDashboard ? '/dashboard' : `/c/${tenant.slug}`, request.url), 307);
+  const response = NextResponse.redirect(new URL(wantDashboard ? '/dashboard' : `/c/${tenant.slug}${NFC_SOURCE_SUFFIX}`, request.url), 307);
   response.headers.set('Cache-Control', 'no-store');
   attachTapPassCookie(response, {
     slug: String(tenant.slug),

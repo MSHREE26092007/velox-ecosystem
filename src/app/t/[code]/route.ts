@@ -1,13 +1,12 @@
-import { after, NextResponse, type NextRequest } from 'next/server';
+import { NextResponse, type NextRequest } from 'next/server';
 import { getCardCode } from '@/lib/platform/card-codes';
-import { recordCardView } from '@/lib/platform/card-stats';
 import { getControlPlaneAdmin } from '@/lib/platform/control-plane';
 import { decryptSecret } from '@/lib/platform/crypto';
 import { getControlPlaneEnv } from '@/lib/platform/env';
 import { getSessionUser } from '@/lib/platform/session';
 import { attachDashboardUnlockCookie, attachTapPassCookie, loadNfcSecurityPolicy } from '@/lib/platform/tap-gate';
 import { constantTimeMatch } from '@/lib/security/tap-gate';
-import { normalizeCardCode } from '@/lib/validators/velox';
+import { NFC_SOURCE_SUFFIX, normalizeCardCode } from '@/lib/validators/velox';
 
 export const dynamic = 'force-dynamic';
 
@@ -72,14 +71,14 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         return go(`/lost/${code}`);
       }
       ownerUserId = tenantRow?.owner_user_id ? String(tenantRow.owner_user_id) : null;
-      after(() => recordCardView(card.tenant_id!, 'nfc').catch(() => undefined));
     }
 
     const signedInUser = ownerUserId ? await getSessionUser().catch(() => null) : null;
     const isCardOwnerSession = Boolean(signedInUser && ownerUserId && signedInUser.id === ownerUserId);
     const wantDashboard = isCardOwnerSession && request.nextUrl.searchParams.get('dest') === 'dashboard';
 
-    const response = go(wantDashboard ? '/dashboard' : `/c/${card.member_slug}`);
+    // The card page counts the visit, once, and leaves out previews and the member's own taps.
+    const response = go(wantDashboard ? '/dashboard' : `/c/${card.member_slug}${NFC_SOURCE_SUFFIX}`);
     attachTapPassCookie(response, {
       slug: card.member_slug,
       method: 'card_code',

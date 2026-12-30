@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { CheckCircle2, Fingerprint, Loader2, ShieldCheck, Trash2 } from 'lucide-react';
+import { formatDate } from '@/lib/format';
 
 type PasskeyRow = {
   id: string;
@@ -225,8 +226,8 @@ export function PasskeySecurityPanel({ heading = 'Biometric Passkey Lock (Face I
               <div>
                 <p className="font-semibold text-white">{pk.device_label}</p>
                 <p className="text-zinc-500">
-                  {pk.algorithm === -7 ? 'ES256 (P-256)' : 'RS256'} · Added {new Date(pk.created_at).toLocaleDateString('en-IN')}
-                  {pk.last_used_at ? ` · Last used ${new Date(pk.last_used_at).toLocaleDateString('en-IN')}` : ''}
+                  {pk.algorithm === -7 ? 'ES256 (P-256)' : 'RS256'} · Added {formatDate(pk.created_at)}
+                  {pk.last_used_at ? ` · Last used ${formatDate(pk.last_used_at)}` : ''}
                 </p>
               </div>
               <button

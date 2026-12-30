@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { CreditCard, Database, Download, Inbox, MessageSquare, Search, ShoppingBag } from 'lucide-react';
+import { Activity, CreditCard, Database, Download, Inbox, MessageSquare, Search, ShoppingBag } from 'lucide-react';
 import { CopyPortalLinkButton } from '@/components/owner/CopyPortalLinkButton';
 import { StateBadge } from '@/components/owner/StateBadge';
 import { SupportLogList } from '@/components/owner/SupportLogList';
@@ -7,6 +7,7 @@ import { SupportSearch } from '@/components/owner/SupportSearch';
 import { PlatformSetupNotice } from '@/components/ui/AuthShell';
 import { getCustomerPortalUrl } from '@/lib/ecosystem';
 import { formatBytes, formatDateTime, formatDay } from '@/lib/format';
+import { ACTIVITY_DAYS, loadCardActivity } from '@/lib/platform/card-clients';
 import { countPendingCardRequests } from '@/lib/platform/card-requests';
 import { countTenantsByState, searchTenants } from '@/lib/platform/control-plane';
 import { getControlPlaneEnv, getTenantDatabaseMode, missingPlatformSettings } from '@/lib/platform/env';
@@ -63,7 +64,7 @@ export default async function OwnerConsolePage({ searchParams }: { searchParams:
   const { q = '' } = await searchParams;
   const query = q.trim().slice(0, 120);
 
-  const [tenants, counts, accessLog, newMessages, openOrders, cardOwner, pendingRequests] = await Promise.all([
+  const [tenants, counts, accessLog, newMessages, openOrders, cardOwner, pendingRequests, activity] = await Promise.all([
     searchTenants(query, 100),
     countTenantsByState(),
     recentSupportAccess(10),
@@ -79,6 +80,10 @@ export default async function OwnerConsolePage({ searchParams }: { searchParams:
     countPendingCardRequests().catch((error) => {
       console.error('[velox] counting card requests failed:', error);
       return 0;
+    }),
+    loadCardActivity().catch((error) => {
+      console.error('[velox] loading card activity failed:', error);
+      return null;
     }),
   ]);
   const pendingApprovals = counts.waiting_for_owner ?? 0;
@@ -211,6 +216,45 @@ export default async function OwnerConsolePage({ searchParams }: { searchParams:
               </p>
             </div>
           ))}
+        </section>
+
+        <section aria-labelledby="card-activity-heading" className="rounded-3xl border border-emerald-500/30 bg-zinc-900/70 p-5 sm:p-6">
+          <h2 id="card-activity-heading" className="flex items-center gap-2 text-base font-bold text-white">
+            <Activity className="h-4 w-4 text-emerald-400" />
+            Activity on every card
+          </h2>
+          <p className="mt-1 text-xs text-zinc-400">
+            The last {ACTIVITY_DAYS} days. Visitors’ names and messages stay on each member’s own dashboard.
+          </p>
+          {activity ? (
+            <>
+              <dl className="mt-4 grid grid-cols-3 gap-3">
+                {([['Card views', activity.totals.views], ['NFC taps', activity.totals.taps], ['Visitor messages', activity.totals.messages]] as const).map(([label, value]) => (
+                  <div key={label} className="rounded-2xl border border-zinc-800 bg-zinc-950/60 p-3 sm:p-4">
+                    <dt className="text-[11px] text-zinc-400">{label}</dt>
+                    <dd className="mt-1 font-mono text-2xl font-bold text-white">{value.toLocaleString('en-IN')}</dd>
+                  </div>
+                ))}
+              </dl>
+              <ul className="mt-3 divide-y divide-zinc-800">
+                {activity.cards.slice(0, 20).map((card) => (
+                  <li key={card.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3 text-xs">
+                    <div className="min-w-0">
+                      <Link href={`/owner/t/${card.id}`} className="font-semibold text-white hover:text-emerald-300">{card.full_name}</Link>
+                      <p className="break-words text-zinc-400">{card.kinds.join(' · ') || 'No messages yet'}</p>
+                    </div>
+                    <p className="text-zinc-400">
+                      {card.views} {card.views === 1 ? 'view' : 'views'} · {card.taps} {card.taps === 1 ? 'tap' : 'taps'} · last on {formatDay(card.lastDay)}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+              {activity.cards.length > 20 ? <p className="mt-2 text-xs text-zinc-400">Showing the 20 most recent of {activity.cards.length} active cards.</p> : null}
+              {activity.cards.length === 0 ? <p className="mt-3 text-xs text-zinc-400">No card has been opened yet. Views and taps show here as they happen.</p> : null}
+            </>
+          ) : (
+            <p className="mt-3 text-xs text-amber-200">Card activity could not be loaded. Reload the page to try again.</p>
+          )}
         </section>
 
         <section className="rounded-3xl border border-zinc-800/90 bg-zinc-900/70 p-5 sm:p-6">
