@@ -13,6 +13,7 @@ import {
   updateTenantRecord,
   type TenantWithSecret,
 } from '@/lib/platform/control-plane';
+import { alertOwner } from '@/lib/platform/email-alerts';
 import { DEFAULT_TENANT_REGION, getProvisioningBase, getTenantDatabaseMode } from '@/lib/platform/env';
 import {
   advanceProvisioning,
@@ -128,6 +129,7 @@ export async function createWorkspaceAction(input: unknown): Promise<ActionResul
     }
 
     await syncPendingSubmission(tenant, values, user.id);
+    alertOwner({ title: `New customer waiting for approval: ${tenant.full_name}`, body: tenant.business_name, href: '/owner/clients?view=pending' });
     revalidatePath('/owner');
     revalidatePath('/owner/clients');
     revalidatePath('/owner/support');

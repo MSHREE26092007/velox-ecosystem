@@ -2,6 +2,7 @@
 
 import { todayInIndia } from '@/lib/format';
 import { runAction } from '@/lib/platform/action-result';
+import { alertOwner } from '@/lib/platform/email-alerts';
 import { enforceRateLimit } from '@/lib/platform/rate-limit';
 import { getSessionUser } from '@/lib/platform/session';
 import { createBulkQuote } from '@/lib/platform/support-inbox';
@@ -17,6 +18,7 @@ export async function sendBulkQuoteAction(input: BulkQuoteInput & { website?: st
     const values = bulkQuoteSchema(todayInIndia()).parse(input);
     const user = await getSessionUser();
     await createBulkQuote(values, user?.id ?? null);
+    alertOwner({ title: `Quote request from ${values.company}`, body: `${values.card_count} cards, asked for by ${values.name}`, href: '/owner/support' });
     return null;
   });
 }

@@ -226,7 +226,10 @@ The owner console lets you:
 - connect a member's own database (see [Members' own databases](#members-own-databases));
 - create and write **pre-written cards** (section 6);
 - run the **card shop**: products, UPI details and orders (section 7);
-- answer **messages** from the Contact us page, and set the contact details it shows (section 9).
+- answer **messages** from the Contact us page, and set the contact details it shows (section 9);
+- get **email alerts** (`/owner/alerts`) for messages on your own cards, shop orders and payments, card requests, new
+  customers and Contact us messages. They are sent from your own Gmail with an app password, which is stored encrypted
+  with `TENANT_SECRETS_KEY`. At most 30 go out per hour, because Gmail limits how many emails an account sends a day.
 
 Every owner action on a member is written to `support_access_log` before it runs: searches inside member
 workspaces, setup retries, suspend and reactivate, switching or unlinking a member's Velox card, connecting their

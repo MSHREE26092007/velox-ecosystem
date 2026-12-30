@@ -1,5 +1,7 @@
+import { VISITOR_MESSAGE_KINDS } from '@/lib/card-activity';
 import { evaluateBadges, type AchievementBadge } from '@/lib/experience/gamification';
 import { getControlPlaneAdmin } from '@/lib/platform/control-plane';
+import { alertOwner } from '@/lib/platform/email-alerts';
 import { isSharedTenant } from '@/lib/platform/tenant-db';
 import type { TenantRecord } from '@/types/platform';
 
@@ -33,6 +35,9 @@ export async function notifyTenant(params: {
     if (error) console.error('[velox] notification insert failed:', error.message);
   } catch (err) {
     console.error('[velox] notification insert failed:', err);
+  }
+  if (VISITOR_MESSAGE_KINDS.includes(params.kind)) {
+    alertOwner({ title: params.title, body: params.body, href: params.href ?? '/dashboard' }, params.tenantId);
   }
 }
 
