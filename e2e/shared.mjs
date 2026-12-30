@@ -992,7 +992,11 @@ await step('card shop: publish a catalog for enquiries and enable checkout by sa
   await shopper.context().close();
 });
 
-await step('card shop: a member orders 2 cards, pays by UPI and enters the reference number', async () => {
+await step('card shop: a member orders 2 cards, pays by UPI and enters the reference number; the owner gets an email for each', async () => {
+  await pageA.goto(`${APP}/owner/alerts`);
+  await pageA.getByLabel('Gmail app password').fill('abcdefghijklmnop');
+  await pageA.getByRole('button', { name: 'Turn on and send a test email' }).click();
+  await pageA.getByRole('heading', { name: 'Alerts are on' }).waitFor({ timeout: 15000 });
   await pageB.goto(`${APP}/shop`);
   const more = pageB.getByRole('button', { name: 'One more Velox PVC NFC card' });
   await more.click();
@@ -1049,6 +1053,10 @@ await step('card shop: a member orders 2 cards, pays by UPI and enters the refer
   await pageA.getByText('No confirmed shop purchases yet.').waitFor({ timeout: 10000 });
   const [paid] = await mockSql(`select status, payment_reference from public.shop_orders where id = $1`, [firstOrderId]);
   assert.deepEqual(paid, { status: 'payment_submitted', payment_reference: '432109876543' });
+  const mails = (await (await fetch('http://localhost:54321/__mock/mail')).json()).map((mail) => mail.raw);
+  assert.ok(mails.some((raw) => raw.includes(`Subject: Velox: New order VC-1001 from ${B.name}`)), 'an email for the order');
+  assert.ok(mails.some((raw) => raw.includes('Subject: Velox: Payment entered for order VC-1001')), 'an email for the payment');
+  assert.ok(!mails.some((raw) => raw.includes('432109876543')), 'the payment reference stays on the site');
   assert.equal((await pageA.request.get(`${APP}/shop/orders/${firstOrderId}`)).status(), 404, 'nobody else can open the order');
 });
 

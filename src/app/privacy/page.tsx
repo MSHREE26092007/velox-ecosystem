@@ -234,6 +234,10 @@ export default function PrivacyPolicyPage() {
               <li>To take, check and deliver card orders, and to keep our accounts.</li>
               <li>To link Velox cards to card pages and show members how often their card was viewed.</li>
               <li>To send password-reset emails when you ask for one.</li>
+              <li>
+                To email our own team when you order cards, ask for a card, send your card details or contact us, and
+                when a visitor leaves a message on one of our own cards. The email has the name and a short summary.
+              </li>
               <li>To help you when you contact support.</li>
               <li>To keep the service secure and to stop spam and abuse.</li>
             </List>
@@ -305,7 +309,8 @@ export default function PrivacyPolicyPage() {
               </li>
               <li>
                 Service providers that run the service for us: Supabase (databases, sign-in, file storage and
-                emails), Vercel (website hosting) and Google (only if you choose Google sign-in).
+                emails), Vercel (website hosting) and Google (Gmail, which sends our emails, and Google sign-in if you
+                choose it).
               </li>
               <li>
                 Search engines: card pages are not hidden from search engines. Cards listed in the directory are

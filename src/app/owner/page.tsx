@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { Activity, CreditCard, Database, Download, Inbox, MessageSquare, Search, ShoppingBag } from 'lucide-react';
+import { Activity, BellRing, CreditCard, Database, Download, Inbox, MessageSquare, Search, ShoppingBag } from 'lucide-react';
 import { CopyPortalLinkButton } from '@/components/owner/CopyPortalLinkButton';
 import { StateBadge } from '@/components/owner/StateBadge';
 import { SupportLogList } from '@/components/owner/SupportLogList';
@@ -10,6 +10,7 @@ import { formatBytes, formatDateTime, formatDay } from '@/lib/format';
 import { ACTIVITY_DAYS, loadCardActivity, loadMemberAccounts } from '@/lib/platform/card-clients';
 import { countPendingCardRequests } from '@/lib/platform/card-requests';
 import { countTenantsByState, searchTenants } from '@/lib/platform/control-plane';
+import { getAlertStatus } from '@/lib/platform/email-alerts';
 import { getControlPlaneEnv, getTenantDatabaseMode, missingPlatformSettings } from '@/lib/platform/env';
 import { missingPlatformSettingsNow } from '@/lib/platform/platform-settings';
 import { requirePlatformAdmin, showCardTools } from '@/lib/platform/session';
@@ -70,7 +71,7 @@ export default async function OwnerConsolePage({ searchParams }: { searchParams:
   const { q = '' } = await searchParams;
   const query = q.trim().slice(0, 120);
 
-  const [tenants, counts, accessLog, newMessages, openOrders, cardOwner, pendingRequests, activity, accounts] = await Promise.all([
+  const [tenants, counts, accessLog, newMessages, openOrders, cardOwner, pendingRequests, activity, accounts, alerts] = await Promise.all([
     searchTenants(query, 100),
     countTenantsByState(),
     recentSupportAccess(10),
@@ -93,6 +94,10 @@ export default async function OwnerConsolePage({ searchParams }: { searchParams:
     }),
     loadMemberAccounts().catch((error) => {
       console.error('[velox] loading sign-ins failed:', error);
+      return null;
+    }),
+    getAlertStatus().catch((error) => {
+      console.error('[velox] loading the email alert settings failed:', error);
       return null;
     }),
   ]);
@@ -170,6 +175,18 @@ export default async function OwnerConsolePage({ searchParams }: { searchParams:
               Support inbox
               {newMessages ? (
                 <span className="rounded-full bg-emerald-500 px-1.5 py-0.5 text-[10px] font-bold text-zinc-950">{newMessages} new</span>
+              ) : null}
+            </Link>
+            <Link
+              href="/owner/alerts"
+              className="inline-flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:bg-zinc-800"
+            >
+              <BellRing className="h-4 w-4 text-emerald-400" />
+              Email alerts
+              {alerts ? (
+                <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold text-zinc-950 ${alerts.state === 'on' && !alerts.problem ? 'bg-emerald-500' : 'bg-amber-400'}`}>
+                  {alerts.problem ? 'check' : { on: 'on', off: 'paused', 'not-set-up': 'set up' }[alerts.state]}
+                </span>
               ) : null}
             </Link>
           </nav>

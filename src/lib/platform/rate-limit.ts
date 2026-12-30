@@ -74,3 +74,8 @@ export async function enforceRateLimit(bucket: string, limit: number, windowMs: 
     throw new RateLimitError(result.retryAfterSeconds);
   }
 }
+
+/** The same shared counter for something the whole site does, whoever asked for it. */
+export async function withinSiteLimit(bucket: string, limit: number, windowMs: number): Promise<boolean> {
+  return (await consumeRateLimit({ store: sharedSupabaseStore, bucket, ip: 'site', limit, windowMs: assertValidWindowMs(windowMs) })).allowed;
+}

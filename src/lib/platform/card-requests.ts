@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { readCardLinks } from '@/lib/card-links';
 import { getControlPlaneAdmin, isPlatformAdmin, isSlugTaken } from '@/lib/platform/control-plane';
+import { alertOwner } from '@/lib/platform/email-alerts';
 import { DEFAULT_TENANT_REGION, getProvisioningBase } from '@/lib/platform/env';
 import { dispatchWebhookEvent, logAudit } from '@/lib/platform/saas';
 import { ActionError } from '@/lib/platform/session';
@@ -166,6 +167,7 @@ export async function createPublicCardRequest(
     return { ok: false, status: 500, error: 'Could not save your request. Please try again.' };
   }
 
+  alertOwner({ title: `New card request from ${input.full_name}`, body: input.business_name, href: '/owner/requests' });
   await Promise.all([
     logAudit({
       actorLabel: input.owner_email,
