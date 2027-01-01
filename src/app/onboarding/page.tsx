@@ -132,7 +132,7 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
             <div role="status" className="flex items-start gap-3 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-4 text-xs leading-relaxed text-emerald-100">
               <MailCheck className="mt-0.5 h-5 w-5 shrink-0 text-emerald-300" />
               <p>
-                <strong className="text-white">A confirmation email is on its way</strong> to <span className="break-all">{user.email}</span>. If you don’t see it, look in Spam.
+                <strong className="text-white">A confirmation email is on its way</strong> to <span className="break-words">{user.email}</span>. If you don’t see it, look in Spam.
               </p>
             </div>
           ) : null}

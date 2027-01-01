@@ -162,7 +162,7 @@ export default async function RequestCardPage() {
           ) : (
             <section aria-label="Card request form" className={panel}>
               <p className="mb-5 text-sm text-zinc-300">
-                Signed in as <span className="break-all font-semibold text-white">{user.email}</span>
+                Signed in as <span className="break-words font-semibold text-white">{user.email}</span>
               </p>
               <OnboardingForm defaultName={name} withPhoto={withPhoto} />
             </section>
