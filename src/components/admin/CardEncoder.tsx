@@ -107,7 +107,7 @@ interface CardEncoderProps {
   initialProfileUnavailable?: string | null;
   initialTab?: StudioTab;
   pendingRequests?: number;
-  portalUrl?: string;
+  requestFormUrl: string;
 }
 
 export function CardEncoder({
@@ -119,7 +119,7 @@ export function CardEncoder({
   initialProfileUnavailable = null,
   initialTab = 'nfc',
   pendingRequests = 0,
-  portalUrl = 'https://velox-card-request.vercel.app',
+  requestFormUrl,
 }: CardEncoderProps) {
   const firstCard = initialCards.find((card) => card.id === initialId) ?? initialCards[0] ?? null;
   const abortRef = useRef<AbortController | null>(null);
@@ -504,7 +504,7 @@ export function CardEncoder({
           <BackButton href="/owner" />
           <div className="flex flex-wrap items-center gap-2">
             <Link
-              href="/owner/requests"
+              href="/owner/clients?view=pending"
               className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold ${
                 pendingRequests > 0
                   ? 'border-amber-400/60 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
@@ -528,7 +528,7 @@ export function CardEncoder({
               <CreditCard className="h-3.5 w-3.5 text-emerald-400" />
               Pre-written cards
             </Link>
-            <CopyPortalLinkButton url={portalUrl} label="Share form link" compact />
+            <CopyPortalLinkButton url={requestFormUrl} label="Share form link" compact />
           </div>
         </div>
 

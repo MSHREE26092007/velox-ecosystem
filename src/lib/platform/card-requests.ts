@@ -1,13 +1,10 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { readCardLinks } from '@/lib/card-links';
 import { getControlPlaneAdmin, isPlatformAdmin, isSlugTaken } from '@/lib/platform/control-plane';
-import { alertOwner } from '@/lib/platform/email-alerts';
 import { DEFAULT_TENANT_REGION, getProvisioningBase } from '@/lib/platform/env';
 import { dispatchWebhookEvent, logAudit } from '@/lib/platform/saas';
 import { ActionError } from '@/lib/platform/session';
-import { CARD_CODE_ALPHABET } from '@/lib/validators/velox';
 import {
-  cardRequestSchema,
   type CardRequestInput,
   type CardRequestRecord,
   type CardRequestStatus,
@@ -17,25 +14,11 @@ if (typeof window !== 'undefined') {
   throw new Error('src/lib/platform/card-requests is server-only.');
 }
 
+// Requests sent through the old form site, before people needed an account to ask for a card. New ones are
+// accounts waiting for approval (src/app/onboarding/actions.ts); nothing adds rows here any more.
+
 const REQUEST_COLUMNS =
   'id, reference_code, status, full_name, business_name, job_title, phone, whatsapp_number, owner_email, contact_email, bio, location, industry, upi_id, website_url, catalog_pdf_url, linkedin_handle, instagram_handle, links, requested_slug, notes, source, tenant_id, reviewed_by, reviewed_at, review_note, created_at, updated_at';
-
-const MAX_REQUESTS_PER_IP_PER_HOUR = 6;
-const MAX_PENDING_PER_EMAIL = 3;
-
-export function hashRequesterIp(rawIp: string): string {
-  const salt = process.env.TENANT_SECRETS_KEY?.slice(0, 16) || 'velox-request-salt';
-  return createHash('sha256').update(`${salt}:${rawIp.trim()}`).digest('hex').slice(0, 32);
-}
-
-function generateReferenceCode(): string {
-  const bytes = randomBytes(6);
-  let suffix = '';
-  for (let i = 0; i < 6; i += 1) {
-    suffix += CARD_CODE_ALPHABET[bytes[i] % CARD_CODE_ALPHABET.length];
-  }
-  return `VLX-${suffix}`;
-}
 
 function mapRow(row: Record<string, unknown>): CardRequestRecord {
   return {
@@ -59,140 +42,6 @@ export async function isRequestedSlugTaken(slug: string, exceptRequestId?: strin
   return (data ?? []).length > 0;
 }
 
-export async function createPublicCardRequest(
-  rawInput: unknown,
-  meta: { ip: string; source?: string }
-): Promise<{ ok: true; referenceCode: string; requestedSlug: string; status: 'pending' } | { ok: false; status: number; error: string }> {
-  const parsed = cardRequestSchema.safeParse(rawInput);
-  if (!parsed.success) {
-    return {
-      ok: false,
-      status: 400,
-      error: parsed.error.issues[0]?.message ?? 'Please check the form fields and try again.',
-    };
-  }
-  const input = parsed.data;
-
-  // Honeypot triggered: pretend success quietly so bots do not learn to bypass it.
-  if (input.company_fax && input.company_fax.trim().length > 0) {
-    return {
-      ok: true,
-      referenceCode: generateReferenceCode(),
-      requestedSlug: input.requested_slug,
-      status: 'pending',
-    };
-  }
-
-  const admin = getControlPlaneAdmin();
-  const ipHash = hashRequesterIp(meta.ip || 'unknown');
-  const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000).toISOString();
-
-  // DB-backed rate limits survive serverless cold starts.
-  const [{ count: ipCount, error: ipError }, { count: emailPendingCount, error: emailError }, { data: existingTenant }] =
-    await Promise.all([
-      admin
-        .from('card_requests')
-        .select('id', { count: 'exact', head: true })
-        .eq('ip_hash', ipHash)
-        .gte('created_at', oneHourAgo),
-      admin
-        .from('card_requests')
-        .select('id', { count: 'exact', head: true })
-        .eq('owner_email', input.owner_email)
-        .eq('status', 'pending'),
-      admin.from('tenants').select('id').ilike('owner_email', input.owner_email).limit(1).maybeSingle(),
-    ]);
-
-  if (ipError || emailError) {
-    console.error('[velox] card request rate limit check failed:', ipError?.message || emailError?.message);
-    return { ok: false, status: 503, error: 'Unable to submit right now. Please try again in a minute.' };
-  }
-
-  if ((ipCount ?? 0) >= MAX_REQUESTS_PER_IP_PER_HOUR) {
-    return { ok: false, status: 429, error: 'Too many requests from this device. Please wait an hour and try again.' };
-  }
-
-  if (existingTenant) {
-    return {
-      ok: false,
-      status: 409,
-      error: 'A Velox card already exists for this email address. Contact the Velox Connect team to update it.',
-    };
-  }
-
-  if ((emailPendingCount ?? 0) >= MAX_PENDING_PER_EMAIL) {
-    return {
-      ok: false,
-      status: 429,
-      error: 'You already have pending card requests under review. Please wait for founder approval or reach out on WhatsApp.',
-    };
-  }
-
-  if (await isRequestedSlugTaken(input.requested_slug)) {
-    return {
-      ok: false,
-      status: 409,
-      error: `The card address /c/${input.requested_slug} is already taken. Please pick another one.`,
-    };
-  }
-
-  const referenceCode = generateReferenceCode();
-  const { error: insertError } = await admin.from('card_requests').insert({
-    reference_code: referenceCode,
-    status: 'pending',
-    full_name: input.full_name,
-    business_name: input.business_name || null,
-    job_title: input.job_title || null,
-    phone: input.phone,
-    whatsapp_number: input.whatsapp_number || input.phone,
-    owner_email: input.owner_email,
-    contact_email: input.contact_email || input.owner_email,
-    bio: input.bio || null,
-    location: input.location || null,
-    industry: input.industry || null,
-    upi_id: input.upi_id || null,
-    website_url: input.website_url || null,
-    catalog_pdf_url: input.catalog_pdf_url || null,
-    linkedin_handle: input.linkedin_handle || null,
-    instagram_handle: input.instagram_handle || null,
-    links: input.links,
-    requested_slug: input.requested_slug,
-    notes: input.notes || null,
-    source: (meta.source || 'request-portal').slice(0, 40),
-    ip_hash: ipHash,
-  });
-
-  if (insertError) {
-    console.error('[velox] inserting card request failed:', insertError.message);
-    return { ok: false, status: 500, error: 'Could not save your request. Please try again.' };
-  }
-
-  alertOwner({ title: `New card request from ${input.full_name}`, body: input.business_name, href: '/owner/requests' });
-  await Promise.all([
-    logAudit({
-      actorLabel: input.owner_email,
-      action: 'card_request.created',
-      targetType: 'card_request',
-      targetId: referenceCode,
-      details: { requested_slug: input.requested_slug, source: meta.source || 'request-portal' },
-    }),
-    dispatchWebhookEvent('card_request.created', {
-      reference_code: referenceCode,
-      full_name: input.full_name,
-      business_name: input.business_name || null,
-      owner_email: input.owner_email,
-      requested_slug: input.requested_slug,
-    }).catch((err) => console.error('[velox] webhook dispatch failed:', err)),
-  ]);
-
-  return {
-    ok: true,
-    referenceCode,
-    requestedSlug: input.requested_slug,
-    status: 'pending',
-  };
-}
-
 export async function listCardRequests(status?: CardRequestStatus, limit = 100): Promise<CardRequestRecord[]> {
   let query = getControlPlaneAdmin()
     .from('card_requests')
@@ -203,15 +52,6 @@ export async function listCardRequests(status?: CardRequestStatus, limit = 100):
   const { data, error } = await query;
   if (error) throw new Error(`Could not load customer requests: ${error.message}`);
   return (data ?? []).map((row) => mapRow(row as Record<string, unknown>));
-}
-
-export async function countPendingCardRequests(): Promise<number> {
-  const { count, error } = await getControlPlaneAdmin()
-    .from('card_requests')
-    .select('id', { count: 'exact', head: true })
-    .eq('status', 'pending');
-  if (error) throw new Error(`Could not count pending customer requests: ${error.message}`);
-  return count ?? 0;
 }
 
 export async function getCardRequestById(id: string): Promise<CardRequestRecord | null> {

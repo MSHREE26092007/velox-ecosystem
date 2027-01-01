@@ -1,22 +1,25 @@
 import Link from 'next/link';
-import { ArrowLeft, CheckCircle2, FileEdit, Nfc, ShieldCheck, ShoppingBag } from 'lucide-react';
-import { EmbeddedRequestPortal } from '@/components/request/EmbeddedRequestPortal';
+import { redirect } from 'next/navigation';
+import { ArrowLeft, CheckCircle2, FileEdit, LogIn, Nfc, ShieldCheck, ShoppingBag, UserPlus } from 'lucide-react';
+import { GoogleSignInButton } from '@/components/auth/AuthForms';
+import { OnboardingForm } from '@/components/onboarding/OnboardingForm';
 import { FloatingNfcCards } from '@/components/site/FloatingNfcCards';
-import { getCustomerPortalUrl } from '@/lib/ecosystem';
-import { getControlPlaneEnv } from '@/lib/platform/env';
-import { getSessionUser } from '@/lib/platform/session';
+import { Notice } from '@/components/ui/form';
+import { enabledSignInProviders } from '@/lib/platform/auth-providers';
+import { getControlPlaneEnv, getTenantDatabaseMode } from '@/lib/platform/env';
+import { getMyTenant, getSessionUser, showAdminTools } from '@/lib/platform/session';
 
 export const dynamic = 'force-dynamic';
 export const metadata = {
   title: 'Request Your NFC Card | Velox Connect',
-  description: 'Submit your details to request a custom Velox Connect smart NFC business card.',
+  description: 'Create a free account, add your photo and details, and request your Velox Connect smart NFC business card.',
 };
 
 const STEPS = [
   {
     icon: FileEdit,
-    title: '1. Submit your details',
-    text: 'Enter your contact info, socials, multiple websites, and catalog links.',
+    title: '1. Sign in and send your details',
+    text: 'Create a free account, then add your photo, contact details, websites and social links.',
   },
   {
     icon: CheckCircle2,
@@ -30,10 +33,20 @@ const STEPS = [
   },
 ];
 
+const panel = 'mx-auto max-w-2xl rounded-3xl border border-zinc-800/90 bg-zinc-900/80 p-5 shadow-2xl shadow-black/40 backdrop-blur-sm sm:p-7';
+const primary = 'inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-3 text-sm font-bold text-zinc-950 transition hover:bg-emerald-400';
+const secondary = 'inline-flex w-full items-center justify-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 px-4 py-3 text-sm font-semibold text-zinc-100 transition hover:border-zinc-500 hover:bg-zinc-800';
+
 export default async function RequestCardPage() {
   const configured = Boolean(getControlPlaneEnv());
   const user = configured ? await getSessionUser().catch(() => null) : null;
-  const portalUrl = getCustomerPortalUrl();
+  const tenant = user ? await getMyTenant() : null;
+  // A request that was already sent, or a card being set up, has its own page.
+  if (tenant && tenant.provisioning_state !== 'active') redirect('/onboarding');
+  const isOwner = user ? await showAdminTools() : false;
+  const google = !user && configured ? (await enabledSignInProviders()).google : false;
+  const name = typeof user?.user_metadata?.full_name === 'string' ? user.user_metadata.full_name : '';
+  const withPhoto = getTenantDatabaseMode() === 'shared';
 
   return (
     <div className="relative min-h-screen overflow-x-clip bg-zinc-950 text-zinc-100">
@@ -64,7 +77,7 @@ export default async function RequestCardPage() {
                 Open dashboard
               </a>
             ) : (
-              <Link href="/login" className="rounded-xl border border-zinc-700 px-3.5 py-2 text-zinc-200 hover:border-emerald-500/50 hover:text-white">
+              <Link href="/login?next=/request" className="rounded-xl border border-zinc-700 px-3.5 py-2 text-zinc-200 hover:border-emerald-500/50 hover:text-white">
                 Sign in
               </Link>
             )}
@@ -82,7 +95,7 @@ export default async function RequestCardPage() {
             Request Your Velox NFC Card
           </h1>
           <p className="mx-auto mt-2.5 max-w-2xl text-sm leading-relaxed text-zinc-400 sm:text-base">
-            Submit your details right here — synced live with our admin approval queue. Want to purchase a physical card first?{' '}
+            Add your photo and details, and send them to our founder for approval. Want to purchase a physical card first?{' '}
             <Link href="/shop" className="font-semibold text-emerald-300 underline underline-offset-2 hover:text-emerald-200">
               Visit the Card Shop
             </Link>
@@ -107,7 +120,53 @@ export default async function RequestCardPage() {
         </header>
 
         <main>
-          <EmbeddedRequestPortal portalUrl={portalUrl} />
+          {!user ? (
+            <section aria-labelledby="account-first" className="mx-auto max-w-md rounded-3xl border border-emerald-500/35 bg-zinc-900/85 p-6 shadow-2xl shadow-black/40 backdrop-blur-sm sm:p-7">
+              <h2 id="account-first" className="text-xl font-extrabold text-white">First, create your free account</h2>
+              <p className="mt-2 text-sm leading-relaxed text-zinc-300">
+                You need a Velox Connect account to request a card. It keeps your request, your photo and your card in one
+                place, and you can come back to change them.
+              </p>
+              <div className="mt-5 space-y-3">
+                {google ? <GoogleSignInButton next="/request" /> : null}
+                <Link href="/signup?next=/request" className={primary}>
+                  <UserPlus className="h-4 w-4" />
+                  Create free account
+                </Link>
+                <Link href="/login?next=/request" className={secondary}>
+                  <LogIn className="h-4 w-4" />
+                  I already have an account
+                </Link>
+              </div>
+            </section>
+          ) : isOwner ? (
+            <section aria-label="Card request form" className={`${panel} space-y-5`}>
+              <Notice tone="info">
+                You are signed in as the site owner, so this is a preview of the form your customers fill in. Sending is
+                switched off here.
+              </Notice>
+              <OnboardingForm defaultName={name} mode="preview" withPhoto={withPhoto} />
+            </section>
+          ) : tenant ? (
+            <section aria-labelledby="have-card" className="mx-auto max-w-md rounded-3xl border border-zinc-800/90 bg-zinc-900/85 p-6 text-center backdrop-blur-sm sm:p-7">
+              <CheckCircle2 className="mx-auto h-8 w-8 text-emerald-400" />
+              <h2 id="have-card" className="mt-3 text-xl font-extrabold text-white">You already have a Velox card</h2>
+              <p className="mt-2 text-sm leading-relaxed text-zinc-300">
+                Each account has one card. To change what it shows, or to ask for another one, write to us.
+              </p>
+              <div className="mt-5 space-y-3">
+                <a href="/dashboard" className={primary}>Open dashboard</a>
+                <Link href="/contact" className={secondary}>Contact Velox Connect</Link>
+              </div>
+            </section>
+          ) : (
+            <section aria-label="Card request form" className={panel}>
+              <p className="mb-5 text-sm text-zinc-300">
+                Signed in as <span className="break-all font-semibold text-white">{user.email}</span>
+              </p>
+              <OnboardingForm defaultName={name} withPhoto={withPhoto} />
+            </section>
+          )}
         </main>
       </div>
     </div>

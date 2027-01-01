@@ -43,9 +43,17 @@ export default async function ClientCardPage({ params }: { params: Promise<{ id:
       <div className="relative z-10 mx-auto max-w-4xl space-y-6 px-4 py-6 sm:px-6 sm:py-8">
         <BackButton href={isPendingShared ? '/owner/clients?view=pending' : '/owner/clients'} />
         <header>
-          <p className="text-xs font-bold uppercase tracking-wider text-sky-300">Client card</p>
-          <h1 className="mt-1 break-words text-2xl font-bold text-white">{tenant.full_name}</h1>
-          <p className="mt-1 break-words text-sm text-zinc-400">{[tenant.business_name, tenant.owner_email, tenant.phone].filter(Boolean).join(' · ')}</p>
+          <div className="flex items-center gap-4">
+            {profile?.avatar_url ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={profile.avatar_url} alt={`Photo of ${tenant.full_name}`} className="h-16 w-16 shrink-0 rounded-full border-2 border-emerald-500/50 object-cover" />
+            ) : null}
+            <div className="min-w-0">
+              <p className="text-xs font-bold uppercase tracking-wider text-sky-300">Client card</p>
+              <h1 className="mt-1 break-words text-2xl font-bold text-white">{tenant.full_name}</h1>
+              <p className="mt-1 break-words text-sm text-zinc-400">{[tenant.business_name, tenant.owner_email, tenant.phone].filter(Boolean).join(' · ')}</p>
+            </div>
+          </div>
           <div className="mt-4 flex flex-wrap gap-3 text-sm font-semibold">
             {isActive ? (
               <Link className="text-emerald-300 hover:underline" href={`/c/${tenant.slug}`} target="_blank">Preview /c/{tenant.slug}</Link>

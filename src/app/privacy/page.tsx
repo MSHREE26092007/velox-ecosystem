@@ -234,8 +234,9 @@ export default function PrivacyPolicyPage() {
               <li>To take, check and deliver card orders, and to keep our accounts.</li>
               <li>To link Velox cards to card pages and show members how often their card was viewed.</li>
               <li>To send password-reset emails when you ask for one.</li>
+              <li>To email you a confirmation when you ask for a card.</li>
               <li>
-                To email our own team when you order cards, ask for a card, send your card details or contact us, and
+                To email our own team when you order cards, ask for a card or contact us, and
                 when a visitor leaves a message on one of our own cards. The email has the name and a short summary.
               </li>
               <li>To help you when you contact support.</li>

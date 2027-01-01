@@ -6,10 +6,16 @@ import { CheckCircle2, Loader2, XCircle } from 'lucide-react';
 import {
   checkSlugAction,
   createBuyerWorkspaceAction,
+  createPhotoUploadAction,
   createWorkspaceAction,
+  savePhotoAction,
   updatePendingSubmissionAction,
 } from '@/app/onboarding/actions';
+import { CardLinksEditor, prepareLinks, rowsFromLinks } from '@/components/dashboard/CardLinksEditor';
+import { PhotoPicker, type PhotoChange } from '@/components/onboarding/PhotoPicker';
 import { Field, Notice, PrimaryButton, TextArea, TextInput } from '@/components/ui/form';
+import type { CardLink } from '@/lib/card-links';
+import { uploadToSignedTarget } from '@/lib/uploads/signed-upload';
 import {
   buildVeloxCardUrl,
   getUtf8ByteLength,
@@ -35,19 +41,37 @@ export interface OnboardingInitialValues {
   location?: string;
   industry?: string;
   upi_id?: string;
+  catalog_pdf_url?: string;
+  links?: CardLink[];
+  avatar_url?: string | null;
   slug?: string;
+}
+
+/** Sends the chosen photo to this customer's own waiting request. */
+async function sendPhoto(change: File | null): Promise<void> {
+  let path: string | null = null;
+  if (change) {
+    const slot = await createPhotoUploadAction({ name: change.name, type: change.type, size: change.size });
+    if (!slot.ok) throw new Error(slot.error);
+    path = await uploadToSignedTarget(slot.data, change);
+  }
+  const saved = await savePhotoAction(path);
+  if (!saved.ok) throw new Error(saved.error);
 }
 
 export function OnboardingForm({
   defaultName,
   purchase,
   mode = 'submit',
+  withPhoto = false,
   initialValues,
 }: {
   defaultName: string;
   purchase?: { order: string; email: string };
-  /** submit: new customer request; pending: edit details while awaiting founder approval; founder: admin self-card */
-  mode?: 'submit' | 'pending' | 'founder';
+  /** submit: new customer request; pending: edit details while awaiting founder approval; founder: admin self-card; preview: the owner looks at the customers' form */
+  mode?: 'submit' | 'pending' | 'founder' | 'preview';
+  /** Ask for a profile photo. Only where the request can hold one before it is approved. */
+  withPhoto?: boolean;
   initialValues?: OnboardingInitialValues;
 }) {
   const router = useRouter();
@@ -64,6 +88,11 @@ export function OnboardingForm({
   const [instagram, setInstagram] = useState(initialValues?.instagram_handle ?? '');
   const [upiId, setUpiId] = useState(initialValues?.upi_id ?? '');
   const [bio, setBio] = useState(initialValues?.bio ?? '');
+  const [catalogUrl, setCatalogUrl] = useState(initialValues?.catalog_pdf_url ?? '');
+  const [linkRows, setLinkRows] = useState(() => rowsFromLinks(initialValues?.links ?? []));
+  const [linkErrorKey, setLinkErrorKey] = useState<string | null>(null);
+  const [photo, setPhoto] = useState<PhotoChange>(undefined);
+  const [photoBusy, setPhotoBusy] = useState(false);
   const [slug, setSlug] = useState(initialValues?.slug ?? suggestSlug(defaultName));
   const [slugEdited, setSlugEdited] = useState(Boolean(initialValues?.slug));
   const [slugCheck, setSlugCheck] = useState<SlugCheck>({ state: 'idle' });
@@ -106,6 +135,13 @@ export function OnboardingForm({
         event.preventDefault();
         setError(null);
         setSavedNotice(null);
+        if (mode === 'preview') return;
+        const prepared = prepareLinks(linkRows);
+        setLinkErrorKey(prepared.errorKey);
+        if (prepared.error) {
+          setError(prepared.error);
+          return;
+        }
         startTransition(async () => {
           const values = {
             full_name: fullName,
@@ -121,6 +157,8 @@ export function OnboardingForm({
             location,
             industry,
             upi_id: upiId,
+            catalog_pdf_url: catalogUrl,
+            links: prepared.links,
             slug,
           };
           if (purchase) {
@@ -136,13 +174,33 @@ export function OnboardingForm({
             setError(result.error);
             return;
           }
-          if (isEditingPending) {
+          let photoProblem: string | null = null;
+          if (photo !== undefined) {
+            try {
+              await sendPhoto(photo);
+              setPhoto(undefined);
+            } catch (problem) {
+              console.error('[velox] the profile photo was not saved:', problem);
+              photoProblem = problem instanceof Error ? problem.message : 'Please try again.';
+            }
+          }
+          if (mode === 'submit') {
+            const emailed = 'emailed' in result.data && result.data.emailed;
+            router.push(`/onboarding?sent=${emailed ? 'email' : '1'}${photoProblem ? '&photo=failed' : ''}`);
+            return;
+          }
+          if (photoProblem) setError(`Your details are saved, but the photo is not. ${photoProblem}`);
+          else if (isEditingPending) {
             setSavedNotice('Updated and synced to the Velox Connect admin team.');
+            // Drops the messages that belong to the moment the request was first sent.
+            router.replace('/onboarding', { scroll: false });
           }
           router.refresh();
         });
       }}
     >
+      {withPhoto ? <PhotoPicker savedUrl={initialValues?.avatar_url ?? null} change={photo} onChange={setPhoto} onBusy={setPhotoBusy} /> : null}
+
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label={purchase ? 'Client name' : 'Your full name'}>
           <TextInput value={fullName} onChange={(e) => setFullName(e.target.value)} required autoComplete="name" />
@@ -248,9 +306,17 @@ export function OnboardingForm({
             </Field>
           </div>
           <div className="mt-4">
+            <Field label="Catalog or price list link" hint="A PDF, Google Drive file or folder that visitors can open from your card.">
+              <TextInput value={catalogUrl} onChange={(e) => setCatalogUrl(e.target.value)} inputMode="url" placeholder="drive.google.com/…" />
+            </Field>
+          </div>
+          <div className="mt-4">
             <Field label="Short bio">
               <TextArea value={bio} onChange={(e) => setBio(e.target.value)} maxLength={500} placeholder="What you do and how people can reach you." />
             </Field>
+          </div>
+          <div className="mt-5">
+            <CardLinksEditor rows={linkRows} onChange={setLinkRows} errorKey={linkErrorKey} withWebsites />
           </div>
         </details>
       ) : null}
@@ -269,7 +335,8 @@ export function OnboardingForm({
       <PrimaryButton
         type="submit"
         pending={pending}
-        disabled={slugCheck.state === 'taken' || slugCheck.state === 'invalid'}
+        // A photo that is still being prepared would be left out.
+        disabled={mode === 'preview' || photoBusy || slugCheck.state === 'taken' || slugCheck.state === 'invalid'}
         className="w-full"
       >
         {purchase

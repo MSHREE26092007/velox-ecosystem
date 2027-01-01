@@ -1,9 +1,8 @@
 import { notFound } from 'next/navigation';
 import { CardEncoder } from '@/components/admin/CardEncoder';
-import { getCustomerPortalUrl } from '@/lib/ecosystem';
+import { getRequestFormUrl } from '@/lib/ecosystem';
 import { listMemberCards, type CardCode } from '@/lib/platform/card-codes';
-import { countPendingCardRequests } from '@/lib/platform/card-requests';
-import { getTenantById } from '@/lib/platform/control-plane';
+import { countTenantsByState, getTenantById } from '@/lib/platform/control-plane';
 import { listEncoderCards } from '@/lib/platform/encoder';
 import { requireCardOwner } from '@/lib/platform/session';
 import { getTenantDb, isSharedTenant } from '@/lib/platform/tenant-db';
@@ -22,9 +21,9 @@ export default async function AdminEncodePage({
   const { client, tab } = await searchParams;
   const [{ cards, ownCardId }, pendingRequests] = await Promise.all([
     listEncoderCards(user.id),
-    countPendingCardRequests().catch(() => 0),
+    countTenantsByState().then((counts) => counts.waiting_for_owner ?? 0).catch(() => 0),
   ]);
-  const portalUrl = getCustomerPortalUrl();
+  const requestFormUrl = getRequestFormUrl();
   // Never fall back to a different client when an old link names an inactive account.
   if (client !== undefined && !cards.some((card) => card.id === client)) notFound();
 
@@ -70,7 +69,7 @@ export default async function AdminEncodePage({
       initialProfileUnavailable={initialProfileUnavailable}
       initialTab={initialTab}
       pendingRequests={pendingRequests}
-      portalUrl={portalUrl}
+      requestFormUrl={requestFormUrl}
     />
   );
 }

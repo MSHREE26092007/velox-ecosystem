@@ -89,7 +89,7 @@ async function send(account: { from: string; to: string; password: string }, ale
 
 const TEST_ALERT: OwnerAlert = {
   title: 'Email alerts are working',
-  body: 'From now on you get an email like this for new leads on your own cards, shop orders, card requests, new customers and support messages.',
+  body: 'From now on you get an email like this for new leads on your own cards, shop orders, card requests and support messages.',
   href: '/owner',
 };
 

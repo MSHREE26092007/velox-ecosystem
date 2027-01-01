@@ -329,15 +329,157 @@ await step('Save Contact gives a contact file, and card taps are counted for the
   assert.ok(views > 5, `taps are counted (${views})`);
 });
 
-await step('a request for a new card from the website reaches the owner’s admin console', async () => {
-  const res = await owner.request.post(`${APP}/api/public/card-request`, {
-    data: { full_name: 'Sana Mirza', owner_email: 'sana@mirza.example', phone: '+91 90000 66666', business_name: 'Mirza Foods', requested_slug: 'sana' },
-  });
-  assert.ok(res.ok(), await res.text());
+/** A picture as big as a phone takes, as a PNG. */
+async function bigPicture(page) {
+  return Buffer.from(await page.evaluate(() => {
+    const canvas = Object.assign(document.createElement('canvas'), { width: 2400, height: 1800 });
+    const context = canvas.getContext('2d');
+    const shade = context.createLinearGradient(0, 0, 2400, 1800);
+    shade.addColorStop(0, '#0f766e');
+    shade.addColorStop(1, '#f59e0b');
+    context.fillStyle = shade;
+    context.fillRect(0, 0, 2400, 1800);
+    context.fillStyle = '#ffffff';
+    context.beginPath();
+    context.arc(1200, 900, 500, 0, 7);
+    context.fill();
+    return canvas.toDataURL('image/png').split(',')[1];
+  }), 'base64');
+}
+/** Creates an account from the request page and comes back to the form. */
+async function signUpToRequest(page, person) {
+  await page.goto(`${APP}/request`);
+  await page.getByRole('link', { name: 'Create free account' }).click();
+  await page.waitForURL('**/signup?next=/request');
+  await page.getByLabel('Full name').fill(person.name);
+  await page.getByLabel('Work email').fill(person.email);
+  await page.getByLabel('Password').fill(person.password);
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await page.waitForURL('**/request', { timeout: 20000 });
+}
+/** The request form, without the photo. */
+async function fillRequest(page, person) {
+  const fullName = page.getByLabel('Your full name');
+  if (!(await fullName.inputValue())) await fullName.fill(person.name);
+  await page.getByLabel('Business name').fill(person.business);
+  await page.getByLabel('Role / title').fill('Owner');
+  await page.getByLabel('Phone', { exact: true }).fill(person.phone);
+  await page.getByLabel('Requested card address').fill(person.slug);
+  await page.waitForTimeout(900);
+}
+const savedRequest = async (slug) => (await mockSql(
+  `select p.avatar_url, p.catalog_pdf_url, p.links, t.provisioning_state, t.owner_email from public.tenants t join public.profiles p on p.tenant_id = t.id where t.slug = $1`,
+  [slug]
+))[0];
+const SANA = { name: 'Sana Mirza', email: 'sana@mirza.example', password: 'Sana-pass-2026', slug: 'sana' };
+const requester = await newPage('requester', PHONE);
+
+await step('a card can only be requested from an account: signed out there is no form, and the old account-free door is closed', async () => {
+  await requester.goto(`${APP}/request`);
+  await requester.getByRole('heading', { name: 'First, create your free account' }).waitFor();
+  assert.equal(await requester.locator('form, iframe').count(), 0, 'no form before signing in');
+  assert.equal(await requester.getByRole('link', { name: 'I already have an account' }).getAttribute('href'), '/login?next=/request');
+  await shot(requester, 'request-signed-out', true);
+  for (const call of [
+    requester.request.post(`${APP}/api/public/card-request`, { data: { full_name: 'No Account', owner_email: 'no@account.example', phone: '+91 90000 66666', requested_slug: 'noaccount' } }),
+    requester.request.get(`${APP}/api/public/card-request/check-slug?slug=noaccount`),
+  ]) {
+    const res = await call;
+    assert.equal(res.status(), 401);
+    assert.match((await res.json()).error, /create a free Velox Connect account or sign in.*\/request$/);
+  }
+  assert.deepEqual(await mockSql('select id from public.card_requests'), []);
+  assert.deepEqual(await mockSql(`select id from public.tenants where slug = 'noaccount'`), []);
+});
+
+await step('a signed-in customer requests a card with links; when the photo or the email fails they are told the truth, and nothing else is lost', async () => {
+  await signUpToRequest(requester, SANA);
+  const chooser = requester.getByLabel('Choose a profile photo');
+  await chooser.setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') });
+  await requester.getByText('Choose a JPG, PNG or WEBP photo.').waitFor();
+  await chooser.setInputFiles({ name: 'broken.png', mimeType: 'image/png', buffer: Buffer.from('not a picture') });
+  await requester.getByText('That photo could not be opened.').waitFor();
+  await chooser.setInputFiles({ name: 'IMG_2041.png', mimeType: 'image/png', buffer: await bigPicture(requester) });
+  await requester.getByRole('img', { name: 'Your profile photo' }).waitFor();
+
+  await fillRequest(requester, { ...SANA, business: 'Mirza Foods', phone: '+91 90000 66666' });
+  await requester.getByText('Extra details for your card (optional)').click();
+  await requester.getByLabel('Catalog or price list link').fill('drive.google.com/file/d/menu');
+  await requester.getByRole('button', { name: 'Facebook' }).click();
+  await requester.getByLabel('Link 1 address').fill('facebook.com/mirzafoods');
+  const name = await requester.getByLabel('Link 1 name').boundingBox();
+  assert.ok(name.width >= 130, `the link’s name can be read on a phone (${name.width}px)`);
+  await requester.waitForTimeout(900);
+  await shot(requester, 'request-form', true);
+  await failNext('PUT', 'object/upload/sign');
+  await failNext('GET', 'reauthenticate', 429);
+  await requester.getByRole('button', { name: 'Submit details for approval' }).click();
+  await requester.getByText('Status: Awaiting founder approval').waitFor({ timeout: 20000 });
+  await requester.getByText('Your details arrived, but the photo did not.').waitFor();
+  assert.equal(await requester.getByText('A confirmation email is on its way').count(), 0, 'no email is promised when none went out');
+  const request = await savedRequest('sana');
+  assert.equal(request.provisioning_state, 'waiting_for_owner');
+  assert.equal(request.owner_email, SANA.email);
+  assert.equal(request.avatar_url, null);
+  assert.equal(request.catalog_pdf_url, 'https://drive.google.com/file/d/menu');
+  assert.deepEqual(request.links, [{ label: 'Facebook', url: 'https://facebook.com/mirzafoods' }]);
+});
+
+await step('before the approval a customer can add, remove and change the photo; it is made small, and a removed one is deleted', async () => {
+  const chooser = requester.getByLabel('Choose a profile photo');
+  const update = requester.getByRole('button', { name: 'Update submitted details' });
+  const picture = requester.getByRole('img', { name: 'Your profile photo' });
+  await chooser.setInputFiles({ name: 'IMG_2041.png', mimeType: 'image/png', buffer: await bigPicture(requester) });
+  await update.click();
+  await requester.getByText('Updated and synced').waitFor();
+  await requester.getByText('the photo did not').waitFor({ state: 'detached' });
+  const first = await savedRequest('sana');
+  assert.match(first.avatar_url, /\/avatar\/[0-9a-f-]{36}-photo\.jpg$/);
+  assert.deepEqual(first.links, [{ label: 'Facebook', url: 'https://facebook.com/mirzafoods' }], 'the links stay');
+  await requester.locator(`img[src="${first.avatar_url}"]`).waitFor();
+  assert.deepEqual(await picture.evaluate(async (img) => { await img.decode(); return [img.naturalWidth, img.naturalHeight]; }), [1024, 768]);
+  assert.equal((await fetch(first.avatar_url)).headers.get('content-type'), 'image/jpeg');
+  await shot(requester, 'request-sent', true);
+
+  await requester.getByRole('group', { name: 'Profile photo' }).getByRole('button', { name: 'Remove' }).click();
+  await update.click();
+  for (let tries = 0; tries < 40 && (await savedRequest('sana')).avatar_url; tries += 1) await requester.waitForTimeout(150);
+  assert.equal((await savedRequest('sana')).avatar_url, null);
+  assert.notEqual((await fetch(first.avatar_url)).status, 200, 'the removed photo is deleted from storage');
+  await requester.getByRole('button', { name: 'Add photo' }).waitFor();
+
+  await chooser.setInputFiles({ name: 'IMG_2042.png', mimeType: 'image/png', buffer: await bigPicture(requester) });
+  await update.click();
+  for (let tries = 0; tries < 40 && !(await savedRequest('sana')).avatar_url; tries += 1) await requester.waitForTimeout(150);
+  assert.ok((await savedRequest('sana')).avatar_url, 'a photo chosen right before pressing the button is sent too');
+  await requester.goto(`${APP}/request`);
+  await requester.waitForURL('**/onboarding');
+});
+
+await step('the request reaches the owner’s admin console with the photo, and the approved card shows it', async () => {
   await owner.goto(`${APP}/owner`);
-  await owner.getByRole('link', { name: /request/i }).first().waitFor();
-  await owner.goto(`${APP}/owner/requests`);
+  await owner.getByRole('link', { name: 'Customer requests 1 new' }).click();
+  await owner.waitForURL('**/owner/clients?view=pending');
   await owner.getByText('Sana Mirza').first().waitFor();
+  await owner.getByRole('link', { name: 'Review details' }).click();
+  const photo = owner.getByRole('img', { name: 'Photo of Sana Mirza' });
+  await photo.waitFor();
+  const { avatar_url: url } = await savedRequest('sana');
+  assert.equal(await photo.getAttribute('src'), url);
+  await shot(owner, 'request-review');
+  await owner.getByRole('button', { name: 'Approve & activate' }).click();
+  await owner.getByRole('heading', { name: 'Read / Write NFC card' }).waitFor();
+  const visitor = await newPage('sana-visitor', PHONE);
+  await visitor.goto(`${APP}/c/sana`);
+  await visitor.locator(`img[src="${url}"]`).first().waitFor();
+  await visitor.context().close();
+
+  await requester.goto(`${APP}/request`);
+  await requester.getByRole('heading', { name: 'You already have a Velox card' }).waitFor();
+  await requester.context().close();
+  await owner.goto(`${APP}/request`);
+  await owner.getByText('You are signed in as the site owner').waitFor();
+  assert.ok(await owner.getByRole('button', { name: 'Submit details for approval' }).isDisabled(), 'the owner only looks at the form');
 });
 
 await step('the owner’s admin console counts what happened on the card, without naming visitors; an owner reaches it from their dashboard', async () => {
@@ -359,7 +501,7 @@ await step('the owner’s admin console counts what happened on the card, withou
 });
 
 await step('a customer’s sign-in and card show in the admin console: not linked, then linked by the owner and opened with a tap; an unfinished sign-up is listed too', async () => {
-  const today = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' });
+  const today = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeZone: 'Asia/Kolkata' }).format(new Date());
   const newcomer = await newPage('newcomer');
   await signUp(newcomer, { name: 'Meera Nair', email: 'meera@velox.example', password: 'Meera-pass-2026' });
   await newcomer.context().close();
@@ -440,7 +582,7 @@ await step('email alerts: a wrong password is explained and not kept; the right 
   await shot(owner, 'email-alerts-on', true);
 });
 
-await step('email alerts: a contact message, a card request, a new customer and a message on the owner’s own card each send one; a customer’s visitor does not', async () => {
+await step('emails: a contact message, a card request and a message on the owner’s own card alert the owner; the customer gets a confirmation; a customer’s visitor sends nothing', async () => {
   const visitor = await newPage('mail-visitor', PHONE);
   await visitor.goto(`${APP}/contact`);
   await visitor.getByLabel('Your name').fill('Tara Bose');
@@ -450,23 +592,19 @@ await step('email alerts: a contact message, a card request, a new customer and 
   await visitor.getByRole('button', { name: 'Send message' }).click();
   assert.match((await mailArrives(/^Velox: New message from Tara Bose$/)).raw, /Do you deliver to Kolkata\?[\s\S]*\/owner\/support/);
 
-  const request = await visitor.request.post(`${APP}/api/public/card-request`, {
-    data: { full_name: 'Uma Rao', owner_email: 'uma@rao.example', phone: '+91 90000 77777', business_name: 'Rao Mills', requested_slug: 'uma-rao' },
-  });
-  assert.ok(request.ok(), await request.text());
-  await mailArrives(/^Velox: New card request from Uma Rao$/);
-
   const customer = await newPage('mail-customer');
-  await signUp(customer, { name: 'Vikram Sen', email: 'vikram@sen.example', password: 'Vikram-pass-2026' });
-  const fullName = customer.getByLabel('Your full name');
-  if (!(await fullName.inputValue())) await fullName.fill('Vikram Sen');
-  await customer.getByLabel('Business name').fill('Sen Prints');
-  await customer.getByLabel('Role / title').fill('Owner');
-  await customer.getByLabel('Phone', { exact: true }).fill('+91 90000 88888');
-  await customer.getByLabel('Requested card address').fill('vikram');
-  await customer.waitForTimeout(900);
+  const VIKRAM = { name: 'Vikram Sen', email: 'vikram@sen.example', password: 'Vikram-pass-2026', slug: 'vikram', business: 'Sen Prints', phone: '+91 90000 88888' };
+  await signUpToRequest(customer, VIKRAM);
+  await fillRequest(customer, VIKRAM);
+  await customer.getByLabel('Choose a profile photo').setInputFiles({ name: 'IMG_7.png', mimeType: 'image/png', buffer: await bigPicture(customer) });
   await customer.getByRole('button', { name: 'Submit details for approval' }).click();
-  await mailArrives(/^Velox: New customer waiting for approval: Vikram Sen$/);
+  await customer.getByText('A confirmation email is on its way').waitFor({ timeout: 20000 });
+  await customer.getByText(VIKRAM.email).first().waitFor();
+  assert.ok((await savedRequest('vikram')).avatar_url, 'the photo went with the request');
+  const confirmations = (await (await fetch(`${MOCK}/__mock/outbox`)).json()).filter((mail) => mail.kind === 'reauthentication');
+  assert.deepEqual(confirmations.map((mail) => mail.to).filter((to) => to !== A.email), [VIKRAM.email], 'one confirmation, to the customer’s own address');
+  await shot(customer, 'request-emailed');
+  assert.match((await mailArrives(/^Velox: New card request from Vikram Sen$/)).raw, /view=(3D)?pending/);
   await customer.context().close();
 
   for (const [slug, visitorName] of [[A.slug, 'Wasim Ali'], ['farida', 'Yash Jain']]) {

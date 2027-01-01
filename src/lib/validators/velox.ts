@@ -308,26 +308,6 @@ export const workspaceSchema = z.object({
   slug: ntag213SlugSchema,
 });
 
-export const cardSubmissionSchema = workspaceSchema.extend({
-  email: optionalEmail,
-  whatsapp_number: optionalPhone,
-  bio: optionalText(500),
-  website_url: optionalUrl,
-  linkedin_handle: optionalText(200),
-  instagram_handle: optionalText(200),
-  location: optionalText(120),
-  industry: optionalText(80),
-  upi_id: z
-    .string()
-    .trim()
-    .max(80)
-    .regex(/^[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+$/, 'UPI IDs look like name@bank.')
-    .optional()
-    .or(z.literal('')),
-});
-
-export type CardSubmissionInput = z.infer<typeof cardSubmissionSchema>;
-
 export const cardLinkSchema = z.object({
   label: z
     .string()
@@ -347,6 +327,28 @@ export const cardLinkSchema = z.object({
 export const cardLinksSchema = z
   .array(cardLinkSchema)
   .max(MAX_CARD_LINKS, `A card can have up to ${MAX_CARD_LINKS} links.`);
+
+export const cardSubmissionSchema = workspaceSchema.extend({
+  email: optionalEmail,
+  whatsapp_number: optionalPhone,
+  bio: optionalText(500),
+  website_url: optionalUrl,
+  linkedin_handle: optionalText(200),
+  instagram_handle: optionalText(200),
+  location: optionalText(120),
+  industry: optionalText(80),
+  upi_id: z
+    .string()
+    .trim()
+    .max(80)
+    .regex(/^[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+$/, 'UPI IDs look like name@bank.')
+    .optional()
+    .or(z.literal('')),
+  catalog_pdf_url: optionalUrl,
+  links: cardLinksSchema.default([]),
+});
+
+export type CardSubmissionInput = z.infer<typeof cardSubmissionSchema>;
 
 export const profileUpdateSchema = z.object({
   full_name: z.string().trim().min(2, 'Enter your full name.').max(120),
