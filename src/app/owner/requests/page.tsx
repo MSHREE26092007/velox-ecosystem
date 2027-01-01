@@ -4,14 +4,14 @@ import { CardRequestActions } from '@/components/owner/CardRequestActions';
 import { CopyPortalLinkButton } from '@/components/owner/CopyPortalLinkButton';
 import { BackButton } from '@/components/site/BackButton';
 import { FloatingNfcCards } from '@/components/site/FloatingNfcCards';
-import { getCustomerPortalUrl } from '@/lib/ecosystem';
+import { getRequestFormUrl } from '@/lib/ecosystem';
 import { formatDate } from '@/lib/format';
 import { listCardRequests } from '@/lib/platform/card-requests';
 import { requireCardOwner } from '@/lib/platform/session';
 import type { CardRequestStatus } from '@/lib/validators/card-request';
 
 export const dynamic = 'force-dynamic';
-export const metadata = { title: 'Customer requests | Velox owner console', robots: { index: false } };
+export const metadata = { title: 'Old form requests | Velox owner console', robots: { index: false } };
 
 const TABS: Array<{ id: CardRequestStatus; label: string }> = [
   { id: 'pending', label: 'Pending review' },
@@ -26,22 +26,21 @@ export default async function CustomerRequestsPage({
 }) {
   await requireCardOwner('/owner/requests');
   const params = await searchParams;
-  const activeStatus: CardRequestStatus =
-    params.status === 'approved' || params.status === 'rejected' ? params.status : 'pending';
-
   const [pending, approved, rejected] = await Promise.all([
     listCardRequests('pending', 100),
     listCardRequests('approved', 100),
     listCardRequests('rejected', 100),
   ]);
 
+  const activeStatus: CardRequestStatus =
+    TABS.find((tab) => tab.id === params.status)?.id ?? (pending.length > 0 ? 'pending' : 'approved');
   const byStatus: Record<CardRequestStatus, typeof pending> = {
     pending,
     approved,
     rejected,
   };
   const rows = byStatus[activeStatus];
-  const portalUrl = getCustomerPortalUrl();
+  const requestFormUrl = getRequestFormUrl();
 
   return (
     <main className="relative min-h-screen overflow-x-clip bg-zinc-950 text-zinc-100">
@@ -50,7 +49,7 @@ export default async function CustomerRequestsPage({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <BackButton href="/owner" />
           <div className="flex flex-wrap items-center gap-2">
-            <CopyPortalLinkButton url={portalUrl} label="Copy customer form link" />
+            <CopyPortalLinkButton url={requestFormUrl} label="Copy customer form link" />
             <Link
               href="/admin/encode"
               className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-bold text-zinc-950 hover:bg-emerald-400"
@@ -64,14 +63,17 @@ export default async function CustomerRequestsPage({
         <header className="rounded-3xl border border-zinc-800/90 bg-zinc-900/75 p-5 backdrop-blur-sm sm:p-6">
           <p className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-cyan-300">
             <Inbox className="h-3.5 w-3.5" />
-            Velox Ecosystem • Incoming Submissions
+            Before accounts were needed
           </p>
           <h1 className="mt-1.5 text-2xl font-extrabold text-white sm:text-3xl">
-            Customer card requests
+            Requests from the old form
           </h1>
           <p className="mt-1.5 max-w-2xl text-sm text-zinc-400">
-            Share your dedicated request form (<span className="font-mono text-cyan-200">{portalUrl}</span>) with customers.
-            Every submission arrives here for you to review, approve, and write onto an NFC card.
+            These came through the separate form site, without an account. New requests arrive under{' '}
+            <Link href="/owner/clients?view=pending" className="font-semibold text-emerald-300 underline underline-offset-2">
+              Pending approval
+            </Link>
+            .
           </p>
         </header>
 
@@ -102,7 +104,7 @@ export default async function CustomerRequestsPage({
         {rows.length === 0 ? (
           <div className="rounded-3xl border border-dashed border-zinc-800 bg-zinc-900/50 p-10 text-center text-sm text-zinc-400">
             {activeStatus === 'pending'
-              ? 'No pending customer requests right now. Share your customer form link to collect new submissions.'
+              ? 'Nothing from the old form is waiting.'
               : `No ${activeStatus} requests yet.`}
           </div>
         ) : (

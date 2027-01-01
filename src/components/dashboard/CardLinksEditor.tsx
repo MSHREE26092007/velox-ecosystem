@@ -73,17 +73,21 @@ export function CardLinksEditor({
   rows,
   onChange,
   onUploadFile,
-  uploading,
+  uploading = false,
   errorKey,
+  withWebsites = false,
 }: {
   rows: LinkRow[];
   onChange: (rows: LinkRow[]) => void;
-  onUploadFile: (file: File) => void;
-  uploading: boolean;
+  /** Without it, no file can be added here. */
+  onUploadFile?: (file: File) => void;
+  uploading?: boolean;
   errorKey: string | null;
+  /** Also list the extra websites here, for a form with no Websites section of its own. */
+  withWebsites?: boolean;
 }) {
   const fileInput = useRef<HTMLInputElement>(null);
-  const visibleRows = rows.filter((row) => row.group !== 'website');
+  const visibleRows = withWebsites ? rows : rows.filter((row) => row.group !== 'website');
   const full = rows.length >= MAX_CARD_LINKS;
   const usedRatio = Math.min(100, Math.round((rows.length / MAX_CARD_LINKS) * 100));
 
@@ -151,7 +155,7 @@ export function CardLinksEditor({
               <div className="flex items-center gap-2.5">
                 <CardLinkIcon url={normalizeLinkUrl(row.url)} label={row.label} size="sm" />
                 <div className="min-w-0 flex-1 space-y-2">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="shrink-0 rounded-md bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] font-bold text-zinc-400">
                       #{index + 1}
                     </span>
@@ -161,9 +165,9 @@ export function CardLinksEditor({
                       maxLength={MAX_LINK_LABEL}
                       placeholder="Button label, e.g. “Product Catalog” or “Instagram”"
                       onChange={(event) => update(row.key, { label: event.target.value })}
-                      className="min-w-0 flex-1 py-2 text-sm"
+                      className="min-w-[8.5rem] flex-1 py-2 text-sm"
                     />
-                    <div className="flex shrink-0 gap-1">
+                    <div className="ml-auto flex shrink-0 gap-1">
                       <button
                         type="button"
                         className={iconButtonClass}
@@ -247,7 +251,7 @@ export function CardLinksEditor({
               className="group flex min-w-0 items-center gap-2 rounded-xl border border-zinc-800/90 bg-zinc-900/75 px-2.5 py-2 text-left text-[11px] font-semibold text-zinc-200 transition hover:border-emerald-500/50 hover:bg-zinc-900 hover:text-white disabled:cursor-not-allowed disabled:opacity-45"
             >
               <CardLinkIcon url="" kind={preset.kind} size="xs" />
-              <span className="truncate">{preset.label}</span>
+              <span className="min-w-0 leading-tight sm:truncate">{preset.label}</span>
             </button>
           ))}
         </div>
@@ -262,29 +266,33 @@ export function CardLinksEditor({
             <Plus className="h-3.5 w-3.5" />
             Other link
           </button>
-          <button
-            type="button"
-            disabled={full || uploading}
-            onClick={() => fileInput.current?.click()}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2 text-xs font-bold text-emerald-200 transition hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-45"
-          >
-            <Upload className="h-3.5 w-3.5" />
-            {uploading ? 'Uploading…' : 'Upload a file (PDF or photo)'}
-          </button>
+          {onUploadFile ? (
+            <button
+              type="button"
+              disabled={full || uploading}
+              onClick={() => fileInput.current?.click()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2 text-xs font-bold text-emerald-200 transition hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              {uploading ? 'Uploading…' : 'Upload a file (PDF or photo)'}
+            </button>
+          ) : null}
         </div>
 
-        <input
-          ref={fileInput}
-          type="file"
-          accept="application/pdf,image/png,image/jpeg,image/webp"
-          className="hidden"
-          data-testid="link-file-input"
-          onChange={(event) => {
-            const file = event.target.files?.[0];
-            event.target.value = '';
-            if (file) onUploadFile(file);
-          }}
-        />
+        {onUploadFile ? (
+          <input
+            ref={fileInput}
+            type="file"
+            accept="application/pdf,image/png,image/jpeg,image/webp"
+            className="hidden"
+            data-testid="link-file-input"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = '';
+              if (file) onUploadFile(file);
+            }}
+          />
+        ) : null}
       </div>
 
       {full ? (

@@ -3,10 +3,9 @@ import { ArrowUpRight, CreditCard, Inbox, Nfc, Search } from 'lucide-react';
 import { ApproveClientButtons } from '@/components/owner/ApproveClientButtons';
 import { CopyPortalLinkButton } from '@/components/owner/CopyPortalLinkButton';
 import { BackButton } from '@/components/site/BackButton';
-import { getCustomerPortalUrl } from '@/lib/ecosystem';
+import { getRequestFormUrl } from '@/lib/ecosystem';
 import { formatDate, formatDay } from '@/lib/format';
 import { hasCardRecord, listCardClients, matchesClient, type CardClient } from '@/lib/platform/card-clients';
-import { countPendingCardRequests } from '@/lib/platform/card-requests';
 import { requireCardOwner } from '@/lib/platform/session';
 import { formatRupees, ORDER_STATUS_LABEL } from '@/lib/validators/shop';
 import { formatCardCode } from '@/lib/validators/velox';
@@ -122,11 +121,8 @@ export default async function CardClientsPage({ searchParams }: { searchParams: 
   await requireCardOwner('/owner/clients');
   const params = await searchParams;
   const query = typeof params.q === 'string' ? params.q.trim().slice(0, 120) : '';
-  const [clients, pendingRequests] = await Promise.all([
-    listCardClients(),
-    countPendingCardRequests().catch(() => 0),
-  ]);
-  const portalUrl = getCustomerPortalUrl();
+  const clients = await listCardClients();
+  const requestFormUrl = getRequestFormUrl();
   const pendingRows = clients.filter((c) => c.member?.provisioning_state === 'waiting_for_owner');
   const views = [
     { id: 'pending', label: 'Pending approval', rows: pendingRows },
@@ -149,17 +145,17 @@ export default async function CardClientsPage({ searchParams }: { searchParams: 
           <p className="text-xs font-bold uppercase tracking-wider text-sky-300">Velox owner console</p>
           <h1 className="mt-1 text-3xl font-bold text-white">Card clients</h1>
           <p className="mt-2 text-sm text-zinc-400">
-            Every customer submission arrives under Customer requests or Pending approval. Review their details, approve them, and then read or write their NFC card.
+            Every card request arrives under Pending approval, with the customer’s photo and details. Review it, approve it, and then read or write their NFC card.
           </p>
           <div className="mt-4 flex flex-wrap gap-2">
             <Link href="/admin/encode" className={primary}><Nfc className="h-4 w-4" />Read / Write NFC card</Link>
             <Link href="/owner/requests" className={secondary}>
-              <Inbox className="h-4 w-4 text-amber-300" />
-              Customer requests{pendingRequests > 0 ? ` (${pendingRequests})` : ''}
+              <Inbox className="h-4 w-4 text-zinc-400" />
+              Old form requests
             </Link>
             <Link href="/owner/shop" className={secondary}>Review orders</Link>
             <Link href="/owner/cards" className={secondary}><CreditCard className="h-4 w-4 text-emerald-400" />Pre-written cards</Link>
-            <CopyPortalLinkButton url={portalUrl} label="Share request form" />
+            <CopyPortalLinkButton url={requestFormUrl} label="Share request form" />
           </div>
         </header>
         <nav className="grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Client lists">

@@ -15,6 +15,7 @@ import {
 } from '@/lib/platform/card-codes';
 import { getTenantById } from '@/lib/platform/control-plane';
 import { loadPublicCard } from '@/lib/platform/cards';
+import { dispatchWebhookEvent } from '@/lib/platform/saas';
 import { ActionError, actionCardOwner } from '@/lib/platform/session';
 import { logSupportAccess } from '@/lib/platform/support';
 import { formatCardCode, normalizeCardCode } from '@/lib/validators/velox';
@@ -129,6 +130,13 @@ export async function ownerApproveClientAction(tenantId: string): Promise<Action
     await logSupportAccess({ adminUserId: user.id, tenantId: tenant.id, action: 'card_approve', query: tenant.slug });
     const { approveTenantSubmission } = await import('@/lib/platform/provisioning');
     const updated = await approveTenantSubmission(tenant.id);
+    if (tenant.provisioning_state === 'waiting_for_owner') {
+      await dispatchWebhookEvent('card_request.approved', {
+        tenant_id: updated.id,
+        slug: updated.slug,
+        owner_email: updated.owner_email,
+      }).catch((error) => console.error('[velox] webhook dispatch failed:', error));
+    }
     revalidatePath('/owner');
     revalidatePath('/owner/clients');
     revalidatePath(`/owner/clients/${tenant.id}`);

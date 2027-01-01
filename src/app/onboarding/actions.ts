@@ -21,11 +21,15 @@ import {
   upsertSubmittedCardProfile,
   type SubmittedCardDetails,
 } from '@/lib/platform/provisioning';
+import { createMediaUpload, setProfileMedia } from '@/lib/platform/profile-media';
+import { withinSiteLimit } from '@/lib/platform/rate-limit';
+import { emailRequestReceipt } from '@/lib/platform/request-receipt';
+import { dispatchWebhookEvent, logAudit } from '@/lib/platform/saas';
 import { ActionError, actionCardOwner, actionUser } from '@/lib/platform/session';
 import { createSupportMessage } from '@/lib/platform/support-inbox';
 import { isSharedTenant } from '@/lib/platform/tenant-db';
 import { cardSubmissionSchema, ntag213SlugSchema, workspaceSchema } from '@/lib/validators/velox';
-import type { ActionResult, ProvisioningStatus } from '@/types/platform';
+import type { ActionResult, ProvisioningStatus, SignedUploadTarget } from '@/types/platform';
 
 export async function checkSlugAction(rawSlug: string, forBuyer = false): Promise<ActionResult<{ slug: string; available: boolean }>> {
   return runAction('checkSlug', async () => {
@@ -52,6 +56,8 @@ function submissionDetailsMessage(values: z.infer<typeof cardSubmissionSchema>):
     values.linkedin_handle ? `LinkedIn: ${values.linkedin_handle}` : null,
     values.instagram_handle ? `Instagram: ${values.instagram_handle}` : null,
     values.upi_id ? `UPI ID: ${values.upi_id}` : null,
+    values.catalog_pdf_url ? `Catalog: ${values.catalog_pdf_url}` : null,
+    ...values.links.map((link) => `${link.label}: ${link.url}`),
     values.bio ? `Bio: ${values.bio}` : null,
   ].filter(Boolean);
   return lines.join('\n').slice(0, 2000);
@@ -76,6 +82,8 @@ async function syncPendingSubmission(
     location: values.location || null,
     industry: values.industry || null,
     upi_id: values.upi_id || null,
+    catalog_pdf_url: values.catalog_pdf_url || null,
+    links: values.links,
   };
   if (isSharedTenant(tenant)) {
     await upsertSubmittedCardProfile(tenant, details);
@@ -85,7 +93,7 @@ async function syncPendingSubmission(
   // In dedicated / customer-owned DB modes the profile table doesn't exist yet,
   // so copy the submitted details to the founder's inbox so nothing is lost.
   const hasExtra = Boolean(
-    values.bio || values.website_url || values.linkedin_handle || values.instagram_handle || values.location || values.industry || values.upi_id || values.whatsapp_number
+    values.bio || values.website_url || values.linkedin_handle || values.instagram_handle || values.location || values.industry || values.upi_id || values.whatsapp_number || values.catalog_pdf_url || values.links.length
   );
   if (hasExtra) {
     await createSupportMessage(
@@ -102,7 +110,8 @@ async function syncPendingSubmission(
   }
 }
 
-export async function createWorkspaceAction(input: unknown): Promise<ActionResult<ProvisioningStatus>> {
+/** `emailed` says whether a confirmation email went out for a new request. */
+export async function createWorkspaceAction(input: unknown): Promise<ActionResult<ProvisioningStatus & { emailed?: boolean }>> {
   return runAction('createWorkspace', async () => {
     const user = await actionUser();
     if (!user.email) throw new ActionError('Your account needs an email address to submit your card details.');
@@ -129,11 +138,29 @@ export async function createWorkspaceAction(input: unknown): Promise<ActionResul
     }
 
     await syncPendingSubmission(tenant, values, user.id);
-    alertOwner({ title: `New customer waiting for approval: ${tenant.full_name}`, body: tenant.business_name, href: '/owner/clients?view=pending' });
+    alertOwner({ title: `New card request from ${tenant.full_name}`, body: tenant.business_name, href: '/owner/clients?view=pending' });
+    const [emailed] = await Promise.all([
+      emailRequestReceipt(),
+      logAudit({
+        actorUserId: user.id,
+        actorLabel: user.email,
+        action: 'card_request.created',
+        targetType: 'tenant',
+        targetId: tenant.id,
+        details: { requested_slug: tenant.slug },
+      }),
+      dispatchWebhookEvent('card_request.created', {
+        tenant_id: tenant.id,
+        full_name: tenant.full_name,
+        business_name: tenant.business_name,
+        owner_email: tenant.owner_email,
+        requested_slug: tenant.slug,
+      }).catch((err) => console.error('[velox] webhook dispatch failed:', err)),
+    ]);
     revalidatePath('/owner');
     revalidatePath('/owner/clients');
     revalidatePath('/owner/support');
-    return toProvisioningStatus(tenant);
+    return { ...toProvisioningStatus(tenant), emailed };
   });
 }
 
@@ -163,6 +190,38 @@ export async function updatePendingSubmissionAction(input: unknown): Promise<Act
     revalidatePath('/owner/clients');
     revalidatePath(`/owner/clients/${tenant.id}`);
     return toProvisioningStatus(updated);
+  });
+}
+
+/** The signed-in customer's own request, while it waits for approval. Nobody else's card can be reached from here. */
+async function myWaitingRequest(): Promise<TenantWithSecret> {
+  const user = await actionUser();
+  const tenant = await getTenantForOwner(user.id);
+  if (!tenant) throw new ActionError('Send your card details first, then add the photo.');
+  if (tenant.provisioning_state !== 'waiting_for_owner' || !isSharedTenant(tenant)) {
+    throw new ActionError('Your card is already managed by Velox Connect. Send a change request to update the photo.');
+  }
+  return tenant;
+}
+
+export async function createPhotoUploadAction(file: { name: string; type: string; size: number }): Promise<ActionResult<SignedUploadTarget>> {
+  return runAction('createPhotoUpload', async () => {
+    const tenant = await myWaitingRequest();
+    if (!(await withinSiteLimit(`request-photo:${tenant.id}`, 20, 60 * 60_000))) {
+      throw new ActionError('That is a lot of photos in one hour. Please try again later.');
+    }
+    return createMediaUpload(tenant, 'avatar', file);
+  });
+}
+
+/** Puts the uploaded photo on the request; null takes it off. */
+export async function savePhotoAction(path: string | null): Promise<ActionResult<{ url: string | null }>> {
+  return runAction('savePhoto', async () => {
+    const tenant = await myWaitingRequest();
+    const profile = await setProfileMedia(tenant, 'avatar_url', path === null ? null : z.string().parse(path));
+    revalidatePath('/onboarding');
+    revalidatePath(`/owner/clients/${tenant.id}`);
+    return { url: profile.avatar_url };
   });
 }
 

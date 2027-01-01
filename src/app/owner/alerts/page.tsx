@@ -13,8 +13,7 @@ const APP_PASSWORDS = 'https://myaccount.google.com/apppasswords';
 const COVERED = [
   'Someone leaves their details, a requirement, a meeting request or any other message on your own card',
   'A shop order is placed, and when the buyer enters their UPI reference',
-  'Someone requests a card on the website',
-  'A new customer sends their card details for your approval',
+  'Someone requests a card and waits for your approval',
   'Someone writes on the Contact us page or asks for a bulk quote',
 ];
 
@@ -94,6 +93,9 @@ export default async function EmailAlertsPage() {
           </ul>
           <p className="mt-3 text-xs leading-relaxed text-zinc-400">
             Messages on your customers’ cards are not included: those go to each customer’s own dashboard.
+          </p>
+          <p className="mt-2 text-xs leading-relaxed text-zinc-400">
+            Customers get their own confirmation email when they request a card. That works without anything on this page.
           </p>
         </section>
       </div>

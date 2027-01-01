@@ -94,6 +94,12 @@ Check the current numbers: [Supabase pricing](https://supabase.com/pricing), [Ve
    - **Reset password:** `{{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&type=recovery&next=/reset-password`
 
    Supabase lets you edit these templates only on a paid plan or with your own email sender (step 5).
+
+   **The confirmation after a card request** uses the **Reauthentication** template, which this site needs for nothing
+   else: set its subject to `We got your Velox card request` and its text to
+   [`supabase/templates/card-request-received.html`](../supabase/templates/card-request-received.html). Until you do,
+   customers get a code that means nothing to them. It goes out through the sender of step 5 and counts towards
+   Supabase's hourly email limit, like password resets.
 5. **Authentication → Emails → SMTP Settings:** before members sign up, connect an email sending service (for
    example Resend, Amazon SES or Postmark). Supabase's built-in sender only delivers to members of your
    organization's team, about 2 emails an hour, so other people never receive their confirmation email.
@@ -227,9 +233,9 @@ The owner console lets you:
 - create and write **pre-written cards** (section 6);
 - run the **card shop**: products, UPI details and orders (section 7);
 - answer **messages** from the Contact us page, and set the contact details it shows (section 9);
-- get **email alerts** (`/owner/alerts`) for messages on your own cards, shop orders and payments, card requests, new
-  customers and Contact us messages. They are sent from your own Gmail with an app password, which is stored encrypted
-  with `TENANT_SECRETS_KEY`. At most 30 go out per hour, because Gmail limits how many emails an account sends a day.
+- get **email alerts** (`/owner/alerts`) for messages on your own cards, shop orders and payments, card requests and
+  Contact us messages. They are sent from your own Gmail with an app password, which is stored encrypted with
+  `TENANT_SECRETS_KEY`. At most 30 go out per hour, because Gmail limits how many emails an account sends a day.
 
 Every owner action on a member is written to `support_access_log` before it runs: searches inside member
 workspaces, setup retries, suspend and reactivate, switching or unlinking a member's Velox card, connecting their

@@ -35,7 +35,9 @@ export default async function LoginPage({
       title="Welcome back"
       subtitle={safeNext.split('?')[0] === '/owner/shop'
         ? 'Sign in with your Velox owner account to manage shop payments and delivery.'
-        : 'Sign in to manage your card, leads, catalog and wallet.'}
+        : safeNext === '/request'
+          ? 'Sign in to request your Velox card.'
+          : 'Sign in to manage your card, leads, catalog and wallet.'}
       footer={
         isPolicyPublished('privacy') ? (
           <Link href="/privacy" className="font-semibold text-zinc-300 underline-offset-2 hover:text-white hover:underline">

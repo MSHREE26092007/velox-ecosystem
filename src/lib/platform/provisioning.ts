@@ -1,3 +1,4 @@
+import type { CardLink } from '@/lib/card-links';
 import {
   claimProvisioningLease,
   connectionOf,
@@ -151,6 +152,8 @@ export interface SubmittedCardDetails {
   location?: string | null;
   industry?: string | null;
   upi_id?: string | null;
+  catalog_pdf_url?: string | null;
+  links?: CardLink[];
 }
 
 /** Saves a customer's submitted card details into their profile row while awaiting founder approval. */
@@ -176,6 +179,8 @@ export async function upsertSubmittedCardProfile(
       location: details.location || null,
       industry: details.industry || null,
       upi_id: details.upi_id || null,
+      catalog_pdf_url: details.catalog_pdf_url || null,
+      links: details.links ?? [],
       card_uid: tenant.card_uid,
     },
     { onConflict: 'id' }

@@ -9,6 +9,7 @@ export function AuthShell({
   children,
   footer,
   back = '/',
+  wide = false,
 }: {
   title: string;
   subtitle?: ReactNode;
@@ -16,13 +17,15 @@ export function AuthShell({
   footer?: ReactNode;
   /** Where the Back button goes when there is no earlier page of the site to return to. */
   back?: string;
+  /** More room, for a long form. */
+  wide?: boolean;
 }) {
   return (
     <main className="relative flex min-h-screen items-center justify-center bg-zinc-950 px-4 py-16">
       <div className="absolute left-4 top-4 sm:left-6 sm:top-6">
         <BackButton href={back} />
       </div>
-      <div className="w-full max-w-md">
+      <div className={`w-full ${wide ? 'max-w-2xl' : 'max-w-md'}`}>
         <Link href="/" className="mx-auto flex w-fit items-center gap-2 text-sm font-bold text-white">
           <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400">
             <Nfc className="h-5 w-5" />

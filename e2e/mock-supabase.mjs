@@ -869,6 +869,13 @@ async function handleAuth(project, rest, req, res, url) {
     return send(res, 200, await issueSession(project, user, 'recovery'));
   }
 
+  // Emails the signed-in person, and only at their own address. Here the site uses it to confirm a card request.
+  if (req.method === 'GET' && rest === 'reauthenticate') {
+    const { user } = await bearerUser(project, req);
+    outbox.push({ to: user.email, kind: 'reauthentication', at: new Date().toISOString() });
+    return send(res, 200, {});
+  }
+
   if (req.method === 'POST' && rest === 'recover') {
     const email = String(body.email ?? '').trim().toLowerCase();
     const user = await findUser(project, { email });
